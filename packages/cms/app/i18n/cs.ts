@@ -1192,6 +1192,7 @@ export default {
     choiceRemoved: '{label} (už se nenabízí)',
     title: 'Typy obsahu',
     newType: 'Nový typ obsahu',
+    newTypeMenu: 'Nový typ obsahu…',
     emptyTitle: 'Vytvořte první typ obsahu',
     emptyBody: 'Kurzy, reference, pobočky: cokoli, co váš web vypisuje, každé s údaji, které si zvolíte.',
     yourTypes: 'Vaše typy',

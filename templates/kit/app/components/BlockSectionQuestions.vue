@@ -10,7 +10,7 @@ const intro = computed(() => paragraphs(plan.value?.text))
 </script>
 
 <template>
-  <KitSection v-if="plan" :id="`section-${block.id ?? index ?? ''}`" :heading="plan.heading" :narrow="look.narrow" :close="look.close">
+  <KitSection v-if="plan" :id="`section-${block.id ?? index ?? ''}`" :heading="plan.heading" :narrow="look.narrow" :close="look.close" :roomy="look.roomy">
     <div class="kit-q-wrap">
       <div v-if="intro.length" class="kit-q-intro prose-look" v-bind="cmsField('text')">
         <p v-for="(p, i) in intro" :key="i">{{ p }}</p>

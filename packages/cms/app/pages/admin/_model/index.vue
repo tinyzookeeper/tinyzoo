@@ -155,6 +155,12 @@ async function removeCode(reg: CmsModelCodeRegistration) {
 }
 
 const dialogOpen = ref(false)
+// `?new=1` (the menu's "New content type") opens the dialog at once, once the page has its data.
+watch(() => [route.query.new, data.value] as const, ([wanted, ready]) => {
+  if (wanted !== '1' || !ready || atLimit.value) return
+  dialogOpen.value = true
+  navigateTo({ query: { ...route.query, new: undefined } }, { replace: true })
+}, { immediate: true })
 const created = (name: string) => navigateTo(`/admin/_model/${name}`)
 
 const lastChange = computed(() => {

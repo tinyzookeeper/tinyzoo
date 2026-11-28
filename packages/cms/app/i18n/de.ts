@@ -1192,6 +1192,7 @@ export default {
     choiceRemoved: '{label} (nicht mehr angeboten)',
     title: 'Inhaltstypen',
     newType: 'Neuer Inhaltstyp',
+    newTypeMenu: 'Neuer Inhaltstyp …',
     emptyTitle: 'Legen Sie Ihren ersten Inhaltstyp an',
     emptyBody: 'Kurse, Referenzen, Filialen: alles, was Ihre Website auflistet, jeweils mit den Angaben, die Sie wählen.',
     yourTypes: 'Ihre Typen',

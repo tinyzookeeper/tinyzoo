@@ -110,9 +110,18 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
   }
   return [
     [homeItem.value, ...menu.home.value.map(toNav)],
-    ...menu.groups.value.filter((g) => g.rows.length).map((g) => [{ label: g.label, type: 'label' } as NavigationMenuItem, ...g.rows.map(toNav)]),
+    ...menu.groups.value.filter((g) => g.rows.length).map((g) => [
+      { label: g.label, type: 'label' } as NavigationMenuItem,
+      ...g.rows.map(toNav),
+      // The way to a new content type, where owners look for it: under what they add (round 1 of user testing).
+      ...(g.id === 'content' && newTypeRow.value ? [newTypeRow.value] : []),
+    ]),
   ]
 })
+/** "New content type" under the content group, for a person who manages the site's own types. */
+const newTypeRow = computed(() => (menu.settings.value.some((r) => r.key === '@model')
+  ? { label: t('model.newTypeMenu'), icon: 'i-lucide-plus', to: '/admin/_model?new=1', 'aria-label': t('model.newTypeMenu') } as NavigationMenuItem
+  : null))
 // Under the list, always in sight: "Settings" (while the main menu shows) and the website.
 const pinned = computed<NavigationMenuItem[]>(() => {
   const first = menu.settings.value[0]

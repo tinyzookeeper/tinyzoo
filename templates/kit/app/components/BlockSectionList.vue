@@ -31,7 +31,7 @@ const intro = computed(() => (plan.value.ok ? paragraphs(plan.value.text) : []))
 </script>
 
 <template>
-  <KitSection v-if="plan.ok && cards.length" :id="`section-${block.id ?? index ?? ''}`" :heading="plan.heading" :narrow="look.narrow" :close="look.close" class="kit-card-section">
+  <KitSection v-if="plan.ok && cards.length" :id="`section-${block.id ?? index ?? ''}`" :heading="plan.heading" :narrow="look.narrow" :close="look.close" :roomy="look.roomy" class="kit-card-section">
     <div v-if="intro.length" class="kit-card-intro prose-look" v-bind="cmsField('text')">
       <p v-for="(p, i) in intro" :key="i">{{ p }}</p>
     </div>

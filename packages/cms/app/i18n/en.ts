@@ -1194,6 +1194,7 @@ export default {
     choiceRemoved: '{label} (no longer offered)',
     title: 'Content types',
     newType: 'New content type',
+    newTypeMenu: 'New content type…',
     emptyTitle: 'Make your first content type',
     emptyBody: 'Courses, references, branches: anything your website lists, each with the details you choose.',
     yourTypes: 'Your types',

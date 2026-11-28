@@ -32,6 +32,7 @@ const props = defineProps<{
   /** The settings every section has (KitSection): a narrow width, close to the section above. */
   narrow?: boolean
   close?: boolean
+  roomy?: boolean
 }>()
 
 const NuxtLink = resolveComponent('NuxtLink')
@@ -53,7 +54,7 @@ const cols = computed(() => props.columns ?? 3)
 </script>
 
 <template>
-  <LookPart ref="frame" :id="sectionId" part="Text" :block="{ heading, body: null }" :first="false" class="custom-block" :class="{ 'kit-section': narrow || close, 'kit-section-narrow': narrow, 'kit-section-close': close }" :aria-label="heading || undefined">
+  <LookPart ref="frame" :id="sectionId" part="Text" :block="{ heading, body: null }" :first="false" class="custom-block" :class="{ 'kit-section': narrow || close || roomy, 'kit-section-narrow': narrow, 'kit-section-close': close, 'kit-section-roomy': roomy }" :aria-label="heading || undefined">
     <div ref="wrap" class="custom-wrap">
       <div v-if="intro.length" class="custom-intro prose-look" v-bind="cmsField('text')">
         <p v-for="(p, i) in intro" :key="i">{{ p }}</p>
@@ -219,6 +220,7 @@ const cols = computed(() => props.columns ?? 3)
 }
 /* the settings every section has (KitSection has the same two for its own sections) */
 .custom-block.kit-section-narrow .custom-wrap { max-width: 44rem; margin-inline: var(--custom-center, 0); }
+.custom-block.kit-section-roomy { margin-block: clamp(2rem, 6vw, 5rem); }
 .custom-block.kit-section-close,
 .custom-block.kit-section-close > :first-child { padding-top: 0; margin-top: 0; border-top-width: 0; }
 .custom-block.kit-section-close.kit-section-close { padding-top: var(--custom-close, 0); }

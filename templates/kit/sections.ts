@@ -92,6 +92,8 @@ export const SECTION_SIZES = ['half', 'third'] as const
 export const SECTION_ANSWERS = ['folded', 'open'] as const
 /** The width of a section's content: the look's own, or a readable width. The default is the first. */
 export const SECTION_WIDTHS = ['look', 'narrow'] as const
+/** The space above and below a section: the look's own, or more. The default is the first. */
+export const SECTION_ROOMS = ['look', 'more'] as const
 
 const heading = () => f.text().label({ en: 'Heading', cs: 'Nadpis', de: 'Überschrift' })
 const shortText = () => f.text({ multiline: true }).label({ en: 'Text', cs: 'Text', de: 'Text' })
@@ -114,6 +116,21 @@ function sectionSettings() {
         en: 'The content of a narrow section is at most a readable width.',
         cs: 'Obsah úzké sekce je nejvýše tak široký, aby se dobře četl.',
         de: 'Der Inhalt eines schmalen Abschnitts ist höchstens so breit, dass er gut lesbar ist.',
+      })
+      .setting(),
+    room: f.select({
+      options: [...SECTION_ROOMS],
+      default: SECTION_ROOMS[0],
+      segments: true,
+      labels: {
+        look: { en: 'As the look', cs: 'Podle vzhledu', de: 'Wie das Design' },
+        more: { en: 'More', cs: 'Víc', de: 'Mehr' },
+      },
+    }).label({ en: 'Space above and below', cs: 'Místo nad a pod sekcí', de: 'Platz darüber und darunter' })
+      .help({
+        en: 'More space sets the section apart from its neighbours.',
+        cs: 'Víc místa sekci oddělí od sousedních.',
+        de: 'Mehr Platz hebt den Abschnitt von seinen Nachbarn ab.',
       })
       .setting(),
     close: f.boolean().label({ en: 'Close to the section above', cs: 'Těsně pod předchozí sekcí', de: 'Dicht am Abschnitt darüber' })
@@ -173,7 +190,7 @@ function spacing() {
         medium: { en: 'Medium', cs: 'Střední', de: 'Mittel' },
         large: { en: 'Large', cs: 'Velké', de: 'Groß' },
       },
-    }).label({ en: 'Space between', cs: 'Mezery', de: 'Abstände' }).setting(),
+    }).label({ en: 'Space between blocks', cs: 'Mezery mezi bloky', de: 'Abstände zwischen Blöcken' }).setting(),
     align: f.select({
       options: [...LAYOUT_ALIGNS],
       default: LAYOUT_ALIGNS[0],

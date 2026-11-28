@@ -24,7 +24,7 @@ const look = computed(() => sectionLook(props.block))
 </script>
 
 <template>
-  <KitSection v-if="plan" :id="`section-${block.id ?? index ?? ''}`" heading="" :narrow="look.narrow" :close="look.close" class="kit-lay-section">
+  <KitSection v-if="plan" :id="`section-${block.id ?? index ?? ''}`" heading="" :narrow="look.narrow" :close="look.close" :roomy="look.roomy" class="kit-lay-section">
     <div :class="[...layoutClasses(plan, plan.items), plan.items.length ? '' : 'kit-lay-ghost-list']">
       <CmsBlocks :blocks="plan.items" prefix="KitLayout" />
     </div>
