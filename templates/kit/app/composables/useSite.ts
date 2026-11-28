@@ -86,9 +86,13 @@ export async function useSitePage() {
       : `/api/content/page/${encodeURIComponent(parts.value.join('/') || 'home')}`))
   // A draft is previewed with ?preview, which has to survive every redirect on the way.
   const query = computed(() => ('preview' in route.query ? { preview: '' } : {}))
+  // With the visitor's cookies when the server draws the page: an editor's preview of a page or an
+  // entry that was never published is answered only to the signed-in editor (a plain $fetch made
+  // it a 404 before the editor's frame could even load).
+  const fetcher = useRequestFetch() as (url: string, opts: { query: Record<string, unknown> }) => Promise<any>
   const { data, error } = await useAsyncData<any>(
     () => `site:${route.fullPath}`,
-    () => ($fetch as (url: string, opts: { query: Record<string, unknown> }) => Promise<any>)(url.value, { query: query.value }),
+    () => fetcher(url.value, { query: query.value }),
   )
   return {
     kind, data, error,

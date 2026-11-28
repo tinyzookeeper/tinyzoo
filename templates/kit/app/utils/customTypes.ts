@@ -379,8 +379,21 @@ export type CustomEntryPart =
 export interface CustomEntryView {
   title: string
   image: CustomMedia | null
-  facts: { key: string; label: string; value: string }[]
+  /** `href`: a link field's address (a web address, a page of the site, an e-mail), so the value is a link. */
+  facts: { key: string; label: string; value: string; href?: string }[]
   parts: CustomEntryPart[]
+}
+
+/**
+ * Where a short text of a link kind leads: a web address (http, https), a page of the site (`/…`), or
+ * an e-mail (`mailto:`). Anything else (no scheme, another scheme) is not made a link.
+ */
+export function customFactHref(field: CustomTypeField, text: string): string | undefined {
+  if (field.type !== 'text' || !text) return undefined
+  if (field.format === 'email') return /^[^\s@]+@[^\s@]+$/.test(text) ? `mailto:${text}` : undefined
+  if (field.format !== 'url' && field.format !== 'link') return undefined
+  if (/^https?:\/\/\S+$/i.test(text) || /^\/(?!\/)\S*$/.test(text)) return text
+  return undefined
 }
 
 const paragraphsOf = (text: string) => text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
@@ -407,7 +420,8 @@ export function customEntryView(entry: Record<string, any>, type: CustomType, op
     const label = customLabel(f.label, opts.lang)
     if (FACT_KINDS.has(f.type) || (f.type === 'text' && !f.long)) {
       const text = customFieldText(f, value, opts)
-      if (text) facts.push({ key: f.key, label: f.type === 'boolean' ? '' : label, value: text })
+      const href = customFactHref(f, text)
+      if (text) facts.push({ key: f.key, label: f.type === 'boolean' ? '' : label, value: text, ...(href ? { href } : {}) })
     }
     else if (f.type === 'text') {
       const paragraphs = typeof value === 'string' ? paragraphsOf(value) : []
