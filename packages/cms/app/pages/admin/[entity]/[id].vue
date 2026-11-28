@@ -1380,7 +1380,13 @@ const embed = useCmsEmbeddedEditor({
         <CmsPreviewPanel
           :url="previewUrl" :entity="entity" :id="id" sheet
           :locale="isTranslation ? currentLocale : null" :data="form.body()" :version="version" @close="previewSheet = false"
-        />
+        >
+          <!-- The full-screen preview covers the editor's bar: with unsaved changes, it saves from here
+               (round 1 of user testing: on a phone the work done in the preview could not be saved there). -->
+          <template v-if="unsaved && !readOnly" #save>
+            <UButton size="xs" :loading="saving" class="mx-1" @click="() => { save() }">{{ isPublished && !isNew ? t('editor.update') : t('common.save') }}</UButton>
+          </template>
+        </CmsPreviewPanel>
       </template>
     </UModal>
 

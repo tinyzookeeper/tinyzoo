@@ -94,6 +94,17 @@ const takesText = computed(() => {
   const base = list ? t('card.takes', { list }) : ''
   return [base, exampleTitle.value ? t('card.examples', { title: exampleTitle.value }) : ''].filter(Boolean).join(' ')
 })
+/** The entry whose value the block shows in the clicked card (or the example's), when it shows an entry's field. */
+const valueEntry = computed(() => {
+  const s = state.value
+  const row = exampleRow.value as Record<string, any> | null
+  if (!builderOn.value || !builder.value || s.state !== 'ok' || s.field.kind === 'page' || !row?.id || !type.value) return null
+  return { id: String(row.id), title: exampleTitle.value || '', field: s.field.key }
+})
+function editValue() {
+  const v = valueEntry.value
+  if (v && type.value) builder.value?.editEntry(type.value.name, v.id, v.field)
+}
 /** A stored field that is gone or does not fit: said above the rows, and the first row. */
 const broken = computed(() => {
   const s = state.value
@@ -226,6 +237,12 @@ const warnClass = 'flex items-start gap-2 rounded-md bg-warning/10 px-2.5 py-1.5
           <span v-for="m in misfits" :key="m.key" class="cms-ref__mf"><UIcon :name="m.icon" class="size-3" aria-hidden="true" />{{ m.label }}</span>
         </p>
         <p v-if="takesText" class="text-xs text-muted text-pretty">{{ takesText }}</p>
+        <!-- Where the value itself is changed (round 1 of user testing: owners looked for it here) -->
+        <div v-if="valueEntry" class="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-sm text-default">
+          <span class="min-w-0 text-pretty">{{ t('fieldRef.valueIn', { title: valueEntry.title }) }}</span>
+          <UButton size="xs" color="neutral" variant="outline" icon="i-lucide-pencil" class="pointer-coarse:min-h-11" :disabled="readOnly" @click="editValue">{{ t('fieldRef.editValue') }}</UButton>
+          <span class="w-full text-xs text-muted text-pretty max-[1023px]:hidden">{{ t('fieldRef.valueHint') }}</span>
+        </div>
       </template>
       <template v-else>
       <p v-if="!fitting.length && !stored" class="text-sm text-muted text-pretty">{{ t('fieldRef.noneFit', { type: typeName }) }}</p>

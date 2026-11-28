@@ -834,6 +834,9 @@ export default {
     count: { one: '{count} Block', other: '{count} Blöcke' },
   },
   fieldRef: {
+    valueIn: 'Der Wert steht im Eintrag „{title}“.',
+    editValue: 'Eintrag bearbeiten',
+    valueHint: 'Sie ändern ihn auch per Doppelklick in der Vorschau.',
     noCard: 'Dieser Block steht in keinem Abschnitt, der einen Inhaltstyp zeigt.',
     noType: 'Wählen Sie zuerst, was der Abschnitt zeigt.',
     placeholder: 'Feld wählen',
@@ -1312,7 +1315,7 @@ export default {
       date: 'Wann es stattfindet oder entstanden ist.',
     },
     kinds: {
-      text: { name: 'Kurzer Text', hint: 'Ein Name, ein Wort oder eine Zeile.' },
+      text: { name: 'Kurzer Text', hint: 'Ein Name, ein Wort oder eine Zeile. Auch eine Webadresse (ein Link) oder eine E-Mail.' },
       longtext: { name: 'Langer Text', hint: 'Ein paar Sätze ohne Formatierung.' },
       richtext: { name: 'Formatierter Text', hint: 'Text mit Überschriften, Listen und Links.' },
       number: { name: 'Zahl', hint: 'Ein Preis, eine Menge oder eine Anzahl.' },
@@ -1323,7 +1326,7 @@ export default {
       file: { name: 'Datei', hint: 'Ein Dokument zum Herunterladen.' },
       gallery: { name: 'Galerie', hint: 'Mehrere Bilder zusammen.' },
       color: { name: 'Farbe', hint: 'Eine Farbe aus einer Palette.' },
-      relation: { name: 'Link auf einen anderen Typ', hint: 'Verweist auf einen Eintrag eines anderen Typs.' },
+      relation: { name: 'Eintrag eines anderen Typs', hint: 'Ein Eintrag eines anderen Typs, etwa die Lehrerin eines Kurses. Eine Webadresse ist ein Kurzer Text.' },
     },
     icons: {
       graduationCap: 'Doktorhut', calendarDays: 'Kalender', mapPin: 'Ort', usersRound: 'Personen', briefcase: 'Aktentasche', package: 'Paket',

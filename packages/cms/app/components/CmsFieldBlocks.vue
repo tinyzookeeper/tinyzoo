@@ -7,7 +7,7 @@ import { cmsBindingRead, cmsBindingTypes } from '../utils/cmsBinding'
 import { cmsCardBindingOf, cmsRefFields, type CmsCardBlock, type CmsCardBlockOf } from '../utils/cmsFieldRef'
 import { cmsCardTypeOf } from '../utils/cmsCardType'
 import {
-  cardBindingFieldOf, cardBlockState, cardBlockWords, cardGroupCount, cardHiddenFields, cardOptionsOf, cardRefOf, type CardOptions, type CardWords,
+  cardBindingFieldOf, cardBlockState, cardBlockWords, cardGroupCount, cardHiddenFields, cardMoveIntoGroup, cardOptionsOf, cardRefOf, type CardOptions, type CardWords,
 } from '../../shared/builder-card'
 import type { CmsCardOwner } from '../composables/useCmsCardEdit'
 import {
@@ -734,6 +734,15 @@ function choose(type: string) {
 }
 /** A block the picker built: a section made from a type (with a quiet note and *Undo*), or a block of a card. */
 function chooseBuilt(block: any, designed: string | null) {
+  // A field the card already shows beside this group: that block moves into the group, with its own
+  // settings, instead of a second one (round 1 of user testing: owners lost a price's " Kč" this way).
+  const from = pickerFor.value && !designed ? cardMoveIntoGroup(tree(), pickerFor.value.place, block) : null
+  if (from && pickerFor.value) {
+    const place = pickerFor.value.place
+    pickerOpen.value = false
+    builderMove(from, place)
+    return
+  }
   const step = pickerFor.value ? builderInsertBlock(pickerFor.value.place, block) : insertBlockAt(pickerAt.value, block)
   if (!designed || step === null) return
   showUndo({
@@ -762,9 +771,10 @@ watch(pickerOpen, (value) => { if (!value) pickerFor.value = null })
 
     <template v-for="(b, i) in blocks" :key="b.id">
       <!-- insertion point between blocks -->
-      <div v-if="i > 0" class="group relative h-2 -my-1 flex items-center justify-center">
+      <!-- (a finger cannot hover: on a touch screen the "+" is always there, with room to tap it) -->
+      <div v-if="i > 0" class="group relative h-2 -my-1 pointer-coarse:h-9 pointer-coarse:my-0 flex items-center justify-center">
         <button
-          v-if="!full" type="button" class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity size-5 rounded-full border border-default bg-default grid place-items-center text-muted hover:text-highlighted z-10"
+          v-if="!full" type="button" class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 pointer-coarse:size-8 transition-opacity size-5 rounded-full border border-default bg-default grid place-items-center text-muted hover:text-highlighted z-10"
           :aria-label="t('blocks.insertHere')" @click="openPicker(i)"
         >
           <UIcon name="i-lucide-plus" class="size-3" />

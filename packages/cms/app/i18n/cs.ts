@@ -893,6 +893,9 @@ export default {
     view: 'Zobrazit na webu',
   },
   fieldRef: {
+    valueIn: 'Hodnota je v záznamu „{title}“.',
+    editValue: 'Upravit záznam',
+    valueHint: 'Hodnotu změníte i dvojklikem na ni v náhledu.',
     noCard: 'Tento blok není v sekci, která zobrazuje typ obsahu.',
     noType: 'Nejdřív vyberte, co sekce zobrazuje.',
     placeholder: 'Vyberte pole',
@@ -1317,7 +1320,7 @@ export default {
       date: 'Kdy se to koná nebo vzniklo.',
     },
     kinds: {
-      text: { name: 'Krátký text', hint: 'Jméno, slovo nebo jeden řádek.' },
+      text: { name: 'Krátký text', hint: 'Jméno, slovo nebo jeden řádek. Také webová adresa (odkaz) nebo e-mail.' },
       longtext: { name: 'Delší text', hint: 'Pár vět bez formátování.' },
       richtext: { name: 'Formátovaný text', hint: 'Text s nadpisy, seznamy a odkazy.' },
       number: { name: 'Číslo', hint: 'Cena, množství nebo počet.' },
@@ -1328,7 +1331,7 @@ export default {
       file: { name: 'Soubor', hint: 'Dokument ke stažení.' },
       gallery: { name: 'Galerie', hint: 'Několik obrázků pohromadě.' },
       color: { name: 'Barva', hint: 'Barva vybraná z palety.' },
-      relation: { name: 'Odkaz na jiný typ', hint: 'Ukazuje na záznam jiného typu.' },
+      relation: { name: 'Záznam jiného typu', hint: 'Jeden záznam jiného typu, třeba lektor kurzu. Webová adresa je Krátký text.' },
     },
     icons: {
       graduationCap: 'Absolventská čepice', calendarDays: 'Kalendář', mapPin: 'Místo', usersRound: 'Lidé', briefcase: 'Aktovka', package: 'Balík',
