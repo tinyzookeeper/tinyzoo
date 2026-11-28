@@ -22,7 +22,8 @@ const confirm = useCmsConfirm()
 const { data: graph } = useNuxtData<any[]>('cms-graph')
 
 /** The entry open in the sheet: what it is, the address it was opened at, and the block selected then. */
-const current = shallowRef<{ entity: string; id: string | null; global: boolean; src: string; block: string } | null>(null)
+// `block`: the block selected in the page; `told`: the page said that block shows this entry (or it is new).
+const current = shallowRef<{ entity: string; id: string | null; global: boolean; src: string; block: string; told: boolean } | null>(null)
 /** What the editor in the sheet says about itself. */
 const state = ref<{ id: string | null; dirty: boolean; saving: boolean; title: string } | null>(null)
 const loading = ref(false)
@@ -114,21 +115,36 @@ watch(() => builder.value?.entryRequest.value ?? null, async (request) => {
   const waiting = request.id === null ? null : builder.value?.pending.handOver(request.entity, request.id) ?? null
   queue = Object.entries(waiting ?? {}).map(([key, value]) => ({ at: [key], value }))
   attach({ entity: request.entity, id: request.id })
+  const block = builder.value?.selectedPath.value?.join('/') ?? ''
   current.value = {
     entity: request.entity, id: request.id, global,
     src: cmsBuilderEntryAddress(request.entity, request.id, global, { field: request.field }),
-    block: builder.value?.selectedPath.value?.join('/') ?? '',
+    block, told: request.id === null || blockShows(block, request.entity, request.id),
   }
 })
 
-/** After a save: is the entry among what the selected block shows, once the page has shown it anew? */
+/** Whether the page says the block at `block` (or a block around it) shows the entry. */
+function blockShows(block: string, entity: string, id: string) {
+  const all = builder.value?.sources.value ?? {}
+  const parts = block.split('/')
+  for (let n = parts.length; n > 0; n--) {
+    if ((all[parts.slice(0, n).join('/')] ?? []).some((s) => s.entity === entity && s.entries.some((e) => e.id === id))) return true
+  }
+  return false
+}
+
+/**
+ * After a save: is the entry among what the selected block shows, once the page has shown it anew? Asked
+ * only when the page said so before (or the entry is new): a block that shows a number or a date of an
+ * entry is not told which entry it is, and a "not shown" there would be wrong.
+ */
 let checking = 0
 async function checkShown(entity: string, id: string) {
   const c = current.value
   hidden.value = false
-  if (!c || c.global || !c.block) return
+  if (!c || c.global || !c.block || !c.told) return
   const my = ++checking
-  const shows = () => (builder.value?.sources.value[c.block] ?? []).some((s) => s.entity === entity && s.entries.some((e) => e.id === id))
+  const shows = () => blockShows(c.block, entity, id)
   for (let waited = 0; waited < 3000; waited += 250) {
     await new Promise((r) => setTimeout(r, 250))
     if (my !== checking || current.value !== c) return

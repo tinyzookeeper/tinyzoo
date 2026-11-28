@@ -13,3 +13,4 @@ Follow-ups to the changes after the round of user testing:
 - A new type's name is refused only when the menu shows that name.
 - A card's value line names an entry without a title as such.
 - The starter's pages forward the editor's cookies when the server draws them, so a page never published can be previewed.
+- After an entry is saved beside the page, "Saved. Not shown in this section now." appears only when the page had said the selected block shows that entry, or the entry is new. A card's number or date block (a price) is not told which entry it shows, so the note appeared there although the entry was on the page.
