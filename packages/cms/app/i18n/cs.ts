@@ -1292,6 +1292,7 @@ export default {
     },
     validation: {
       severalRequired: 'Napište, jak jim říkáte',
+      nameTaken: 'V menu už je „{name}“. Zvolte jiný název, ať se dají rozlišit.',
       labelRequired: 'Napište název pole',
       optionsRequired: 'Přidejte aspoň jednu možnost.',
       optionEmpty: 'Každá možnost potřebuje název.',

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   cardBlockWords, cardPageCards, type CardWords, cardApplyNext, cardBindingFieldOf, cardBlockForField, cardEmptyChoices, cardPickerFields, cardSectionBlock, cardEntryTitle, cardExampleRow, cardItemsOf, cardKindsList, cardRowFields, cardUsedElsewhere, cardBlockState, cardDropUnbound, cardExample, cardGroupBlock, cardHiddenFields, cardLeaves,
-  cardGroupCount, cardItemsIn, cardNextValues, cardOptionsOf, cardQuote, cardRedesign, cardRepeatCount, cardRowSummary, cardSectionUnbound, cardTypeChange, cardRefOf, cardRemap, cardStarter, cardUnbound, cardUsedFields, cardValue,
+  cardGroupCount, cardHeadingAfterTypeChange, cardItemsIn, cardNextValues, cardOptionsOf, cardQuote, cardRedesign, cardRepeatCount, cardRowSummary, cardSectionUnbound, cardTypeChange, cardRefOf, cardRemap, cardStarter, cardUnbound, cardUsedFields, cardValue,
   type CardOptions, type CardType,
 } from '../../packages/cms/shared/builder-card'
 import type { BlockDefs, BlockKindDef } from '../../packages/cms/shared/block-tree'
@@ -812,5 +812,28 @@ describe('what the page says about a card\'s blocks', () => {
     expect(cardPageCards(null, pageDefs, opts(kurzy))).toEqual({})
     expect(cardPageCards([null, 3, { type: 'section' }, { id: 'a', type: 'section', source: { type: 'Kurzy' }, items: [null, { id: 1 }, { id: 'z', type: 'nope' }] }], pageDefs, opts(kurzy))).toEqual({ a: { entity: 'Kurzy', label: 'Kurzy (cs)', blocks: {} } })
     expect(cardPageCards(page, null as any, opts(kurzy))).toEqual({})
+  })
+})
+
+describe('the heading after the type changed', () => {
+  const withHeading: BlockKindDef = {
+    fields: [
+      { key: 'heading', type: 'text' },
+      { key: 'source', type: 'binding', meta: { binding: 'card', card: { ...STARTER, heading: 'heading' } } },
+      { key: 'items', type: 'blocks', meta: { blocks: listDefs } },
+    ],
+  }
+
+  it('follows the type when it said the old type\'s name or nothing', () => {
+    expect(cardHeadingAfterTypeChange({ heading: 'Kurzy' }, withHeading, 'Kurzy', 'Reference')).toEqual({ key: 'heading', value: 'Reference' })
+    expect(cardHeadingAfterTypeChange({ heading: '  ' }, withHeading, 'Kurzy', 'Reference')).toEqual({ key: 'heading', value: 'Reference' })
+    expect(cardHeadingAfterTypeChange({}, withHeading, null, 'Reference')).toEqual({ key: 'heading', value: 'Reference' })
+  })
+
+  it('keeps the owner\'s own words, and does nothing without a heading field', () => {
+    expect(cardHeadingAfterTypeChange({ heading: 'Co nabízíme' }, withHeading, 'Kurzy', 'Reference')).toBeNull()
+    expect(cardHeadingAfterTypeChange({ heading: 'Reference' }, withHeading, 'Kurzy', 'Reference')).toBeNull()
+    expect(cardHeadingAfterTypeChange({ heading: 'Kurzy' }, section, 'Kurzy', 'Reference')).toBeNull()
+    expect(cardHeadingAfterTypeChange(null, withHeading, 'Kurzy', 'Reference')).toBeNull()
   })
 })

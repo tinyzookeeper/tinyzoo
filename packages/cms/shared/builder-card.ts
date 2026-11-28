@@ -610,6 +610,22 @@ export function cardTypeChange(
   return { mode: 'remap', key: held.key, items: out.items, unbound: out.unbound }
 }
 
+/**
+ * The section's heading after its type changed: the new type's name, when the heading still says the old
+ * type's name or nothing (it was the name the picker gave, not the owner's own words). `null`: keep it
+ * (the section has no heading field, or the owner wrote one of their own).
+ */
+export function cardHeadingAfterTypeChange(
+  section: unknown, def: BlockKindDef | undefined | null, oldLabel: string | null | undefined, newLabel: string,
+): { key: string; value: string } | null {
+  const key = cardOptionsOf(def).heading
+  if (!key || !newLabel.trim() || !section || typeof section !== 'object') return null
+  const now = (section as Record<string, unknown>)[key]
+  const text = typeof now === 'string' ? now.trim() : ''
+  if (text && text !== (oldLabel ?? '').trim()) return null
+  return text === newLabel.trim() ? null : { key, value: newLabel.trim() }
+}
+
 /** The card designed again from the type's fields (one step): the blocks to write. */
 export function cardRedesign(section: unknown, def: BlockKindDef | undefined | null, type: CardType, lang: string): { key: string; items: any[] } | null {
   const held = cardItemsIn(section, def)

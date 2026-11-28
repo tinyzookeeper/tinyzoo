@@ -502,7 +502,7 @@ describe('list with your own card: the block', () => {
       expect(Object.keys(level.heading!.fields)).toEqual(['field', 'text', 'level', 'size'])
       expect(Object.keys(level.text!.fields)).toEqual(['field', 'text', 'before', 'after', 'date', 'scale', 'size'])
       expect(Object.keys(level.picture!.fields)).toEqual(['field', 'shape', 'size'])
-      expect(Object.keys(level.button!.fields)).toEqual(['field', 'label', 'size'])
+      expect(Object.keys(level.button!.fields)).toEqual(['field', 'label', 'otherwise', 'size'])
       expect(settingsOf(level.heading!.fields)).toEqual(['level', 'size'])
       expect(settingsOf(level.text!.fields)).toEqual(['date', 'scale', 'size'])
       expect(settingsOf(level.picture!.fields)).toEqual(['shape', 'size'])

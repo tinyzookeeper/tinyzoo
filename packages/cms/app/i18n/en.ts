@@ -1289,6 +1289,7 @@ export default {
     },
     validation: {
       severalRequired: 'Write what you call them',
+      nameTaken: 'The menu already has “{name}”. Choose another name, so the two can be told apart.',
       labelRequired: 'Write a name for the field',
       optionsRequired: 'Add at least one option.',
       optionEmpty: 'Every option needs a name.',

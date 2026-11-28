@@ -1287,6 +1287,7 @@ export default {
     },
     validation: {
       severalRequired: 'Schreiben Sie, wie Sie sie nennen',
+      nameTaken: 'Im Menü gibt es schon „{name}“. Wählen Sie einen anderen Namen, damit man beide unterscheiden kann.',
       labelRequired: 'Schreiben Sie einen Namen für das Feld',
       optionsRequired: 'Fügen Sie mindestens eine Option hinzu.',
       optionEmpty: 'Jede Option braucht einen Namen.',

@@ -144,7 +144,7 @@ export type CardDesignText = DesignBase & { type: 'text'; source: CardSource; te
 /** A picture: a field's picture, cut to a shape. */
 export type CardDesignPicture = DesignBase & { type: 'picture'; source: CardSource; shape: CardShape }
 /** A button: a link, an e-mail, a file or the entry's page; its text is its own. */
-export type CardDesignButton = DesignBase & { type: 'button'; source: CardSource; label: string }
+export type CardDesignButton = DesignBase & { type: 'button'; source: CardSource; label: string; otherwise: 'none' | 'page' }
 export type CardDesignSmall = CardDesignHeading | CardDesignText | CardDesignPicture | CardDesignButton
 /** A group: a row or a column of small blocks. */
 export type CardDesignGroup = DesignBase & { type: 'group'; arrangement: 'row' | 'stack'; space: CardSpace; items: CardDesignSmall[] }
@@ -168,7 +168,7 @@ export function cardDesignItem(raw: unknown, type: CustomType, lang: string, ind
     case 'picture':
       return { id, size, type: 'picture', source: cardSource('picture', raw.field, type, lang), shape: oneOf(raw.shape, CARD_PICTURE_SHAPES, 'landscape') }
     case 'button':
-      return { id, size, type: 'button', source: cardSource('button', raw.field, type, lang), label: str(raw.label) }
+      return { id, size, type: 'button', source: cardSource('button', raw.field, type, lang), label: str(raw.label), otherwise: raw.otherwise === 'page' ? 'page' : 'none' }
     case 'group': {
       if (inGroup) return null
       const items = cardDesignItems(raw.items, type, lang, CARD_GROUP_MAX, true) as CardDesignSmall[]
@@ -489,7 +489,8 @@ function fillSmall(d: CardDesignSmall, entry: Rec, ctx: CardFillContext): CardSm
     case 'button': {
       if (!d.label) return placeholderOf(d, 'label', ctx)
       if (ctx.sample) return { id: d.id, size: d.size, type: 'button', label: d.label, href: '', external: false, ...sample }
-      const link = cardHref(s, entry, ctx.type)
+      // An entry with nothing for the button: the entry's own page when the owner chose it, else no button.
+      const link = cardHref(s, entry, ctx.type) ?? (d.otherwise === 'page' ? cardPageHref(ctx.type, entry) : null)
       return link ? { id: d.id, size: d.size, type: 'button', label: d.label, href: link.href, external: link.external } : null
     }
   }

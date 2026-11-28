@@ -143,6 +143,9 @@ function sectionSettings() {
   }
 }
 
+/** Where a card's button leads when the entry has no value for it: nowhere (no button), or the entry's page. */
+export const CARD_BUTTON_OTHERWISE = ['none', 'page'] as const
+
 /** How the small blocks of a Layout section stand. The default is the first. */
 export const LAYOUT_ARRANGEMENTS = ['row', 'stack', 'grid'] as const
 /** How the small blocks of a group stand. The default is the first. */
@@ -323,8 +326,8 @@ const CARD_STARTER = {
     { block: 'button', from: ['page'], set: { label: { en: 'Read more', cs: 'Zjistit víc', de: 'Mehr erfahren' } } },
   ],
   groups: [
-    { block: 'group', label: { en: 'Row', cs: 'Řádek', de: 'Zeile' }, icon: 'i-lucide-columns-3', set: { arrangement: 'row' }, next: { size: 'content' } },
-    { block: 'group', label: { en: 'Column', cs: 'Sloupec', de: 'Spalte' }, icon: 'i-lucide-rows-3', set: { arrangement: 'stack' } },
+    { block: 'group', label: { en: 'Group side by side', cs: 'Skupina vedle sebe', de: 'Gruppe nebeneinander' }, icon: 'i-lucide-columns-3', set: { arrangement: 'row' }, next: { size: 'content' } },
+    { block: 'group', label: { en: 'Group one under another', cs: 'Skupina pod sebou', de: 'Gruppe untereinander' }, icon: 'i-lucide-rows-3', set: { arrangement: 'stack' } },
   ],
 } satisfies CustomCardOptions
 
@@ -415,6 +418,21 @@ function cardBlocks() {
         field: cardField('button', { en: 'Leads to', cs: 'Kam vede', de: 'Führt zu' }),
         label: f.text().label({ en: 'Button text', cs: 'Text tlačítka', de: 'Text des Knopfs' })
           .help({ en: 'The same on every card.', cs: 'Na každé kartě stejný.', de: 'Auf jeder Karte gleich.' }),
+        // Round 1 of user testing: owners wanted "sign up, or else the course's page" on one button.
+        otherwise: f.select({
+          options: [...CARD_BUTTON_OTHERWISE],
+          default: CARD_BUTTON_OTHERWISE[0],
+          segments: true,
+          labels: {
+            none: { en: 'No button', cs: 'Bez tlačítka', de: 'Kein Knopf' },
+            page: { en: "The entry's page", cs: 'Stránka záznamu', de: 'Seite des Eintrags' },
+          },
+        }).label({ en: 'When the entry has no link', cs: 'Když záznam odkaz nemá', de: 'Wenn der Eintrag keinen Link hat' })
+          .help({
+            en: "The button leads to the entry's own page instead, when the type gives its entries pages.",
+            cs: 'Tlačítko pak vede na vlastní stránku záznamu, pokud typ záznamům stránky dává.',
+            de: 'Der Knopf führt dann zur eigenen Seite des Eintrags, wenn der Typ seinen Einträgen Seiten gibt.',
+          }),
         size: cardSize('content'),
       },
     }),

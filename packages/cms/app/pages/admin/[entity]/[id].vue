@@ -16,6 +16,9 @@ const router = useRouter()
 const toast = useToast()
 const { t, tl, languageName, entityLabel, entitySingular, fieldLabel, formatDate, fieldHelp, locale: adminLocale } = useCmsI18n()
 const entity = computed(() => route.params.entity as string)
+// A site's own type (`custom_…`): every field is open, none waits behind "+ Add …". Its owner made
+// each field to fill it in (round 1 of user testing: owners did not find a price behind a chip).
+const ownType = computed(() => entity.value.startsWith('custom_'))
 const id = computed(() => route.params.id as string)
 const isNew = computed(() => id.value === 'new')
 
@@ -1141,7 +1144,7 @@ const embed = useCmsEmbeddedEditor({
           <!-- form and preview: every field in titled sections -->
           <CmsFormSections
             v-if="sectioned" :fields="formFields" :sections="formSectionConfig" :state="state" :errors="fieldErrors"
-            :disclose="!isTranslation" :menu="!split"
+            :disclose="!isTranslation && !ownType" :menu="!split"
           >
             <template #top>
               <!-- the title is the page heading; the address it will have sits under it -->
