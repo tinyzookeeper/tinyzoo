@@ -39,7 +39,7 @@ async function submit() {
       <DevMailNote :url="devUrl" :label="t('forgot.open')" class="bg-(--z-surface)!" />
       <UButton to="/login" :label="t('forgot.back')" color="neutral" variant="outline" block size="lg" />
     </div>
-    <form v-else class="flex flex-col gap-4" @submit.prevent="submit">
+    <form method="post" v-else class="flex flex-col gap-4" @submit.prevent="submit">
       <UFormField :label="t('auth.email')" name="email">
         <UInput v-model="email" type="email" size="lg" autocomplete="username" required autofocus class="w-full" data-field-email />
       </UFormField>

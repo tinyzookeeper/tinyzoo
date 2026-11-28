@@ -252,7 +252,7 @@ const peekers = computed(() => [
 
       <!-- Your site, Your account: the form on the left, the site taking shape on the right. -->
       <section v-else class="mt-8 grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-14">
-        <form class="flex max-w-lg flex-col gap-6" novalidate @submit.prevent="next">
+        <form method="post" class="flex max-w-lg flex-col gap-6" novalidate @submit.prevent="next">
           <template v-if="draft.at === 'site'">
             <div data-step="site">
               <h2 class="z-title text-xl text-highlighted">{{ t('new.siteTitle') }}</h2>

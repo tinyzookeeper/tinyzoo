@@ -92,7 +92,7 @@ async function confirm() {
       </section>
 
       <InfoCard :title="t('connect.formTitle')">
-        <form class="flex flex-col gap-4" @submit.prevent="connect">
+        <form method="post" class="flex flex-col gap-4" @submit.prevent="connect">
           <div class="grid gap-4 sm:grid-cols-2">
             <UFormField :label="t('connect.name')" name="name">
               <UInput v-model="form.name" size="lg" maxlength="80" required class="w-full" :placeholder="t('connect.namePlaceholder')" data-field-name />

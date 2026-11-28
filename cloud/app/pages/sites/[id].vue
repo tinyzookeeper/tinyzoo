@@ -239,7 +239,7 @@ const moved = computed(() => site.value.hostState === 'moved')
     <!-- Delete, with the address typed out. -->
     <UModal v-model:open="confirmOpen" :title="t('site.deleteTitle', { name: site.name })" :description="t('site.deleteText')" :ui="{ footer: 'justify-end' }">
       <template #body>
-        <form id="remove-site" class="flex flex-col gap-3" @submit.prevent="remove">
+        <form method="post" id="remove-site" class="flex flex-col gap-3" @submit.prevent="remove">
           <UFormField :label="t('site.deleteConfirm', { slug: site.slug })" name="confirm">
             <UInput v-model="confirmText" size="lg" class="w-full" autocapitalize="none" autocomplete="off" spellcheck="false" :placeholder="site.slug" :ui="{ base: 'font-mono' }" data-confirm />
           </UFormField>

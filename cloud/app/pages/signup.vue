@@ -78,7 +78,7 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer) })
         <h1 class="z-display text-[1.75rem] leading-tight text-highlighted">{{ t('signup.title') }}</h1>
         <p class="z-moment-text mt-1 text-[0.9375rem] text-pretty">{{ site ? t('signup.leadSite', { name: site.name }) : t('signup.lead') }}</p>
       </div>
-      <form class="flex flex-col gap-4" @submit.prevent="submit">
+      <form method="post" class="flex flex-col gap-4" @submit.prevent="submit">
         <UFormField :label="t('auth.name')" name="name">
           <UInput v-model="form.name" size="lg" autocomplete="name" maxlength="100" required autofocus class="w-full" data-field-name />
         </UFormField>

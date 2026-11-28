@@ -39,7 +39,7 @@ async function submit() {
       <p class="z-moment-text mt-1 text-[0.9375rem] text-pretty" :data-continue-to="site?.host">{{ site ? t('login.continueTo', { name: site.name }) : t('login.lead') }}</p>
     </div>
 
-    <form class="flex flex-col gap-4" @submit.prevent="submit">
+    <form method="post" class="flex flex-col gap-4" @submit.prevent="submit">
       <UFormField :label="t('auth.email')" name="email">
         <UInput v-model="form.email" type="email" size="lg" autocomplete="username" required autofocus class="w-full" data-field-email />
       </UFormField>

@@ -94,7 +94,7 @@ const waitLine = (d: DomainView): string => (d.wait === 'unresolved' || d.wait =
       </li>
     </ul>
 
-    <form v-if="!full" class="mt-4 flex flex-col gap-2 sm:flex-row sm:items-start" @submit.prevent="add">
+    <form method="post" v-if="!full" class="mt-4 flex flex-col gap-2 sm:flex-row sm:items-start" @submit.prevent="add">
       <UFormField class="min-w-0 flex-1" :error="addError || undefined" name="host">
         <UInput v-model="host" class="w-full" :placeholder="t('domains.placeholder')" :aria-label="t('domains.label')" autocapitalize="none" autocomplete="off" spellcheck="false" :ui="{ base: 'font-mono' }" data-domain-input />
       </UFormField>

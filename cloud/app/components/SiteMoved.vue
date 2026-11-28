@@ -39,7 +39,7 @@ async function removeData() {
 
     <UModal v-model:open="open" :title="t('move.dataTitle')" :description="t('move.dataText')" :ui="{ footer: 'justify-end' }">
       <template #body>
-        <form id="remove-moved-data" class="flex flex-col gap-3" @submit.prevent="removeData">
+        <form method="post" id="remove-moved-data" class="flex flex-col gap-3" @submit.prevent="removeData">
           <UFormField :label="t('site.deleteConfirm', { slug: site.slug })" name="confirm">
             <UInput v-model="confirmText" size="lg" class="w-full" autocapitalize="none" autocomplete="off" spellcheck="false" :placeholder="site.slug" :ui="{ base: 'font-mono' }" />
           </UFormField>
