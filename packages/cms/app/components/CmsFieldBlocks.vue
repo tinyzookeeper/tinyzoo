@@ -736,8 +736,9 @@ function choose(type: string) {
 function chooseBuilt(block: any, designed: string | null) {
   // A field the card already shows beside this group: that block moves into the group, with its own
   // settings, instead of a second one (round 1 of user testing: owners lost a price's " Kč" this way).
-  const from = pickerFor.value && !designed ? cardMoveIntoGroup(tree(), pickerFor.value.place, block) : null
-  if (from && pickerFor.value) {
+  // (Only when the move can be made: a locked block or a read-only field gets a new block instead.)
+  const from = pickerFor.value && !designed && !props.readOnly ? cardMoveIntoGroup(tree(), pickerFor.value.place, block) : null
+  if (from && pickerFor.value && treeMove(tree(), from, pickerFor.value.place)) {
     const place = pickerFor.value.place
     pickerOpen.value = false
     builderMove(from, place)
@@ -748,8 +749,8 @@ function chooseBuilt(block: any, designed: string | null) {
     const pageList = builderRef.value?.lists.value.find((l) => l.key === cardRoot?.key) ?? null
     const at = blocks.value[pickerAt.value]
     const place: CmsBuilderPlace = at ? { before: at.id, in: above.value } : { end: true, in: above.value }
-    const moving = pageList ? cardMoveIntoGroup(pageList.root(), place, block) : null
-    if (pageList && moving) {
+    const moving = pageList && !props.readOnly ? cardMoveIntoGroup(pageList.root(), place, block) : null
+    if (pageList && moving && treeMove(pageList.root(), moving, place)) {
       pickerOpen.value = false
       pageList.move(moving, place)
       return

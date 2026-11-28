@@ -22,7 +22,7 @@
 import type { CustomFieldKind } from 'tinyzoo'
 import type { LayoutSize } from './layout'
 import { customFieldOf, customLabel, customListRequest, customTypeOf, type CustomMedia, type CustomRequest, type CustomRichDoc, type CustomType, type CustomTypeField } from './customTypes'
-import { SITE_TIME_ZONE, siteHref } from './format'
+import { SITE_TIME_ZONE, addressHref, mailtoHref, siteHref } from './format'
 
 type Rec = Record<string, any>
 const isRec = (v: unknown): v is Rec => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -338,21 +338,14 @@ export interface CardLink { href: string; external: boolean }
  * null for anything else (`javascript:`, `data:`, words).
  */
 export function cardLinkOf(value: unknown): CardLink | null {
-  const s = str(value)
-  if (!s) return null
-  if (/^https?:\/\/\S+$/i.test(s)) return { href: s, external: true }
-  if (/^\/\/\S+$/.test(s)) return { href: `https:${s}`, external: true }
-  if (/^(mailto|tel):\S+$/i.test(s)) return { href: s, external: true }
-  if (/^[/#?]/.test(s) && !/\s/.test(s)) return { href: s.startsWith('/') ? siteHref(s) : s, external: false }
-  if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return null
-  if (/^[\w-]+(\.[\w-]+)+([/?#]\S*)?$/.test(s)) return { href: `https://${s}`, external: true }
-  return null
+  const href = addressHref(str(value))
+  return href ? { href, external: !/^[/#?]/.test(href) } : null
 }
 
 /** The address of an e-mail as `mailto:`, else null. */
 export function cardMailto(value: unknown): CardLink | null {
-  const s = str(value)
-  return /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(s) ? { href: `mailto:${s}`, external: true } : null
+  const href = mailtoHref(str(value))
+  return href ? { href, external: true } : null
 }
 
 /** The address of an entry's page: the type's path with the entry's slug; null when the type has no pages or the entry no slug. */

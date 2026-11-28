@@ -835,6 +835,7 @@ export default {
   },
   fieldRef: {
     valueIn: 'Der Wert steht im Eintrag „{title}“.',
+    valueInUntitled: 'Der Wert steht in einem Eintrag ohne Namen.',
     editValue: 'Eintrag bearbeiten',
     valueHint: 'Sie ändern ihn auch per Doppelklick in der Vorschau.',
     noCard: 'Dieser Block steht in keinem Abschnitt, der einen Inhaltstyp zeigt.',

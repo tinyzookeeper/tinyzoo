@@ -110,18 +110,19 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
   }
   return [
     [homeItem.value, ...menu.home.value.map(toNav)],
-    ...menu.groups.value.filter((g) => g.rows.length).map((g) => [
-      { label: g.label, type: 'label' } as NavigationMenuItem,
+    ...menu.groups.value.map((g) => ({ g, rows: [
       ...g.rows.map(toNav),
       // The way to a new content type, where owners look for it: under what they add (round 1 of user testing).
-      ...(g.id === 'content' && newTypeRow.value ? [newTypeRow.value] : []),
-    ]),
+      ...(g.id === newTypeGroup.value && newTypeRow.value ? [newTypeRow.value] : []),
+    ] })).filter(({ rows }) => rows.length).map(({ g, rows }) => [{ label: g.label, type: 'label' } as NavigationMenuItem, ...rows]),
   ]
 })
-/** "New content type" under the content group, for a person who manages the site's own types. */
-const newTypeRow = computed(() => (menu.settings.value.some((r) => r.key === '@model')
+/** "New content type" for a person who manages the site's own types, wherever the menu holds that page. */
+const newTypeRow = computed(() => (menu.all.value.some((r) => r.key === '@model')
   ? { label: t('model.newTypeMenu'), icon: 'i-lucide-plus', to: '/admin/_model?new=1', 'aria-label': t('model.newTypeMenu') } as NavigationMenuItem
   : null))
+/** The group it stands in: the content group (empty too, before the first type), or else the first group. */
+const newTypeGroup = computed(() => (menu.groups.value.find((g) => g.id === 'content') ?? menu.groups.value[0])?.id)
 // Under the list, always in sight: "Settings" (while the main menu shows) and the website.
 const pinned = computed<NavigationMenuItem[]>(() => {
   const first = menu.settings.value[0]

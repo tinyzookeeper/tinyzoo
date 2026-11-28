@@ -239,7 +239,7 @@ const warnClass = 'flex items-start gap-2 rounded-md bg-warning/10 px-2.5 py-1.5
         <p v-if="takesText" class="text-xs text-muted text-pretty">{{ takesText }}</p>
         <!-- Where the value itself is changed (round 1 of user testing: owners looked for it here) -->
         <div v-if="valueEntry" class="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-sm text-default">
-          <span class="min-w-0 text-pretty">{{ t('fieldRef.valueIn', { title: valueEntry.title }) }}</span>
+          <span class="min-w-0 text-pretty">{{ valueEntry.title ? t('fieldRef.valueIn', { title: valueEntry.title }) : t('fieldRef.valueInUntitled') }}</span>
           <UButton size="xs" color="neutral" variant="outline" icon="i-lucide-pencil" class="pointer-coarse:min-h-11" :disabled="readOnly" @click="editValue">{{ t('fieldRef.editValue') }}</UButton>
           <span class="w-full text-xs text-muted text-pretty max-[1023px]:hidden">{{ t('fieldRef.valueHint') }}</span>
         </div>

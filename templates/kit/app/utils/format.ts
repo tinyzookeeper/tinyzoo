@@ -9,6 +9,29 @@ export function siteHref(path: string | null | undefined): string {
   return home ? `/${home[1] ?? ''}` : path
 }
 
+/**
+ * Where an address an owner wrote leads, the same on a card and on an entry's page: a web address
+ * (also "www.example.cz" and "//example.cz"), `mailto:`/`tel:`, or a place on the website ("/…",
+ * "#…", "?…"). Null when it is no address (a sentence, `javascript:`, another scheme).
+ */
+export function addressHref(value: string | null | undefined): string | null {
+  const s = (value ?? '').trim()
+  if (!s) return null
+  if (/^https?:\/\/\S+$/i.test(s)) return s
+  if (/^\/\/\S+$/.test(s)) return `https:${s}`
+  if (/^(mailto|tel):\S+$/i.test(s)) return s
+  if (/^[/#?]/.test(s) && !/\s/.test(s)) return s.startsWith('/') ? siteHref(s) : s
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return null
+  if (/^[\w-]+(\.[\w-]+)+([/?#]\S*)?$/.test(s)) return `https://${s}`
+  return null
+}
+
+/** An e-mail address as `mailto:`, else null. */
+export function mailtoHref(value: string | null | undefined): string | null {
+  const s = (value ?? '').trim()
+  return /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(s) ? `mailto:${s}` : null
+}
+
 /** Whether a link leaves the website (opens in a new tab). */
 export const isExternal = (url: string | null | undefined): boolean => /^https?:\/\//i.test(url ?? '')
 

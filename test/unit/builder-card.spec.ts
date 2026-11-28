@@ -824,10 +824,14 @@ describe('the heading after the type changed', () => {
     ],
   }
 
-  it('follows the type when it said the old type\'s name or nothing', () => {
+  it('follows the type when it said the old type\'s name, or nothing before a type', () => {
     expect(cardHeadingAfterTypeChange({ heading: 'Kurzy' }, withHeading, 'Kurzy', 'Reference')).toEqual({ key: 'heading', value: 'Reference' })
-    expect(cardHeadingAfterTypeChange({ heading: '  ' }, withHeading, 'Kurzy', 'Reference')).toEqual({ key: 'heading', value: 'Reference' })
     expect(cardHeadingAfterTypeChange({}, withHeading, null, 'Reference')).toEqual({ key: 'heading', value: 'Reference' })
+    expect(cardHeadingAfterTypeChange({ heading: '' }, withHeading, '', 'Reference')).toEqual({ key: 'heading', value: 'Reference' })
+  })
+
+  it('keeps a heading the owner cleared', () => {
+    expect(cardHeadingAfterTypeChange({ heading: '  ' }, withHeading, 'Kurzy', 'Reference')).toBeNull()
   })
 
   it('keeps the owner\'s own words, and does nothing without a heading field', () => {

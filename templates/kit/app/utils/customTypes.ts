@@ -7,7 +7,7 @@
 // Drawing never fails: a binding that names a type the site does not have gives nothing to
 // draw, and a field the type no longer has is left out.
 import type { CustomFieldKind } from 'tinyzoo'
-import { dateParts, formatDate } from './format'
+import { addressHref, dateParts, formatDate, mailtoHref } from './format'
 
 /** Text a person reads, by language: `{ cs: 'Kurzy', en: 'Courses' }`. */
 export type CustomLabel = Record<string, string>
@@ -385,15 +385,14 @@ export interface CustomEntryView {
 }
 
 /**
- * Where a short text of a link kind leads: a web address (http, https), a page of the site (`/…`), or
- * an e-mail (`mailto:`). Anything else (no scheme, another scheme) is not made a link.
+ * Where a short text of a link kind leads, read as a card reads it (addressHref, mailtoHref): a web
+ * address, a page of the site, `tel:`, or an e-mail. Anything else stays text.
  */
 export function customFactHref(field: CustomTypeField, text: string): string | undefined {
   if (field.type !== 'text' || !text) return undefined
-  if (field.format === 'email') return /^[^\s@]+@[^\s@]+$/.test(text) ? `mailto:${text}` : undefined
+  if (field.format === 'email') return mailtoHref(text) ?? undefined
   if (field.format !== 'url' && field.format !== 'link') return undefined
-  if (/^https?:\/\/\S+$/i.test(text) || /^\/(?!\/)\S*$/.test(text)) return text
-  return undefined
+  return addressHref(text) ?? undefined
 }
 
 const paragraphsOf = (text: string) => text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)

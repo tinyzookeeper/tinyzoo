@@ -578,10 +578,18 @@ describe('a link field on the page of an entry', () => {
   })
 
   it('stays text when it is no address', () => {
-    for (const bad of ['javascript:alert(1)', '//evil.test', 'www.example.test', 'ftp://x']) {
+    for (const bad of ['javascript:alert(1)', 'ftp://x', 'see the site', 'jana@example.test']) {
       expect(customFactHref(linkType.fields.find((f) => f.key === 'signup')!, bad)).toBeUndefined()
     }
     expect(customFactHref(linkType.fields.find((f) => f.key === 'mail')!, 'not mail')).toBeUndefined()
+  })
+
+  it('reads an address the way a card does', () => {
+    const signup = linkType.fields.find((f) => f.key === 'signup')!
+    expect(customFactHref(signup, 'www.example.test')).toBe('https://www.example.test')
+    expect(customFactHref(signup, '//example.test/a')).toBe('https://example.test/a')
+    expect(customFactHref(signup, 'tel:+420731482906')).toBe('tel:+420731482906')
+    expect(customFactHref(signup, '/home#kurzy')).toBe('/#kurzy')
     expect(customFactHref({ key: 'x', type: 'text', label: { cs: 'X' } }, 'https://example.test')).toBeUndefined()
   })
 })

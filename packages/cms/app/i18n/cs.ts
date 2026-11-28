@@ -894,6 +894,7 @@ export default {
   },
   fieldRef: {
     valueIn: 'Hodnota je v záznamu „{title}“.',
+    valueInUntitled: 'Hodnota je v záznamu bez názvu.',
     editValue: 'Upravit záznam',
     valueHint: 'Hodnotu změníte i dvojklikem na ni v náhledu.',
     noCard: 'Tento blok není v sekci, která zobrazuje typ obsahu.',

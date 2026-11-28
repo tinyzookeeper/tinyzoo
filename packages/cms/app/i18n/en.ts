@@ -837,6 +837,7 @@ export default {
   },
   fieldRef: {
     valueIn: 'The value is in the entry “{title}”.',
+    valueInUntitled: 'The value is in an entry without a name.',
     editValue: 'Edit the entry',
     valueHint: 'You can also change it by double-clicking it in the preview.',
     noCard: 'This block is not inside a section that shows a content type.',

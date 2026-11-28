@@ -156,11 +156,15 @@ async function removeCode(reg: CmsModelCodeRegistration) {
 
 const dialogOpen = ref(false)
 // `?new=1` (the menu's "New content type") opens the dialog at once, once the page has its data.
-watch(() => [route.query.new, data.value] as const, ([wanted, ready]) => {
-  if (wanted !== '1' || !ready || atLimit.value) return
-  dialogOpen.value = true
+// In the browser only: on the server the address change would be a redirect that drops the wish.
+// At the limit the page's own notice says why there is no dialog.
+function openAsked() {
+  if (route.query.new !== '1' || !data.value) return
+  if (!atLimit.value) dialogOpen.value = true
   navigateTo({ query: { ...route.query, new: undefined } }, { replace: true })
-}, { immediate: true })
+}
+onMounted(openAsked)
+watch(() => [route.query.new, data.value], openAsked)
 const created = (name: string) => navigateTo(`/admin/_model/${name}`)
 
 const lastChange = computed(() => {

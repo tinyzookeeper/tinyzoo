@@ -613,8 +613,8 @@ export function cardTypeChange(
 
 /**
  * The section's heading after its type changed: the new type's name, when the heading still says the old
- * type's name or nothing (it was the name the picker gave, not the owner's own words). `null`: keep it
- * (the section has no heading field, or the owner wrote one of their own).
+ * type's name (the name the picker gave, not the owner's own words), or says nothing in a section that had
+ * no type yet. `null`: keep it (no heading field, the owner's own words, or a heading the owner cleared).
  */
 export function cardHeadingAfterTypeChange(
   section: unknown, def: BlockKindDef | undefined | null, oldLabel: string | null | undefined, newLabel: string,
@@ -623,7 +623,8 @@ export function cardHeadingAfterTypeChange(
   if (!key || !newLabel.trim() || !section || typeof section !== 'object') return null
   const now = (section as Record<string, unknown>)[key]
   const text = typeof now === 'string' ? now.trim() : ''
-  if (text && text !== (oldLabel ?? '').trim()) return null
+  const old = (oldLabel ?? '').trim()
+  if (text ? text !== old : !!old) return null
   return text === newLabel.trim() ? null : { key, value: newLabel.trim() }
 }
 

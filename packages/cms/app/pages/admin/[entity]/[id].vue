@@ -633,6 +633,13 @@ const liveHere = computed(() => shownState.value.published && !shownState.value.
 
 // A changed address leaves redirects behind: the "Saved" says so.
 let redirectsMade = 0
+/** The phone preview's save: the words of the bar's own save, as a phone shows them. */
+const previewSaveLabel = computed(() => {
+  if (isTranslation.value && !(perLocale.value && publish.value && canPublish.value)) return t('common.save')
+  if (publish.value && canPublish.value) return isPublished.value && !isNew.value ? (futureDate.value ? t('editor.saveChanges') : t('editor.update')) : t('common.save')
+  if (isNew.value) return publish.value ? t('editor.saveDraft') : t('common.create')
+  return publish.value ? t('editor.saveDraft') : t('common.save')
+})
 const redirectNote = () => (redirectsMade ? { successTitle: t('editor.savedRedirect', { count: redirectsMade }) } : undefined)
 /**
  * One save (since 2g): the page, and every entry or global changed in its preview, each through its own
@@ -1384,7 +1391,7 @@ const embed = useCmsEmbeddedEditor({
           <!-- The full-screen preview covers the editor's bar: with unsaved changes, it saves from here
                (round 1 of user testing: on a phone the work done in the preview could not be saved there). -->
           <template v-if="unsaved && !readOnly" #save>
-            <UButton size="xs" :loading="saving" class="mx-1" @click="() => { save() }">{{ isPublished && !isNew ? t('editor.update') : t('common.save') }}</UButton>
+            <UButton size="xs" :loading="saving" class="mx-1" @click="() => { save() }">{{ previewSaveLabel }}</UButton>
           </template>
         </CmsPreviewPanel>
       </template>
