@@ -743,6 +743,18 @@ function chooseBuilt(block: any, designed: string | null) {
     builderMove(from, place)
     return
   }
+  // The same from a group's own list in the form ("Add to the group"): the page's list does the move.
+  if (!pickerFor.value && !designed && inside && above.value) {
+    const pageList = builderRef.value?.lists.value.find((l) => l.key === cardRoot?.key) ?? null
+    const at = blocks.value[pickerAt.value]
+    const place: CmsBuilderPlace = at ? { before: at.id, in: above.value } : { end: true, in: above.value }
+    const moving = pageList ? cardMoveIntoGroup(pageList.root(), place, block) : null
+    if (pageList && moving) {
+      pickerOpen.value = false
+      pageList.move(moving, place)
+      return
+    }
+  }
   const step = pickerFor.value ? builderInsertBlock(pickerFor.value.place, block) : insertBlockAt(pickerAt.value, block)
   if (!designed || step === null) return
   showUndo({
