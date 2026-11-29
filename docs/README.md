@@ -13,7 +13,7 @@ Since 1.0, tinyzoo follows semver. [tinyzoo 1.0](stability.md) says what stays s
 | [Getting started](guide/getting-started.md) | From nothing to a running site with content, your first collection and the checklist for going live. Half an hour |
 | [Content model](guide/content-model.md) | The reference for `cms.config.ts`: fields, relations, blocks, globals, presets (page tree, menus, redirects, SEO, forms), languages, publishing, access rules |
 | [Recipes](guide/recipes.md) | Ten things clients ask for (contact form, news, team, FAQ, opening hours, gallery, downloads, partners, events, menus), each complete |
-| [The content API](guide/content-api.md) | What the website reads: endpoints, drafts and preview, caching, search, the typed client, OpenAPI, the sitemap, the frontend kit |
+| [The content API](guide/content-api.md) | What the website reads: endpoints, drafts and preview, caching, search, the typed client, OpenAPI, the sitemap, Markdown for AI tools, the frontend kit |
 | [The content API reference](guide/content-api-reference.md) | Every route to look things up on: parameters, filters, languages, preview, the token, caching and errors |
 | [Media](guide/media.md) | Uploads, limits, the storage drivers (local disk, S3, Cloudflare R2) and drawing pictures on the website |
 | [The admin](guide/admin.md) | Accounts and roles, branding the admin, form layouts and replacing how a field is drawn |

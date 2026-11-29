@@ -252,6 +252,52 @@ An address that is in both, or is already an entry's, is listed once. `lastmod` 
 - `sitemap: { enabled: false }` turns `/sitemap.xml` off. `/api/content/_sitemap` stays.
 - A site whose content API is behind a token (`NUXT_CMS_CONTENT_TOKEN`) keeps its entries out of the sitemap.
 
+## Markdown for AI tools
+
+Every page of the website has a copy in Markdown, for AI assistants and the tools built on them. A site adds nothing for it.
+
+| Address | What it is |
+|---|---|
+| `/<page>.md` | the page as Markdown: `/kontakt.md`, `/blog/jarni-soustredeni.md`, and `/index.md` for `/` |
+| `/llms.txt` | the site's name and description, then every page of `/sitemap.xml` with the address of its copy. The published entries are in it too |
+
+Each page points to both. The response has a `Link` header (`rel="alternate"; type="text/markdown"` for the copy, `rel="describedby"` for `/llms.txt`), and the page's `<head>` has `<link rel="alternate" type="text/markdown">`. A copy points back to its page with `rel="canonical"`.
+
+The copies come from [`nuxt-ai-ready`](https://nuxtseo.com/docs/ai-ready) (Nuxt SEO). Like the sitemap module, it comes with tinyzoo.
+
+### What the copy says
+
+A copy is made from the page's own HTML, the same page a visitor gets. So it holds what the site's pages show: the text of an entry, and also the words the page itself adds, such as a contact page's text or a list of news. The page's `<title>` and description, when it has them, go into the copy's front matter. Scripts and styles are left out.
+
+A copy made from the content alone would miss what a page writes itself, and pages that are not entries would have no copy.
+
+### Who gets Markdown at a page's own address
+
+A page's own address (`/kontakt`) answers with HTML. It answers with Markdown only to a client that asks for it outright: its `Accept` header names `text/markdown` and ranks it at least as high as `text/html`. That client is sent to the copy (`307` to `/kontakt.md`).
+
+| `Accept` | Answer |
+|---|---|
+| `text/markdown` | the copy |
+| `text/markdown, text/html;q=0.9, */*;q=0.8` | the copy |
+| `text/html, text/markdown` | the page (the first one named wins a tie) |
+| `application/json, text/plain, */*` (axios, which many link-preview tools use) | the page |
+| `text/plain`, `*/*`, a browser's own, none | the page |
+
+A browser opening a page (`Sec-Fetch-Dest: document`) always gets the page. The answer says `Vary: Accept`, and the redirect is never kept in a shared cache.
+
+The `.md` address gives the copy to everyone, whatever they accept.
+
+### Details
+
+- Only the website has copies. `/admin`, `/api` and Nuxt's own addresses (`/_nuxt`, `/_og` and the rest under `/_`) have none, and `/admin.md` is a `404`.
+- A copy is kept for a minute (`Cache-Control: public, max-age=60, stale-while-revalidate=60`), and so is `/llms.txt` on the server. A change in the admin reaches them within a minute or two.
+- A site that may not be indexed (`NUXT_SITE_INDEXABLE=false`, as on a test address) sends `X-Robots-Tag: noindex, nofollow` with its copies and `/llms.txt`, as with its pages.
+- `nuxt-ai-ready` also brings [`@nuxtjs/robots`](https://nuxtseo.com/docs/robots): `/robots.txt` (with `Disallow: /admin` by default) and the `noindex` of such a site's pages.
+- Change the module's options with `aiReady: { … }` in `nuxt.config.ts`, for example `aiReady: { llmsTxt: { sections: [ … ] } }`. Its `contentNegotiation` is always off: tinyzoo's rule above replaces it.
+- `aiReady: false` turns all of it off: no copies, no `/llms.txt`, no links to them.
+- Its `llms-full.txt` and `sitemap.md` are off. They need a database of the module's own, which a tinyzoo site does not have.
+- A site with `@nuxtjs/seo` already has the module. tinyzoo sets it up once, with the same options.
+
 ## The frontend kit
 
 These components and composables are what a website draws its content with. They are **frozen from 1.0**, like the config API ([the public API](../api-surface.md#the-frontend-kit)). Their props, slots, events and return values change only in a major release.

@@ -375,7 +375,7 @@ The `NUXT_CMS_*` and `NUXT_PUBLIC_CMS_*` variables above, and:
 | `DATABASE_URL` | the Postgres connection (`NUXT_CMS_DATABASE_URL` wins). The server does not start without one |
 | `NUXT_APP_SECRET` | Nuxt's app secret, at least 32 characters. The sign-in cookie is sealed with a key derived from it (see below) |
 | `REDIS_URL` | Redis, when `NUXT_CMS_REDIS_URL` is not set |
-| `NUXT_SITE_URL`, `NUXT_SITE_INDEXABLE` | Nuxt SEO's site configuration (the sitemap's address; keeping a copy out of search engines) |
+| `NUXT_SITE_URL`, `NUXT_SITE_INDEXABLE` | Nuxt SEO's site configuration (the sitemap's address; keeping a copy out of search engines: `noindex` on its pages, their Markdown copies and `/llms.txt`) |
 | `NUXT_SESSION_MAX_AGE` | the admin session's lifetime in seconds (default 14 days) |
 | `CMS_ALLOW_REQUEST_ORIGIN` | `1` lets the admin write links in emails (invites, password resets) from the address of the request. It applies when `cms.publicUrl` is not set, in production too (see below) |
 | `TINYZOO_DEPRECATIONS` | `1` prints deprecation warnings under `NODE_ENV=test`, `0` silences them |
@@ -438,6 +438,17 @@ When `cms.content.token` is set, requests carry the token as `x-api-key` or `Aut
 The shape of each item follows from the config. `surface.openapi.json` and `surface.client-types.ts` show it for a config that uses every field.
 
 Names of the form `/api/content/_x` belong to tinyzoo, which is why an entity name cannot start with `_` ([names tinyzoo keeps](#names-tinyzoo-keeps)).
+
+### Beside the website's pages
+
+| Address | What it is |
+|---|---|
+| `GET /sitemap.xml` | the sitemap (`@nuxtjs/sitemap`, [guide](guide/content-api.md#the-sitemap)) |
+| `GET /robots.txt` | `@nuxtjs/robots`, with `Disallow: /admin` by default, unless the site serves its own |
+| `GET /<page>.md`, `GET /index.md` | the page as Markdown, made from its HTML (`nuxt-ai-ready`, [guide](guide/content-api.md#markdown-for-ai-tools)). None for `/admin`, `/api` and the addresses under `/_`: `/admin.md` is a `404` |
+| `GET /llms.txt` | the pages of the sitemap with the addresses of their copies |
+
+A page's own address answers with Markdown (a `307` to its `.md` address) only when the request's `Accept` names `text/markdown` with a `q` above 0 and ranks it at least as high as `text/html` (`text/*` or `*/*` when `text/html` is not named; a tie goes to the one named first, and `text/markdown` wins a tie with a wildcard). A request with `Sec-Fetch-Dest: document` always gets the page. `text/plain` never counts as Markdown. Each page's answer has `Vary: Accept` and a `Link` header naming its copy (`rel="alternate"; type="text/markdown"`) and `/llms.txt` (`rel="describedby"`). `aiReady: false` in `nuxt.config.ts` turns the copies, `/llms.txt` and the links off.
 
 ### Errors
 
