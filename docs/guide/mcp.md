@@ -8,17 +8,25 @@ Every tinyzoo site has an MCP server at `/api/mcp`. A program that speaks [MCP](
 
 ## Connect a program
 
-**A program that can sign in** (Claude, Claude Code, and most MCP clients) needs only the address, `https://your-site/api/mcp`. It sends you to the admin to sign in and choose what it may do, then works.
+The admin shows how: open **your account** (the menu at the bottom left) and go to **Connect an AI assistant**. It has the site's MCP address with a copy button, says what your role lets an assistant do, and has the steps for the common clients. Everyone who can sign in to the admin sees it; the shared demo account does not.
 
-```sh
-claude mcp add --transport http my-site https://example.com/api/mcp
-```
+**A program that can sign in** (Claude, ChatGPT, Claude Code, Cursor, VS Code and most MCP clients) needs only the address, `https://your-site/api/mcp`. It sends you to the admin to sign in and choose what it may do, then works.
+
+| Client | How |
+|---|---|
+| Claude (claude.ai, the desktop app) | **Customize → Connectors**, **+ Add**, **Add custom connector**, paste the address. On Team and Enterprise an owner adds it under **Organization settings → Connectors**, then each person signs in. |
+| Claude Code | `claude mcp add --transport http my-site https://example.com/api/mcp`, then `/mcp` to sign in. Or `.mcp.json`: `{ "mcpServers": { "my-site": { "type": "http", "url": "…/api/mcp" } } }` |
+| ChatGPT | On chatgpt.com, **Plugins**, **+**, **Add custom MCP server**, paste the address and choose OAuth. Business, Enterprise and Edu; Pro only reads. |
+| Cursor | The admin's **Add to Cursor** button (`cursor://anysphere.cursor-deeplink/mcp/install?name=…&config=<base64 of {"url": …}>`), or `mcp.json`: `{ "mcpServers": { "my-site": { "url": "…/api/mcp" } } }` |
+| VS Code | The admin's **Add to VS Code** button (`vscode:mcp/install?<URL-encoded {"name", "type": "http", "url"}>`), or `.vscode/mcp.json`: `{ "servers": { "my-site": { "type": "http", "url": "…/api/mcp" } } }` |
+
+Claude and ChatGPT connect from their own servers, so they reach only a site on the public internet over https; the admin says so when the address is on this computer or the local network. Claude documents no link that opens its dialog with the address filled in, and neither does ChatGPT, so the admin shows their steps.
 
 **A program that cannot sign in, or a script,** takes a token made by hand:
 
-1. In the admin, open **your account** (the menu at the bottom left) and go to **Access tokens**.
+1. In the admin, open **your account** and go to **Access tokens**.
 2. Click **New token**, give it a name and the rights it needs, and copy the token. It is shown only once.
-3. Give the program the address shown above the list and the token, sent as `Authorization: Bearer tzp_…`.
+3. Give the program the MCP address (shown under **Connect an AI assistant**) and the token, sent as `Authorization: Bearer tzp_…`.
 
 The server is Streamable HTTP and stateless. It serves the 2026-07-28 revision of MCP and the older 2025 ones.
 
