@@ -95,7 +95,7 @@ export async function loadOAuthClient(clientId: string) {
 
 // ── authorization: written down, then decided on the connect page ───────────────
 
-export async function createOAuthRequest(input: { clientId: string; redirectUri: string; state: string | null; codeChallenge: string; scope: 'read' | 'write'; resource: string | null }): Promise<string> {
+export async function createOAuthRequest(input: { clientId: string; redirectUri: string; state: string | null; codeChallenge: string; scope: CmsOAuthScope; resource: string | null }): Promise<string> {
   const { db, reg } = useCms()
   const [row] = await db.insert(reg.cmsOauthRequests).values({ ...input, expiresAt: new Date(Date.now() + CMS_OAUTH_REQUEST_TTL_MS) }).returning({ id: reg.cmsOauthRequests.id })
   return row!.id
@@ -111,7 +111,7 @@ export async function loadOAuthRequest(id: string) {
     clientName: reg.cmsOauthClients.name, clientUri: reg.cmsOauthClients.clientUri,
   }).from(r).innerJoin(reg.cmsOauthClients, eq(reg.cmsOauthClients.id, r.clientId)).where(eq(r.id, id))
   if (!row || row.decidedAt || row.expiresAt.getTime() <= Date.now()) return null
-  return row as { id: string; redirectUri: string; scope: 'read' | 'write'; clientName: string; clientUri: string | null }
+  return row as { id: string; redirectUri: string; scope: CmsOAuthScope; clientName: string; clientUri: string | null }
 }
 
 async function claimOAuthRequest(id: string) {
@@ -128,14 +128,22 @@ export function oauthRedirectWith(redirectUri: string, params: Record<string, st
   return url.toString()
 }
 
-/** Approve with the rights the person chose, held to their role; a client that asked to read only gets no writing. */
+/**
+ * Approve with the rights the person chose, held to their role; a client that asked to read only
+ * gets no writing. A request to copy the site (`tinyzoo login`) gets that right alone, and only
+ * from an administrator; an MCP client never gets it.
+ */
 export async function approveOAuthRequest(input: { requestId: string; user: CmsUser; name: string; rights: CmsTokenRights }): Promise<string> {
+  const pending = await loadOAuthRequest(input.requestId)
+  if (pending?.scope === 'transfer' && !roleOf(input.user)?.manage) throw cmsOAuthFailure('access_denied', 'Only an administrator can let a program copy the site', 403)
   const rights = clampTokenRights(input.rights, input.user)
   const request = await claimOAuthRequest(input.requestId)
   if (!request) throw cmsOAuthFailure('invalid_request', 'This request is no longer open', 410)
   // A client that asked to read only gets no writing, and no change of the content types either.
-  const { model: _model, ...readOnly } = rights
-  const granted = request.scope === 'write' ? rights : { ...readOnly, write: false, publish: false, delete: false, media: false }
+  const { model: _model, transfer: _transfer, ...readOnly } = rights
+  const granted: CmsTokenRights = request.scope === 'transfer'
+    ? { write: false, publish: false, delete: false, media: false, entities: null, transfer: true }
+    : request.scope === 'write' ? { ...readOnly, ...(_model ? { model: true } : {}) } : { ...readOnly, write: false, publish: false, delete: false, media: false }
   const code = randomBytes(32).toString('base64url')
   const { db, reg } = useCms()
   await db.insert(reg.cmsOauthCodes).values({
@@ -163,7 +171,7 @@ export function verifyPkce(verifier: string, challenge: string): boolean {
   return given.length === expected.length && timingSafeEqual(expected, given)
 }
 
-const scopeOf = (rights: CmsTokenRights) => oauthScopeString(rights.write ? 'write' : 'read')
+const scopeOf = (rights: CmsTokenRights) => oauthScopeString(rights.transfer && !rights.write ? 'transfer' : rights.write ? 'write' : 'read')
 
 /** A code for tokens: everything checked first, the code claimed only then (atomically). */
 export async function exchangeOAuthCode(input: { code: string; clientId: string; redirectUri: string | null; codeVerifier: string; resource: string | null; canonicalResource: string }): Promise<CmsOAuthTokens> {

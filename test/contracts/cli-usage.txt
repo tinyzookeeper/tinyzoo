@@ -58,6 +58,20 @@ Run from the root of the website. Commands:
                           --reset              first remove what this seed made
                           --yes                do not ask before --reset
                           --verbose            also list what was already up to date
+  login <address>       sign in to a site in the browser (an administrator allows it there), for pull and push; remembers the site for this folder
+                          --no-browser  only print the address to open
+  logout [address]      end the sign-in on the site and forget it here
+  pull                  make this site's content a copy of the signed-in site's (entries, globals, links, media, settings; never accounts or form submissions): shows what changes, backs up first
+                          --url <address>        another site than the one remembered ($TINYZOO_URL)
+                          --only a,b             only this content (and the files it uses)
+                          --dry-run              show what would change, change nothing
+                          --yes                  do not ask
+                          --allow-mismatch       the content models differ: leave out what doesn't fit
+                          --allow-remote-target  write into a database that is not on this machine
+  push                  fill the signed-in site, while it has no content yet, with this one (a site going live); the site refuses otherwise
+                          --url <address>  as for pull
+                          --dry-run        show what would be sent
+                          --yes            do not ask
   model pull            write cms.model.json (the site's own content types) from a site; the token is $TINYZOO_TOKEN
                           --url <address>  the site (default $TINYZOO_MODEL_URL, else the site the file came from)
                           --file <path>    the model file (default cms.model.json)

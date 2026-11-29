@@ -13,6 +13,11 @@
  *
  * The file is created readable by its owner only (0600), from the first byte.
  *
+ * The site settings of `TRANSFER_SETTING_KEYS` (the admin menu's order) go into settings.json.
+ *
+ * The running site makes the same archive for `tinyzoo pull` (server/utils/cmsTransfer.ts): it
+ * passes its own database as `db` instead of an address, and no storage (`media: false`).
+ *
  * Everything is read in ONE `REPEATABLE READ` read-only transaction, so the archive is
  * a consistent snapshot even while editors keep saving. Tables are read in pages
  * (keyset by id) and written straight to disk, media files one at a time: memory does
@@ -28,15 +33,17 @@ import { asc, getTableColumns, gt, inArray } from 'drizzle-orm'
 import { buildRegistry, type CmsEntity, type CmsRegistry } from '../src/index'
 import { type TarEntry, writeTarGz } from './tar'
 import {
-  ARCHIVE_FILES, ARCHIVE_FORMAT, BATCH, JsonlWriter, connectDb, dependencyOrder, describeSchema,
+  ARCHIVE_FILES, ARCHIVE_FORMAT, BATCH, JsonlWriter, TRANSFER_SETTING_KEYS, connectDb, dependencyOrder, describeSchema,
   encodeEntry, fingerprintOf, hostSettings, iso, layoutOf, mediaIdsOfEntry, parseArgs, refuseCustomTypes, storageFingerprint, storageFromSettings, tinyzooVersion,
-  type Manifest, type ManifestEntity, type TransferStorage,
+  type DbLike, type Manifest, type ManifestEntity, type TransferStorage,
 } from './transfer'
 import { noDatabaseMessage } from './backup'
 
 export interface ExportOptions {
   reg: CmsRegistry
-  databaseUrl: string
+  /** The database's address; or `db`, a database already open (the running site's own), which is left open. */
+  databaseUrl?: string
+  db?: DbLike
   /** Where the media files are read from; not needed with `media: false`. */
   storage?: TransferStorage | null
   file: string
@@ -105,10 +112,11 @@ export async function exportContent(opts: ExportOptions): Promise<ExportResult> 
     }
   }
   const { order } = dependencyOrder(reg, selected)
-  await refuseCustomTypes(opts.databaseUrl, 'export')
+  if (!opts.db && !opts.databaseUrl) throw new Error('No database to export from')
+  await refuseCustomTypes(opts.db ?? opts.databaseUrl!, 'export')
 
   const tmp = await mkdtemp(join(tmpdir(), 'tinyzoo-export-'))
-  const { db, close } = connectDb(opts.databaseUrl, reg)
+  const { db, close } = opts.db ? { db: opts.db as any, close: async () => {} } : connectDb(opts.databaseUrl!, reg)
   try {
     await mkdir(join(tmp, 'content'), { recursive: true })
     await mkdir(join(tmp, 'globals'), { recursive: true })
@@ -118,6 +126,7 @@ export async function exportContent(opts: ExportOptions): Promise<ExportResult> 
     const identity = opts.storageIdentity !== undefined ? opts.storageIdentity : opts.storage?.identity ?? null
     const media: Manifest['media'] = { rows: 0, included: withMedia, files: 0, missing: 0, storage: identity ? storageFingerprint(identity) : null }
     let revisionRows = 0
+    const settings: Record<string, unknown> = {}
 
     await db.transaction(async (tx: any) => {
       // ── entries ───────────────────────────────────────────────────────────────
@@ -253,6 +262,11 @@ export async function exportContent(opts: ExportOptions): Promise<ExportResult> 
         finally { await rw.close().catch(() => {}) }
         log(`  revisions: ${revisionRows}`)
       }
+
+      // ── site settings ─────────────────────────────────────────────────────────
+      const st = reg.cmsState
+      const rows: any[] = await tx.select().from(st).where(inArray(st.key, [...TRANSFER_SETTING_KEYS]))
+      for (const row of rows) settings[row.key] = row.value
     }, { isolationLevel: 'repeatable read', accessMode: 'read only' })
 
     // ── manifest and the archive ───────────────────────────────────────────────
@@ -269,13 +283,16 @@ export async function exportContent(opts: ExportOptions): Promise<ExportResult> 
       excluded,
       media,
       revisions: { included: !!opts.withRevisions, rows: revisionRows },
+      settings: { keys: Object.keys(settings).sort() },
     }
     await writeFile(join(tmp, ARCHIVE_FILES.manifest), JSON.stringify(manifest, null, 2) + '\n')
+    await writeFile(join(tmp, ARCHIVE_FILES.settings), JSON.stringify(settings, null, 2) + '\n')
 
     const entries: TarEntry[] = [{ name: ARCHIVE_FILES.manifest, path: join(tmp, ARCHIVE_FILES.manifest) }]
     entries.push({ name: ARCHIVE_FILES.media, path: join(tmp, ARCHIVE_FILES.media) })
     for (const key of mediaFiles) entries.push({ name: ARCHIVE_FILES.mediaDir + key, path: join(tmp, ARCHIVE_FILES.mediaDir, key) })
     if (opts.withRevisions) entries.push({ name: ARCHIVE_FILES.revisions, path: join(tmp, ARCHIVE_FILES.revisions) })
+    entries.push({ name: ARCHIVE_FILES.settings, path: join(tmp, ARCHIVE_FILES.settings) })
     for (const info of manifestEntities) if (info.file) entries.push({ name: info.file, path: join(tmp, info.file) })
 
     await mkdir(dirname(file), { recursive: true })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  oauthClientName, oauthPublicCorsPath, oauthRedirectRefusal, oauthRedirectRegistered, oauthRequestedScope, oauthResourceMatches,
+  oauthClientName, oauthPublicCorsPath, oauthRedirectRefusal, oauthRedirectRegistered, oauthRequestedScope, oauthResourceMatches, oauthScopeString,
 } from '../../packages/cms/server/utils/cmsOAuthRules'
 
 // The refusals of the MCP server's OAuth sign-in (cmsOAuthRules.ts): each one easy to write
@@ -28,6 +28,11 @@ describe('oauth rules', () => {
     expect(oauthRequestedScope(undefined)).toBe('write')
     expect(oauthRequestedScope('openid mcp:read')).toBe('read')
     expect(oauthRequestedScope('mcp:read mcp:write')).toBe('write')
+    // Copying the site (tinyzoo login): only when asked for alone; an MCP client asking for everything is an MCP connection.
+    expect(oauthRequestedScope('tinyzoo:transfer')).toBe('transfer')
+    expect(oauthRequestedScope('mcp:read mcp:write tinyzoo:transfer')).toBe('write')
+    expect(oauthRequestedScope('mcp:read tinyzoo:transfer')).toBe('read')
+    expect(oauthScopeString('transfer')).toBe('tinyzoo:transfer')
   })
 
   it('binds a token to this resource only; absent is fine', () => {
