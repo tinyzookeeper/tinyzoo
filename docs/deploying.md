@@ -123,10 +123,12 @@ docker run --rm -p 3000:3000 \
 
 ### More on `robots.txt` and the sitemap
 
-- The starter serves `/robots.txt`. It `Disallow`s the admin and names the sitemap.
 - Every tinyzoo site serves `/sitemap.xml` ([`@nuxtjs/sitemap`](guide/content-api.md#the-sitemap)).
-- A site not made from the starter needs its own `robots.txt`. Use a file in `public/`, a `server/routes/robots.txt.get.ts`, or [`@nuxtjs/robots`](https://nuxtseo.com/docs/robots), which names the sitemap by itself.
+- Every tinyzoo site serves `/robots.txt` too, from [`@nuxtjs/robots`](https://nuxtseo.com/docs/robots), which comes with tinyzoo's [Markdown for AI tools](guide/content-api.md#markdown-for-ai-tools). It `Disallow`s the admin and names the sitemap. Change it with `robots: { … }` in `nuxt.config.ts`.
+- The starter serves its own `/robots.txt` (`server/routes/robots.txt.get.ts`). A site's own `robots.txt.get.ts` route wins over the module's.
+- A `public/robots.txt` is read by the module instead: its rules are merged into the module's, and the build moves the file to `public/_robots.txt`.
 - Addresses the website draws from data (the news list on a catch-all page) go in `cms.sitemap.paths` in `nuxt.config.ts`.
+- On a copy of the site that must stay out of search engines (a test address), set `NUXT_SITE_INDEXABLE=false`. Its pages, their Markdown copies and `/llms.txt` then say `noindex`, and `robots.txt` disallows everything.
 
 ## Environment
 
@@ -395,6 +397,9 @@ This section lists what the app sends, so a CDN in front of it can be set up for
 | The logo's PNG versions (`/api/cms/_brand/…png?v=…`) | `public, max-age=31536000, immutable` | with the current `v`; a new logo has a new `v`. Without it, or with an old one: `public, max-age=300` |
 | `/sitemap.xml` | `public, max-age=3600, s-maxage=3600, stale-while-revalidate=3600` | the server's own copy is cleared at once when content changes; a CDN may keep it an hour. Change it with `sitemap.cacheMaxAgeSeconds` |
 | `/robots.txt` of the starter | `public, max-age=3600` | |
+| A page's Markdown copy (`/<page>.md`) | `public, max-age=60, stale-while-revalidate=60` | made from the page on each request otherwise. `private, no-store` when the request carries a cookie. Change it with `aiReady.markdownCacheHeaders` |
+| `/llms.txt` | `public, max-age=60, stale-while-revalidate=3600` | the server keeps its own copy a minute too. Change it with `aiReady.llmsTxtCacheSeconds` |
+| A page's address answering a client that asks for Markdown (`307` to the copy) | `private, no-store` | with `Vary: Accept`, as every page has |
 | The admin's theme and web manifest (`/api/cms/_theme`, `/api/cms/_brand/admin.webmanifest`) | `no-cache` | a browser may keep a copy but asks again each time |
 | The admin and its API (`/admin`, `/api/cms/…`) | `no-store` | never cache |
 | The website's own pages | none of the CMS's | whatever your site sets (`routeRules` in `nuxt.config.ts`); Nuxt sends no `Cache-Control` for a server-rendered page |

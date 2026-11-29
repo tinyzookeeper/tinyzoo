@@ -9,13 +9,37 @@
     },
     "moduleDependencies": {
       "@nuxtjs/sitemap": {
-        "version": ">=9.1.0",
+        "version": ">=9.2.0",
         "defaults": {
           "exclude": [
             "/admin",
             "/admin/**"
           ],
           "cacheMaxAgeSeconds": 3600
+        }
+      },
+      "nuxt-ai-ready": {
+        "version": ">=3.5.1",
+        "defaults": {
+          "markdownCacheHeaders": {
+            "maxAge": 60,
+            "swr": true
+          },
+          "llmsTxtCacheSeconds": 60,
+          "llmsFullTxt": false,
+          "sitemapMd": false,
+          "mcpServerCard": false
+        },
+        "overrides": {
+          "contentNegotiation": false
+        }
+      },
+      "@nuxtjs/robots": {
+        "optional": true,
+        "defaults": {
+          "disallow": [
+            "/admin"
+          ]
         }
       },
       "@nuxt/image": {
