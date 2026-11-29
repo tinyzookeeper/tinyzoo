@@ -22,7 +22,7 @@ type PluginNavItem = { label: LocalizedText; icon?: string; to: string }
 export function useCmsMenu(graph: Ref<any[] | null | undefined>) {
   const { t, tl, entityLabel } = useCmsI18n()
   const route = useRoute()
-  const request = useFetch<CmsAdminMenuLayout & { customized: boolean }>('/api/cms/_menu', { key: 'cms-menu' })
+  const request = useFetch<CmsAdminMenuLayout & { customized: boolean; builder?: true }>('/api/cms/_menu', { key: 'cms-menu' })
   const layout = request.data
   const pages = new Map((((useRuntimeConfig().public.cmsPlugins as any)?.navItems ?? []) as PluginNavItem[]).map((i) => [i.to, i]))
   const byName = computed(() => new Map((graph.value ?? []).map((e: any) => [e.name as string, e])))
@@ -35,6 +35,7 @@ export function useCmsMenu(graph: Ref<any[] | null | undefined>) {
     '@media': () => ({ label: t('media.libraryTitle'), icon: 'i-lucide-images', to: '/admin/media' }),
     // (one type's page, /admin/_model/<name>, is a page of its own: the row stays the current one there)
     '@model': () => ({ label: t('nav.model'), icon: 'i-lucide-shapes', to: '/admin/_model', active: isAt('/admin/_model') }),
+    '@robots': () => ({ label: t('nav.robots'), icon: 'i-lucide-bot', to: '/admin/robots' }),
     '@team': () => ({ label: t('nav.team'), icon: 'i-lucide-users-round', to: '/admin/team' }),
     '@privacy': () => ({ label: t('nav.privacy'), icon: 'i-lucide-shield-check', to: '/admin/privacy' }),
     '@about': () => ({ label: t('nav.about'), icon: 'i-lucide-info', to: '/admin/about' }),

@@ -1,6 +1,8 @@
-import { customTypeBlocks, defineBlock, defineEntity, defineLocales, defineNavigation, definePages, defineRedirects, defineSingleton, eq, f, seo } from 'tinyzoo'
+import { defineBlock, defineEntity, defineLocales, defineNavigation, definePages, defineRedirects, defineSingleton, eq, f, seo } from 'tinyzoo'
 import { defineForm, defineFormSettings, formsPlugin } from 'tinyzoo/forms'
 import { looks } from './looks'
+import { OWN_COLOR_FIELD } from 'tinyzoo-template-kit/looks'
+import { kitEntryBlocks, kitSections } from 'tinyzoo-template-kit/sections'
 
 // The content model of the Office template: what a small professional office (accountants, a
 // law firm, architects) can write and change. One model for both looks (looks.ts): a look
@@ -28,7 +30,7 @@ export const SiteSettings = defineSingleton('siteSettings', {
     // The home page beside the form: a change of look or colours shows before it is saved.
     preview: '/',
     sections: [
-      { label: { en: 'Name and look', cs: 'Název a vzhled' }, fields: ['siteName', 'logo', 'tagline', 'look', 'colors'] },
+      { label: { en: 'Name and look', cs: 'Název a vzhled' }, fields: ['siteName', 'logo', 'tagline', 'look', 'colors', 'ownColor'] },
       { label: { en: 'Header', cs: 'Záhlaví' }, fields: ['ctaLabel', 'ctaLongLabel', 'ctaUrl'] },
       { label: { en: 'Contact details', cs: 'Kontakty' }, fields: ['phone', 'email', 'street', 'zip', 'city', 'addressNote'] },
       { label: { en: 'Office hours', cs: 'Úřední hodiny' }, fields: ['hours'] },
@@ -47,6 +49,8 @@ export const SiteSettings = defineSingleton('siteSettings', {
     // Only the chosen look's palettes are offered; a change of look moves the colours to its first one.
     colors: f.select(looks.fields.colors).label({ en: 'Colours', cs: 'Barvy' })
       .help({ en: 'Each look has three colour palettes.', cs: 'Každý vzhled má tři barevné palety.' }),
+    // The owner's own main colour: the palette of the chosen colours follows it (templates/kit/palette.ts).
+    ownColor: f.color().optional().label(OWN_COLOR_FIELD.label).help(OWN_COLOR_FIELD.help),
     ctaLabel: f.text().optional().label({ en: 'Header button text', cs: 'Text tlačítka v záhlaví' }),
     ctaLongLabel: f.text().optional().label({ en: 'Button text in the phone menu', cs: 'Text tlačítka v mobilním menu' })
       .help({ en: 'The phone has room for a longer sentence. Left empty, the header button’s text is used.', cs: 'Na telefonu je místo na delší větu. Když pole necháte prázdné, použije se text z tlačítka v záhlaví.' }),
@@ -437,7 +441,7 @@ const richText = defineBlock({
 
 // Pages built from blocks: title, address, status, blocks, SEO, preview.
 export const Page = definePages({
-  blocks: { opening, deadlines, photo: photoBlock, services, audience, people, steps, cases, articles, questions, contact, text: richText, ...customTypeBlocks() },
+  blocks: { opening, deadlines, photo: photoBlock, services, audience, people, steps, cases, articles, questions, contact, text: richText, ...kitEntryBlocks(), ...kitSections() },
 })
 
 // ── menus ──

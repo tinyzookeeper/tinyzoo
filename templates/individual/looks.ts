@@ -11,7 +11,9 @@ export const looks = defineLooks([
   {
     // A well-printed business card grown into a page: one solid panel of colour beside a portrait, a price list.
     id: 'vizitka',
+    heading: 'text-[2.1rem] md:text-[2.75rem] leading-[1.12] mb-8 lg:mb-10',
     name: { cs: 'Vizitka', en: 'Business Card' },
+    own: { calm: true, against: ['--brand-ink', '--paper', '--tint'] },
     presets: [
       { id: 'petrol', name: { cs: 'Petrol', en: 'Petrol' }, vars: { '--brand': '#1f4f58', '--brand-ink': '#f7f4ec', '--paper': '#fbfaf7', '--tint': '#f0efe9', '--line': '#d9d7ce', '--ink': '#172022' } },
       { id: 'bordo', name: { cs: 'Bordó', en: 'Burgundy' }, vars: { '--brand': '#6c2433', '--brand-ink': '#f9f1ea', '--paper': '#fcfaf7', '--tint': '#f3ede7', '--line': '#e0d7cd', '--ink': '#231a1b' } },
@@ -21,7 +23,10 @@ export const looks = defineLooks([
   {
     // A headline writer's poster: a field of marker colour, enormous type, black on white with the marker on the words that matter.
     id: 'zvyraznovac',
+    button: 'btn btn-brand',
+    heading: 'text-[2.9rem] md:text-[4.5rem] lg:text-[5.6rem] tracking-[-0.05em] mb-10 lg:mb-14',
     name: { cs: 'Zvýrazňovač', en: 'Highlighter' },
+    own: { calm: true, against: ['--brand-ink', '--paper'], fixed: ['#121211'] },
     presets: [
       { id: 'zluta', name: { cs: 'Žlutá', en: 'Yellow' }, vars: { '--brand': '#ffdd1f', '--brand-ink': '#121211', '--paper': '#faf8f1' } },
       { id: 'ruzova', name: { cs: 'Růžová', en: 'Pink' }, vars: { '--brand': '#ff9fc0', '--brand-ink': '#121211', '--paper': '#faf6f4' } },
@@ -31,7 +36,9 @@ export const looks = defineLooks([
   {
     // The page as a conversation: each section opens with the visitor's question in a speech bubble; soft, rounded, warm.
     id: 'rozhovor',
+    heading: 'bubble bubble-q mb-8 lg:mb-10',
     name: { cs: 'Rozhovor', en: 'Conversation' },
+    own: { against: ['--body', '--brand-ink', '--card', '--paper', '--tint'] },
     presets: [
       { id: 'rajce', name: { cs: 'Rajče', en: 'Tomato' }, vars: { '--brand': '#b83a22', '--brand-ink': '#fff6ee', '--paper': '#f6e9df', '--tint': '#eed7c9', '--card': '#fffaf4', '--ink': '#22312a', '--body': '#3a4840', '--quiet': '#566058' } },
       { id: 'svestka', name: { cs: 'Švestka', en: 'Plum' }, vars: { '--brand': '#6d2f5e', '--brand-ink': '#fdf3f8', '--paper': '#f3e8ec', '--tint': '#e6d4dd', '--card': '#fffafb', '--ink': '#2a1f2d', '--body': '#463b49', '--quiet': '#625668' } },

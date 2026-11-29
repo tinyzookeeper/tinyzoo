@@ -326,7 +326,7 @@ export default defineNuxtModule<CmsModuleOptions>({
   // nuxt.config; these are only the defaults.
   moduleDependencies: (nuxt: Nuxt): ModuleDependencies => ({
     '@nuxtjs/sitemap': {
-      version: '>=9.1.0',
+      version: '>=9.2.0',
       defaults: {
         // The admin is not part of the website.
         exclude: ['/admin', '/admin/**'],
@@ -335,6 +335,53 @@ export default defineNuxtModule<CmsModuleOptions>({
         cacheMaxAgeSeconds: 60 * 60,
       },
     },
+    // A Markdown copy of every page for AI tools (/<page>.md, /index.md for /), /llms.txt listing
+    // the pages of /sitemap.xml with their copies, and the `Link` header and <link rel="alternate">
+    // that point to both: nuxt-ai-ready (Nuxt SEO), resolved from tinyzoo's folder like the sitemap.
+    // A site that also has @nuxtjs/seo gets the one copy (Nuxt sets a module up once by its
+    // name), with these options under its own `aiReady`. tinyzoo's rules on top of it:
+    // server/utils/cmsMarkdownCopies.ts. `aiReady: false` in nuxt.config switches all of it off; then
+    // tinyzoo passes nothing (options merged into `false` would switch it back on).
+    ...((nuxt.options as { aiReady?: unknown }).aiReady === false ? {} : {
+      'nuxt-ai-ready': {
+        version: '>=3.5.1',
+        defaults: {
+          // Kept for a minute (60 s, then served once more while it is made again): a change
+          // in the admin reaches the copies soon, and a busy reader does not render every page anew.
+          markdownCacheHeaders: { maxAge: 60, swr: true },
+          llmsTxtCacheSeconds: 60,
+          // It needs nuxt-ai-ready's own database or a prerendered site: on a tinyzoo site it
+          // would only say "Database error".
+          llmsFullTxt: false,
+          // Its /sitemap.md lists the pages of that database too, so it would stay empty while
+          // every copy linked to it. /llms.txt lists them.
+          sitemapMd: false,
+          // tinyzoo has its own MCP server (/api/mcp), not nuxt-ai-ready's.
+          mcpServerCard: false,
+        },
+        // Its own negotiation counts `text/plain` as Markdown (axios' default Accept got the
+        // copy instead of the page): tinyzoo's strict one replaces it (server/middleware/cms-y-markdown.ts).
+        overrides: { contentNegotiation: false },
+      },
+    }),
+    // nuxt-ai-ready brings @nuxtjs/robots (/robots.txt, and noindex on every page of a site that
+    // may not be indexed, NUXT_SITE_INDEXABLE=false). Its default lets robots everywhere; the
+    // admin is not part of the website. Only a default (`robots: { … }` in nuxt.config adds to it),
+    // and `optional`: it does not install robots where nothing else does.
+    // `blockAiBots: 'training'` only to learn robots' own list of AI training crawlers, which it
+    // does not export: setupAiRobots takes the group back out, and each site's choice in the admin
+    // decides (server/plugins/cms-ai-robots.ts). A site that sets `blockAiBots` itself keeps it.
+    ...((nuxt.options as { robots?: unknown }).robots === false ? {} : {
+      '@nuxtjs/robots': {
+        optional: true,
+        defaults: {
+          disallow: ['/admin'],
+          // An hour (robots' own is four): a change of the choice about AI robots reaches robots sooner.
+          cacheControl: 'public, max-age=3600',
+          ...((nuxt.options as { robots?: { blockAiBots?: unknown } }).robots?.blockAiBots === undefined && { blockAiBots: 'training' }),
+        },
+      },
+    }),
     // A site that uses @nuxt/image gets tinyzoo's provider (copies made at build, see
     // src/staticImages.ts) instead of IPX, which resizes on every request. Only defaults:
     // `image: { provider: … }` in the site's nuxt.config still wins. Not installed for a site
@@ -378,6 +425,13 @@ export default defineNuxtModule<CmsModuleOptions>({
     const modelFile = resolve(nuxt.options.rootDir, MODEL_FILE_NAME)
     if (nuxt.options.dev && Array.isArray(nuxt.options.watch)) nuxt.options.watch.push(modelFile)
     nuxt.hook('nitro:config', (nitro) => {
+      // The admin's sockets (/api/cms/_live, /api/cms/_collab/socket) need every server middleware loaded
+      // with the server, not on its first request. h3 1 finds a socket's handler by walking the
+      // app's layers, and it takes a lazy middleware (a layer at `/` that can be resolved) for the
+      // socket's own: the upgrade is then accepted with no hooks at all, so nothing answers and
+      // the sign-in check never runs. nuxt-ai-ready registers /llms.txt so. Loading them with the
+      // server changes nothing else for them.
+      for (const h of nitro.handlers ?? []) if (h?.middleware && h.lazy) h.lazy = false
       if (existsSync(modelFile)) {
         nitro.serverAssets = nitro.serverAssets || []
         nitro.serverAssets.push({ baseName: MODEL_FILE_ASSET, dir: dirname(modelFile), pattern: MODEL_FILE_NAME })
@@ -560,5 +614,55 @@ export {}
     // Development only: the site's public/ folder, where the logo check at start looks for
     // cms.admin.logo files (server/plugins/cms-logo-check.ts). A build never carries it.
     if (nuxt.options.dev) (nuxt.options.runtimeConfig.cms as Record<string, unknown>).devPublicDir = resolve(nuxt.options.rootDir, nuxt.options.dir?.public || 'public')
+    setupAiRobots(nuxt)
   },
 })
+
+/** A robots.txt route of the app's own (older starters had one), which answers instead of @nuxtjs/robots. */
+function ownRobotsTxtRoute(nuxt: Nuxt): string | null {
+  for (const layer of nuxt.options._layers) {
+    const root = layer.config.rootDir ?? layer.cwd
+    if (!root || resolve(root) === layerDir) continue
+    const serverDir = layer.config.serverDir ?? join(root, 'server')
+    for (const name of ['robots.txt.get.ts', 'robots.txt.ts', 'robots.txt.get.js', 'robots.txt.js']) {
+      const file = join(serverDir, 'routes', name)
+      if (existsSync(file)) return file
+    }
+  }
+  return null
+}
+
+/**
+ * The website's choice about AI robots, made by an administrator (Settings → Search engines
+ * and AI; server/plugins/cms-ai-robots.ts writes it into robots.txt). The lists of robots are
+ * @nuxtjs/robots' own, kept up to date there: every AI robot (`AiBots`), and the crawlers that
+ * collect for training, which robots puts into the config as the group of
+ * `blockAiBots: 'training'` (tinyzoo's default, see moduleDependencies) and does not export.
+ * Off when the site has no robots module, sets `blockAiBots` itself, or answers /robots.txt itself.
+ */
+function setupAiRobots(nuxt: Nuxt): void {
+  const off = (why: string) => {
+    nuxt.options.runtimeConfig.cmsAiRobots = { on: false, why, training: [], all: [] } as any
+  }
+  off('no @nuxtjs/robots')
+  const robots = (nuxt.options as { robots?: false | { robotsTxt?: boolean; blockAiBots?: unknown } }).robots
+  if (robots === false) return
+  const siteSetsIt = robots?.blockAiBots !== undefined
+  // Called by @nuxtjs/robots when every module is set up; never when it is not installed.
+  nuxt.hook('robots:config' as any, async (config: { groups: { userAgent?: string[]; comment?: string[]; disallow?: string[] }[] }) => {
+    const at = config.groups.findIndex((g) => g.comment?.includes('Block AI Crawlers') && g.userAgent?.includes('GPTBot') && !g.userAgent.includes('ChatGPT-User'))
+    const training = at >= 0 ? [...config.groups[at]!.userAgent!] : []
+    // tinyzoo's default only: the site's own `blockAiBots` stays as the site wrote it.
+    if (siteSetsIt) return off('the site sets robots.blockAiBots in nuxt.config')
+    if (at >= 0) config.groups.splice(at, 1)
+    if (robots?.robotsTxt === false) return off('the site switched robots.txt off (robots.robotsTxt: false)')
+    const ownRoute = ownRobotsTxtRoute(nuxt)
+    if (ownRoute) {
+      console.warn(`[tinyzoo] ${ownRoute} answers /robots.txt, so the admin's choice about AI robots cannot reach it. Delete the file: tinyzoo's robots.txt keeps the admin out and lists the sitemap.`)
+      return off('the site answers /robots.txt itself')
+    }
+    if (!training.length) return off('@nuxtjs/robots has no list of AI training crawlers')
+    const { AiBots } = await import('@nuxtjs/robots/util')
+    nuxt.options.runtimeConfig.cmsAiRobots = { on: true, why: '', training, all: [...AiBots] } as any
+  })
+}

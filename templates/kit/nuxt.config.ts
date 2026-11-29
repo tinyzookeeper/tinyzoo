@@ -3,7 +3,7 @@
 //   extends: ['tinyzoo-template-kit/layer', 'tinyzoo/layer']   (the kit first: it stands over tinyzoo's defaults)
 //
 // It brings the website's frame, the same in every template: the pages (/, every other
-// address), the layout with the look's header and footer, the error page, robots.txt and the
+// address), the layout with the look's header and footer, the error page and the
 // sitemap's home address; `useSite`, `useSitePage` and `useSiteList` (the settings, the page,
 // a collection); <LookPart> (a part drawn by the site's look) and `useLookHead` (the look and
 // its colours onto <html>); `useSiteForm` (a website form without markup, so each look draws

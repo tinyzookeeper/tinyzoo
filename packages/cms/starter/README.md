@@ -72,7 +72,7 @@ points at every component that still uses the old name.
 | `app/pages/[...slug].vue` | every page from the CMS, in each language |
 | `app/layouts/default.vue` | header with the menu and the language switcher, footer with contacts and opening hours |
 | `app/composables/useSite.ts`, `app/utils/site.ts` | the visitor's language, the site settings and menus, the page being shown, the language switcher; the languages and the few words the website draws itself |
-| `server/plugins/sitemap.ts`, `server/routes/robots.txt.get.ts` | the home page as `/` in the sitemap; `robots.txt` |
+| `server/plugins/sitemap.ts` | the home page as `/` in the sitemap (`robots.txt` is tinyzoo's) |
 <!-- #if demo -->
 | `seed/index.ts`, `seed/media/` | the demo content and its pictures (`pnpm seed`) |
 <!-- #endif -->
