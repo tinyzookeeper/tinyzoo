@@ -368,10 +368,18 @@ export default defineNuxtModule<CmsModuleOptions>({
     // may not be indexed, NUXT_SITE_INDEXABLE=false). Its default lets robots everywhere; the
     // admin is not part of the website. Only a default (`robots: { … }` in nuxt.config adds to it),
     // and `optional`: it does not install robots where nothing else does.
+    // `blockAiBots: 'training'` only to learn robots' own list of AI training crawlers, which it
+    // does not export: setupAiRobots takes the group back out, and each site's choice in the admin
+    // decides (server/plugins/cms-ai-robots.ts). A site that sets `blockAiBots` itself keeps it.
     ...((nuxt.options as { robots?: unknown }).robots === false ? {} : {
       '@nuxtjs/robots': {
         optional: true,
-        defaults: { disallow: ['/admin'] },
+        defaults: {
+          disallow: ['/admin'],
+          // An hour (robots' own is four): a change of the choice about AI robots reaches robots sooner.
+          cacheControl: 'public, max-age=3600',
+          ...((nuxt.options as { robots?: { blockAiBots?: unknown } }).robots?.blockAiBots === undefined && { blockAiBots: 'training' }),
+        },
       },
     }),
     // A site that uses @nuxt/image gets tinyzoo's provider (copies made at build, see
@@ -606,5 +614,55 @@ export {}
     // Development only: the site's public/ folder, where the logo check at start looks for
     // cms.admin.logo files (server/plugins/cms-logo-check.ts). A build never carries it.
     if (nuxt.options.dev) (nuxt.options.runtimeConfig.cms as Record<string, unknown>).devPublicDir = resolve(nuxt.options.rootDir, nuxt.options.dir?.public || 'public')
+    setupAiRobots(nuxt)
   },
 })
+
+/** A robots.txt route of the app's own (older starters had one), which answers instead of @nuxtjs/robots. */
+function ownRobotsTxtRoute(nuxt: Nuxt): string | null {
+  for (const layer of nuxt.options._layers) {
+    const root = layer.config.rootDir ?? layer.cwd
+    if (!root || resolve(root) === layerDir) continue
+    const serverDir = layer.config.serverDir ?? join(root, 'server')
+    for (const name of ['robots.txt.get.ts', 'robots.txt.ts', 'robots.txt.get.js', 'robots.txt.js']) {
+      const file = join(serverDir, 'routes', name)
+      if (existsSync(file)) return file
+    }
+  }
+  return null
+}
+
+/**
+ * The website's choice about AI robots, made by an administrator (Settings → Search engines
+ * and AI; server/plugins/cms-ai-robots.ts writes it into robots.txt). The lists of robots are
+ * @nuxtjs/robots' own, kept up to date there: every AI robot (`AiBots`), and the crawlers that
+ * collect for training, which robots puts into the config as the group of
+ * `blockAiBots: 'training'` (tinyzoo's default, see moduleDependencies) and does not export.
+ * Off when the site has no robots module, sets `blockAiBots` itself, or answers /robots.txt itself.
+ */
+function setupAiRobots(nuxt: Nuxt): void {
+  const off = (why: string) => {
+    nuxt.options.runtimeConfig.cmsAiRobots = { on: false, why, training: [], all: [] } as any
+  }
+  off('no @nuxtjs/robots')
+  const robots = (nuxt.options as { robots?: false | { robotsTxt?: boolean; blockAiBots?: unknown } }).robots
+  if (robots === false) return
+  const siteSetsIt = robots?.blockAiBots !== undefined
+  // Called by @nuxtjs/robots when every module is set up; never when it is not installed.
+  nuxt.hook('robots:config' as any, async (config: { groups: { userAgent?: string[]; comment?: string[]; disallow?: string[] }[] }) => {
+    const at = config.groups.findIndex((g) => g.comment?.includes('Block AI Crawlers') && g.userAgent?.includes('GPTBot') && !g.userAgent.includes('ChatGPT-User'))
+    const training = at >= 0 ? [...config.groups[at]!.userAgent!] : []
+    // tinyzoo's default only: the site's own `blockAiBots` stays as the site wrote it.
+    if (siteSetsIt) return off('the site sets robots.blockAiBots in nuxt.config')
+    if (at >= 0) config.groups.splice(at, 1)
+    if (robots?.robotsTxt === false) return off('the site switched robots.txt off (robots.robotsTxt: false)')
+    const ownRoute = ownRobotsTxtRoute(nuxt)
+    if (ownRoute) {
+      console.warn(`[tinyzoo] ${ownRoute} answers /robots.txt, so the admin's choice about AI robots cannot reach it. Delete the file: tinyzoo's robots.txt keeps the admin out and lists the sitemap.`)
+      return off('the site answers /robots.txt itself')
+    }
+    if (!training.length) return off('@nuxtjs/robots has no list of AI training crawlers')
+    const { AiBots } = await import('@nuxtjs/robots/util')
+    nuxt.options.runtimeConfig.cmsAiRobots = { on: true, why: '', training, all: [...AiBots] } as any
+  })
+}

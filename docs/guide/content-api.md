@@ -292,7 +292,7 @@ The `.md` address gives the copy to everyone, whatever they accept.
 - Only the website has copies. `/admin`, `/api` and Nuxt's own addresses (`/_nuxt`, `/_og` and the rest under `/_`) have none, and `/admin.md` is a `404`.
 - A copy is kept for a minute (`Cache-Control: public, max-age=60, stale-while-revalidate=60`), and so is `/llms.txt` on the server. A change in the admin reaches them within a minute or two.
 - A site that may not be indexed (`NUXT_SITE_INDEXABLE=false`, as on a test address) sends `X-Robots-Tag: noindex, nofollow` with its copies and `/llms.txt`, as with its pages.
-- `nuxt-ai-ready` also brings [`@nuxtjs/robots`](https://nuxtseo.com/docs/robots): `/robots.txt` (with `Disallow: /admin` by default) and the `noindex` of such a site's pages.
+- `nuxt-ai-ready` also brings [`@nuxtjs/robots`](https://nuxtseo.com/docs/robots): `/robots.txt` (with `Disallow: /admin` by default) and the `noindex` of such a site's pages. What `robots.txt` tells AI robots is chosen in the admin, under **Settings → Search engines and AI** ([more](../deploying.md#more-on-robotstxt-and-the-sitemap)).
 - Change the module's options with `aiReady: { … }` in `nuxt.config.ts`, for example `aiReady: { llmsTxt: { sections: [ … ] } }`. Its `contentNegotiation` is always off: tinyzoo's rule above replaces it.
 - `aiReady: false` turns all of it off: no copies, no `/llms.txt`, no links to them.
 - Its `llms-full.txt` and `sitemap.md` are off. They need a database of the module's own, which a tinyzoo site does not have.

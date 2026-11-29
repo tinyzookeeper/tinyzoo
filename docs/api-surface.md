@@ -444,7 +444,8 @@ Names of the form `/api/content/_x` belong to tinyzoo, which is why an entity na
 | Address | What it is |
 |---|---|
 | `GET /sitemap.xml` | the sitemap (`@nuxtjs/sitemap`, [guide](guide/content-api.md#the-sitemap)) |
-| `GET /robots.txt` | `@nuxtjs/robots`, with `Disallow: /admin` by default, unless the site serves its own |
+| `GET /robots.txt` | `@nuxtjs/robots`, with `Disallow: /admin` by default and the admin's choice about AI robots, unless the site serves its own |
+| `GET /api/cms/_robots`, `PUT /api/cms/_robots` | the admin's choice about AI robots (`{ choice: 'all' \| 'training' \| 'none' }`), administrators only |
 | `GET /<page>.md`, `GET /index.md` | the page as Markdown, made from its HTML (`nuxt-ai-ready`, [guide](guide/content-api.md#markdown-for-ai-tools)). None for `/admin`, `/api` and the addresses under `/_`: `/admin.md` is a `404` |
 | `GET /llms.txt` | the pages of the sitemap with the addresses of their copies |
 
