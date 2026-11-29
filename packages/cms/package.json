@@ -60,6 +60,7 @@
     "@hocuspocus/server": "^4.8.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "@nuxt/kit": "^4.6.4",
+    "@nuxtjs/robots": "^7.1.0",
     "@nuxtjs/sitemap": "^9.2.0",
     "@tiptap/core": "^3.34.0",
     "@tiptap/extension-collaboration": "^3.34.0",

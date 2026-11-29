@@ -289,7 +289,7 @@ The admin's menu has three parts:
 
 - **beside Home**: the messages from the website's forms and the pages plugins add (visits). Several forms share one row, "Messages from the website"; the page itself moves between the forms and shows how many messages each holds. A site with one form keeps that form's name.
 - **the groups**: "Content" for collections, "Website" for pages, the site's own globals and the media library.
-- **behind "Settings"**: what plugins bring to configure themselves, the forms' settings, redirects, the team, privacy and "About". "Settings" is one row at the foot of the menu: it swaps the menu for these pages, with a way back.
+- **behind "Settings"**: what plugins bring to configure themselves, the forms' settings, redirects, search engines and AI, the team, privacy and "About". "Settings" is one row at the foot of the menu: it swaps the menu for these pages, with a way back.
 
 Without configuration the rows of a group follow their names in the code. Say what comes first, and what belongs where, with `defineAdminMenu` in `cms.config.ts`:
 

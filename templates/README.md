@@ -5,7 +5,7 @@ A template is a complete tinyzoo website for one field (a photographer, a restau
 | Folder | |
 |---|---|
 | `app/` | **the one app**: `designs.ts` (the designs and their typefaces), `cms.config.ts` (the same ids as content models, `defineModels`), `scripts/` (`dev`, `typecheck`, and the scripts that make sites, pictures and measurements by hand). It has no content model of its own, so it runs in tinyzoo's multi-tenant mode only |
-| `kit/` | what templates share (`tinyzoo-template-kit`): the website's frame (pages, layout, error page, robots.txt), the settings and the page of a visit (`useSite`, `useSitePage`), looks and colour presets, `<LookPart>`, the website form without markup, the phone menu's state, texts with one marked part, helpers for addresses, prices and dates, seed helpers, the type check |
+| `kit/` | what templates share (`tinyzoo-template-kit`): the website's frame (pages, layout, error page), the settings and the page of a visit (`useSite`, `useSitePage`), looks and colour presets, `<LookPart>`, the website form without markup, the phone menu's state, texts with one marked part, helpers for addresses, prices and dates, seed helpers, the type check |
 | `photographer/` | **Photographer**, the pilot: galleries by category, albums, packages, testimonials, an enquiry form |
 | `wedding/` | **Wedding**: one page for the guests, with a reply form and a gift list guests reserve from |
 | `<id>/` | the other eighteen, one folder per field: `individual`, `blog`, `trades`, `car-service`, `salon`, `medical`, `office`, `restaurant`, `accommodation`, `sports-club`, `studio`, `event`, `association`, `realty`, `development`, `construction`, `shop`, `software` |

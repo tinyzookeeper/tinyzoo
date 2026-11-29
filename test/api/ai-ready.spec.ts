@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest'
-import { anonymous, type Client, doc, signIn, testDb, truncateAll } from '../helpers/api'
+import { anonymous, Client, doc, signIn, testDb, truncateAll } from '../helpers/api'
 import { createAuthor, createPost } from '../helpers/fixtures'
 import { startServer, type SpawnedServer } from '../helpers/server'
 import { upgradeStatus } from '../helpers/sockets'
@@ -161,6 +161,64 @@ function behaves(name: string, origin: () => string) {
     it('keeps the admin out of robots.txt, once', async () => {
       const txt = await (await get(origin(), '/robots.txt')).text()
       expect(txt.match(/^Disallow: \/admin$/gm)).toHaveLength(1)
+    })
+
+    describe('what robots.txt tells AI robots (Settings → Search engines and AI)', () => {
+      const as = (role: 'admin' | 'editor') => signIn(role).then((c) => Object.assign(new Client(origin()), { cookie: c.cookie }))
+      const robotsTxt = async () => (await get(origin(), '/robots.txt')).text()
+      /** The robots named in a group that keeps them out of the whole website. */
+      const keptOut = (txt: string) => txt.split(/\n\s*\n/).filter((g) => /^Disallow: \/$/m.test(g)).flatMap((g) => [...g.matchAll(/^User-agent: (.+)$/gm)].map((m) => m[1]!.trim()))
+      afterAll(async () => { await (await as('admin')).put('/api/cms/_robots', { choice: 'all' }) })
+
+      it('lets every robot in until an administrator chooses, and offers the choice', async () => {
+        const admin = await as('admin')
+        const res = await admin.get('/api/cms/_robots')
+        expect(res.status).toBe(200)
+        expect(res.body).toMatchObject({ on: true, choice: 'all' })
+        // robots' own lists: the training crawlers, and every AI robot (the assistants among them)
+        expect(res.body.robots.training).toEqual(expect.arrayContaining(['GPTBot', 'ClaudeBot', 'CCBot']))
+        expect(res.body.robots.training).not.toContain('ChatGPT-User')
+        expect(res.body.robots.none).toEqual(expect.arrayContaining(['GPTBot', 'ChatGPT-User', 'Claude-User']))
+        const txt = await robotsTxt()
+        expect(keptOut(txt)).toEqual([])
+        expect(txt).toMatch(/^Sitemap: .+\/sitemap\.xml$/m)
+        expect((await admin.get('/api/cms/_menu')).body.settings).toContain('@robots')
+      })
+
+      it('keeps the training crawlers out, and the assistants and search engines in', async () => {
+        const admin = await as('admin')
+        expect((await admin.put('/api/cms/_robots', { choice: 'training' })).status).toBe(200)
+        const txt = await robotsTxt()
+        expect(keptOut(txt)).toEqual(expect.arrayContaining(['GPTBot', 'ClaudeBot', 'Google-Extended', 'CCBot']))
+        for (const ok of ['ChatGPT-User', 'Claude-User', 'OAI-SearchBot', 'Googlebot', 'SeznamBot']) expect(keptOut(txt), ok).not.toContain(ok)
+        expect(txt).toMatch(/^Content-Signal: ai-train=no, search=yes, ai-input=yes$/m)
+        expect(txt.match(/^Disallow: \/admin$/gm)).toHaveLength(1)
+        expect((await admin.get('/api/cms/_robots')).body.choice).toBe('training')
+      })
+
+      it('keeps every AI robot out, assistants too', async () => {
+        const admin = await as('admin')
+        expect((await admin.put('/api/cms/_robots', { choice: 'none' })).status).toBe(200)
+        const txt = await robotsTxt()
+        expect(keptOut(txt)).toEqual(expect.arrayContaining(['GPTBot', 'ChatGPT-User', 'Claude-User', 'PerplexityBot']))
+        expect(keptOut(txt)).not.toContain('Googlebot')
+        expect(txt).toMatch(/^Content-Signal: ai-train=no, search=yes, ai-input=no$/m)
+      })
+
+      it('goes back to everyone', async () => {
+        const admin = await as('admin')
+        expect((await admin.put('/api/cms/_robots', { choice: 'all' })).status).toBe(200)
+        expect(keptOut(await robotsTxt())).toEqual([])
+      })
+
+      it('is for administrators only, and takes only the three choices', async () => {
+        const editor = await as('editor')
+        expect((await editor.get('/api/cms/_robots')).status).toBe(403)
+        expect((await editor.put('/api/cms/_robots', { choice: 'none' })).status).toBe(403)
+        expect((await editor.get('/api/cms/_menu')).body.settings).not.toContain('@robots')
+        expect((await (await as('admin')).put('/api/cms/_robots', { choice: 'some' })).status).toBe(422)
+        expect((await anonymous().get('/api/cms/_robots')).status).toBe(401)
+      })
     })
 
     it('keeps the admin\'s sockets working: a stranger is still refused', async () => {

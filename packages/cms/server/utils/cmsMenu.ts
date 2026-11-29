@@ -11,14 +11,21 @@ const pluginPages = (): PluginPage[] => ((useRuntimeConfig().public.cmsPlugins a
 /** The row of the site's own content types (experimental, cmsCustomTypes.ts): behind Settings, before the team. */
 const MODEL_ROW = { key: '@model', place: 'settings' } as const
 
+/** The row of what the website tells AI robots (cmsAiRobots.ts): behind Settings, before the team. */
+const ROBOTS_ROW = { key: '@robots', place: 'settings' } as const
+
 /** Every row the site's menu has (whoever looks), and its forms. */
 export function cmsMenuSite() {
   const site = menuSources(useCms().reg.graph, pluginPages())
   // Only a site with the feature has the row; without it the menu is as it always was.
-  if (!cmsCustomTypes().on) return site
+  const extra = [
+    ...(cmsAiRobotsConfig().on ? [{ ...ROBOTS_ROW }] : []),
+    ...(cmsCustomTypes().on ? [{ ...MODEL_ROW }] : []),
+  ]
+  if (!extra.length) return site
   const at = site.sources.findIndex((s) => s.key === '@team')
   const sources = [...site.sources]
-  sources.splice(at < 0 ? sources.length : at, 0, { ...MODEL_ROW })
+  sources.splice(at < 0 ? sources.length : at, 0, ...extra)
   return { ...site, sources }
 }
 
@@ -51,7 +58,7 @@ export async function cmsMenuFor(user: CmsUser): Promise<CmsAdminMenuLayout & { 
   const shown = (key: string) => {
     if (key === '@forms') return forms.length > 0
     if (key === '@media') return role.media !== 'none'
-    if (key === '@team' || key === '@privacy' || key === '@model') return !!role.manage
+    if (key === '@team' || key === '@privacy' || key === '@model' || key === '@robots') return !!role.manage
     if (key === '@about') return true
     if (key.startsWith('/')) return !pages.get(key)?.adminOnly || !!role.manage
     const e = reg.byName.get(key)

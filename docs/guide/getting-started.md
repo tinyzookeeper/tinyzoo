@@ -396,7 +396,7 @@ with the reasons. This is the checklist.
 | ☐ | **Proxies**: `NUXT_CMS_AUTH_TRUSTED_PROXIES` equal to the number of proxies in front of the app | rate limits must see the visitor, not the proxy |
 | ☐ | **Forms**: who is told about messages (**Forms** in the admin, or `NUXT_CMS_FORMS_NOTIFY_TO`), and a `retentionDays` that matches your privacy policy | see [Privacy](../deploying.md#privacy-gdpr) |
 | ☐ | **The admin's name**: in `app/app.config.ts` set `cms.admin.name` (and `siteUrl`) to the client's name, per language | the admin's top left, its sign-in page and its tab say whose site it is. The starter says "My website" |
-| ☐ | **`robots.txt` and the sitemap**: the starter serves `/robots.txt` (keeps crawlers out of `/admin`, names `/sitemap.xml`). Check both on the live address, and add the site's fixed pages to `cms.sitemap.paths` in `nuxt.config.ts` | search engines find the pages. The sitemap needs `NUXT_CMS_PUBLIC_URL` and answers 404 without it |
+| ☐ | **`robots.txt` and the sitemap**: tinyzoo serves `/robots.txt` (keeps crawlers out of `/admin`, names `/sitemap.xml`; what it tells AI robots is under **Settings → Search engines and AI** in the admin). Check both on the live address, and add the site's fixed pages to `cms.sitemap.paths` in `nuxt.config.ts` | search engines find the pages. The sitemap needs `NUXT_CMS_PUBLIC_URL` and answers 404 without it |
 | ☐ | **Real content**: replace the demo texts and pictures, or delete `seed/` | editors start from your content, not the bakery's |
 
 [deploying.md](../deploying.md#pushbase-step-by-step) walks the same list on Pushbase. A

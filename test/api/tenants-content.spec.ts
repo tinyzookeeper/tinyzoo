@@ -199,8 +199,8 @@ describe('the sitemap and the API description', () => {
   })
 
   it('/robots.txt names its own site\'s sitemap', async ({ skip }) => {
-    // The starter's and the templates' robots.txt route writes the sitemap's address from the
-    // site's own settings; the playground, which this suite runs, has no such route.
+    // @nuxtjs/robots writes the sitemap's address from the site config, which tinyzoo gives each
+    // site's own address (server/plugins/cms-sitemap.ts).
     const a = await text(t.a, '/robots.txt')
     if (a.status === 404) skip('the playground has no /robots.txt')
     for (const [, site] of [...sites(), ...sites()]) {
@@ -208,6 +208,24 @@ describe('the sitemap and the API description', () => {
       expect(res.status).toBe(200)
       expect(res.text).toContain(`${site.url}/sitemap.xml`)
       expect(res.text).not.toContain(site === t.a ? t.b.host : t.a.host)
+    }
+  })
+
+  it('/robots.txt says what its own site chose about AI robots', async () => {
+    try {
+      expect((await adminA.put('/api/cms/_robots', { choice: 'none' })).status).toBe(200)
+      for (let round = 0; round < 2; round++) {
+        const a = await text(t.a, '/robots.txt')
+        const b = await text(t.b, '/robots.txt')
+        expect(a.text).toMatch(/^User-agent: ChatGPT-User$/m)
+        expect(a.text).toMatch(/^Content-Signal: ai-train=no, search=yes, ai-input=no$/m)
+        expect(b.text).not.toMatch(/^User-agent: ChatGPT-User$/m)
+        expect(b.text).not.toMatch(/ai-train=no/)
+      }
+      expect((await adminB.get('/api/cms/_robots')).body.choice).toBe('all')
+    }
+    finally {
+      await adminA.put('/api/cms/_robots', { choice: 'all' })
     }
   })
 })

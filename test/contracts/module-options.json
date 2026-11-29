@@ -39,7 +39,9 @@
         "defaults": {
           "disallow": [
             "/admin"
-          ]
+          ],
+          "cacheControl": "public, max-age=3600",
+          "blockAiBots": "training"
         }
       },
       "@nuxt/image": {
