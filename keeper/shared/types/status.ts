@@ -106,6 +106,11 @@ export interface CmsStatus {
   }
   /** The client's brand as the site's admin shows it (`cms.admin`); absent before tinyzoo 1.9. */
   brand?: CmsStatusBrand
+  /**
+   * The enclosure the site runs in and the design that draws it. Only in multi mode (a site in an
+   * enclosure, docs/enclosures-plan.md); absent for a site that runs alone or on an older tinyzoo.
+   */
+  host?: { id: string; design: string }
 }
 
 /** Memory of the instance that answered, in bytes. */
