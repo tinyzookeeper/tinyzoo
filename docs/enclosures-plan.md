@@ -313,8 +313,16 @@ answers on C and 404 on A). One model behaves as before.
 - **Status**: every site reports `host: { id: 'pilot5', design: '<its id>' }`.
 - Unit specs: `designs-scan.spec.ts` (55), `host-list.spec.ts` (21), `models.spec.ts`, `cms-site.spec.ts`
   (the row's `public`), the API contract and module-state specs. Root type check clean.
-- Not checked: pictures of the pages in a browser, client-side navigation and hydration warnings,
-  signing in to the admin of each site (see 10.8).
+- **In a browser** (Chromium, Playwright, the one app's picture tolerance, a fixed clock): home page
+  and two or three content pages of each site (C's in each language, D's and E's news pages) at 1440
+  and 390 px, and the home pages in dark scheme: 37 pairs against each site's own build, 30
+  identical to the pixel, the rest within the tolerance except four of E at 1440 px, where only the
+  arrow after its "more" links differs (see 10.8). E stays light in dark scheme, as alone (its default
+  is light; the others follow the system). No console error, warning or hydration message on any
+  page. A click in each site's menu changes the page without a reload, as alone.
+- **Admin and sessions.** Signing in at `/admin/login` with each site's own administrator works on all
+  five; each dashboard shows its own site's name, logo and content types. The session cookie
+  (`__Host-tinyzoo`) is bound to its host: signed in on A, the other four ask to sign in.
 
 ### 10.6 The numbers
 
@@ -380,15 +388,20 @@ the owner to apply in its repository):
 
 ### 10.8 Not done, and known gaps
 
-- **Share images** render, but without the design's typeface and logo: nuxt-og-image reads one
-  app-wide stylesheet and the app's own `public/`. Needs the design's stylesheet and public folder
-  handed to it per design.
+- **Share images** render for all five; A's lacks its typeface and its logo (E's has both).
+  nuxt-og-image reads one app-wide stylesheet and the app's own `public/`; a share-image component
+  that takes its typeface from Tailwind classes or a logo from `public/` needs the design's
+  stylesheet and public folder handed to it per design.
+- **A typeface named by two designs is merged** (B preloads and declares Hanken Grotesk globally, E
+  uses it in its stylesheet): E's fallback faces get a `unicode-range`, so a character the typeface
+  lacks (the arrow →) is drawn in the system font instead of Arial, 1.8 px narrower. Needs a family
+  per design when the designs' settings differ.
 - **noindex for a whole site** (pitch sites): the row's `public.noindex` works for the site's own
   code, but the site config's `indexable` (`NUXT_SITE_INDEXABLE`) is per process. Needs a per-site
   value (the row could carry `site` overrides).
 - **Font faces of every design are inlined into every page** (`global: true` families, which the
   share images need): +39 KB of HTML per page, +5 KB gzipped.
-- Not checked in a browser (10.5). Not tried: `nuxt dev` of an enclosure, a registry other than
+- Not tried: `nuxt dev` of an enclosure, a registry other than
   tarballs, the Dockerfile, the type check of each design in the enclosure (5.6 "checks every
   design (types…)": the carry checks run, the type check does not), Keeper reading `host`.
 - Not built: `.client.vue` components in a design, `server/tasks`, per-design `routeRules`, range
