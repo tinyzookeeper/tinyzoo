@@ -231,9 +231,16 @@ export default defineNuxtModule<DesignsOptions>({
       for (const c of d.scan.components.filter((c) => c.kind === 'block')) {
         await addComponent({ name: `${pascalId(d.scan.id)}${c.name}`, filePath: c.file, global: true })
       }
-      const ogDir = join(d.scan.root, 'app/components/OgImage')
-      if (existsSync(ogDir) && hasNuxtModule('nuxt-og-image')) addComponentsDir({ path: ogDir, island: true })
     }
+    // Share images: registered the way nuxt-og-image registers a layer's components/OgImage (it finds
+    // them by folder name), once the modules are known (it may be installed after this module).
+    nuxt.hook('modules:done', () => {
+      if (!hasNuxtModule('nuxt-og-image')) return
+      for (const d of designs) {
+        const ogDir = join(d.scan.root, 'app/components/OgImage')
+        if (existsSync(ogDir)) addComponentsDir({ path: ogDir, island: true })
+      }
+    })
 
     // ── app plugins and route middleware, for their design's pages ──
     for (const d of designs) {

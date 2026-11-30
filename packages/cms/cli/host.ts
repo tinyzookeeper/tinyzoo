@@ -10,7 +10,7 @@
  * The parsing and the merging of the designs' options are pure functions (`parseHostList`,
  * `mergeDesignOptions`, `npmrcFor`, `readDesignMeta`, the `render…` functions) and are unit tested.
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync, copyFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, copyFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import type { DesignEntry } from '../designs/module'
@@ -393,6 +393,20 @@ export function mergeDependencies(designs: DesignInput[], base: Record<string, s
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)))
 }
 
+/** The share-image renderers the designs' components/OgImage files name (`Hero.satori.vue` → satori). */
+export function shareImageRenderers(designDirs: string[]): string[] {
+  const found = new Set<string>()
+  for (const dir of designDirs) {
+    const og = join(dir, 'app', 'components', 'OgImage')
+    if (!existsSync(og)) continue
+    for (const f of readdirSync(og)) {
+      const m = /\.(satori|takumi|browser)\.vue$/.exec(f)
+      if (m) found.add(m[1]!)
+    }
+  }
+  return [...found].sort()
+}
+
 /** The site's own pnpm lockfile, as a design package carries it. */
 export const DESIGN_LOCK = 'design-lock.yaml'
 
@@ -606,6 +620,14 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
   writeFileSync(join(out, 'cms.config.ts'), renderCmsConfig(list.designs.map((d) => d.id)))
   mkdirSync(join(out, 'app'), { recursive: true })
   writeFileSync(join(out, 'app', '.gitkeep'), '')
+  // nuxt-og-image bundles the renderers of the share-image components it finds in the app's own folders
+  // when it starts, before the designs' components are known: the app declares each renderer the designs use.
+  rmSync(join(out, 'app', 'components'), { recursive: true, force: true })
+  for (const renderer of shareImageRenderers(list.designs.map((d) => join(out, 'designs', d.id)))) {
+    const name = `TinyzooHost${renderer[0]!.toUpperCase()}${renderer.slice(1)}`
+    mkdirSync(join(out, 'app', 'components', 'OgImage'), { recursive: true })
+    writeFileSync(join(out, 'app', 'components', 'OgImage', `${name}.${renderer}.vue`), `<!-- Written by \`tinyzoo host build\`: tells nuxt-og-image that the designs use the ${renderer} renderer. -->\n<template><div /></template>\n`)
+  }
   writeFileSync(join(out, 'tsconfig.json'), '{\n  "extends": "./.nuxt/tsconfig.json"\n}\n')
   writeFileSync(join(out, 'Dockerfile'), renderDockerfile(pm, list.registries))
   writeFileSync(join(out, '.gitignore'), GITIGNORE)
