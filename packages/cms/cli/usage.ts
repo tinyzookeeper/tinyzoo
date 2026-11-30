@@ -207,6 +207,7 @@ export const CLI_COMMANDS: CliCommand[] = [
     summary: "(experimental) make the site in this folder a design package: an npm tarball, without changing how the site builds alone",
     flags: [
       ['--id <id>', "the design's id (default: package.json tinyzoo.design, else the package name without scope and -web)"],
+      ['--version <v>', "the package's version (default: package.json's, else 0.0.0-<time of packing>)"],
       ['--out <dir>', 'where the tarball goes (default .output/design)'],
     ],
   },
