@@ -965,3 +965,25 @@ describe('single mode with the switch (NUXT_CMS_CUSTOM_TYPES=on): the one site i
     expect(s.cmsSiteRetiredCheck()()).toBe(false)
   })
 })
+
+describe('the site\'s own public settings (experimental)', () => {
+  it('a row\'s public object is carried as it is; a row without one has an empty object; the single site has {}', async () => {
+    const s = await load('multi', [row('site-a', { public: { siteUrl: 'https://a.example', noindex: true, nested: { x: 1 } } }), row('site-b'), row('site-c', { public: null })])
+    expect(s.cmsSiteById('site-a')!.public).toEqual({ siteUrl: 'https://a.example', noindex: true, nested: { x: 1 } })
+    expect(s.cmsSiteById('site-b')!.public).toEqual({})
+    expect(s.cmsSiteById('site-c')!.public).toEqual({})
+    expect(s.runInCmsSite(s.cmsSiteById('site-a')!, () => s.useCmsSite().public.noindex)).toBe(true)
+    expect((await load('single')).useCmsSite().public).toEqual({})
+  })
+
+  it('is not decrypted and not part of the site\'s settings', async () => {
+    const s = await load('multi', [row('site-a', { public: { token: 'enc-looking-text' } })])
+    expect(s.cmsSiteById('site-a')!.public).toEqual({ token: 'enc-looking-text' })
+    expect(s.runInCmsSite(s.cmsSiteById('site-a')!, () => (s.cmsSettings() as any).public)).toBeUndefined()
+  })
+
+  it.each([['a string', 'x'], ['a number', 3], ['a list', [1]], ['true', true]])('%s is refused', async (_what, value) => {
+    const s = await load('multi', [row('site-a', { public: value })])
+    expect(() => s.cmsAllSites()).toThrow(/site site-a: "public" must be an object/)
+  })
+})

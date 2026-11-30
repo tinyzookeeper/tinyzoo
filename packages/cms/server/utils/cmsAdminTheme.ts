@@ -71,7 +71,7 @@ async function adminNameFrom(from: unknown): Promise<string | null> {
 
 /** The site's admin settings, with the theme's logo file versions filled in. */
 export async function cmsAdminSettings(_event?: unknown): Promise<CmsAdminSettings> {
-  const config = (useAppConfig() as any)?.cms?.admin
+  const config = (cmsAppConfig() as any)?.cms?.admin
   const admin = (config && typeof config === 'object' ? config : {}) as Record<string, any>
   let theme = resolved.get(admin)
   if (!theme) {

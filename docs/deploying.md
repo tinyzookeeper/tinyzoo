@@ -372,6 +372,7 @@ curl -H "x-api-key: $NUXT_CMS_STATUS_TOKEN" https://example.com/api/health/statu
 The answer (`CmsStatus` in `tinyzoo`) has:
 
 - the tinyzoo and Node.js versions, when this instance started, and its memory: what it holds now, and in a container the most it may use and the most it has used since it started (`instance.memory`), so a monitor sees a site that runs close to the limit its host kills it at;
+- in multi-tenant mode only, `host`: `id`, the enclosure (host list) this process is, or the directory's app id (`NUXT_CMS_TENANCY_TEMPLATE`) when it has no host list, or `''` when neither; and `design`, the site's design (its content model's name);
 - the site's public address, where its admin is, the sign-in mode and the content languages;
 - whether the database answers, the state of start-up migrations and the database's size;
 - every collection and global with how many entries it holds and when one was last saved, and how many entries wait for a translation;

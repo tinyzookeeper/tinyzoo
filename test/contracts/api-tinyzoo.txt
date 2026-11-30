@@ -586,6 +586,10 @@ export interface CmsStatus {
         startedAt: string;
         memory?: CmsStatusMemory;
     };
+    host?: {
+        id: string;
+        design: string;
+    };
     site: {
         publicUrl: string | null;
         admin: string;

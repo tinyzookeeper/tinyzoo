@@ -1,0 +1,417 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import MagicString from '../../packages/cms/node_modules/magic-string'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import {
+  appPluginCode, checkDesigns, codeProblems, componentName, guardCode, handlerRoute, pascalId, rewriteAliases,
+  rewriteComponents, routeMiddlewareCode, scanDesign, scanPages, serverPluginCode,
+} from '../../packages/cms/designs/scan'
+
+// The designs module's build-time reading of a design's folder (packages/cms/designs/scan.ts):
+// plain functions over files and strings, tested on folders made here (no real site).
+let base: string
+let n = 0
+beforeAll(() => { base = mkdtempSync(join(tmpdir(), 'tz-designs-scan-')) })
+afterAll(() => { rmSync(base, { recursive: true, force: true }) })
+
+/** A design folder made from `{ 'app/pages/index.vue': '…' }`; returns its root. */
+function make(files: Record<string, string>): string {
+  const root = join(base, `d${++n}`)
+  mkdirSync(root, { recursive: true })
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true })
+    writeFileSync(join(root, rel), text)
+  }
+  return root
+}
+const VUE = '<template><div /></template>'
+
+describe('pascalId', () => {
+  it('makes words of a dashed, underscored or camel-cased id', () => {
+    expect(pascalId('patyn')).toBe('Patyn')
+    expect(pascalId('sports-club')).toBe('SportsClub')
+    expect(pascalId('my_site')).toBe('MySite')
+    expect(pascalId('siteHeader')).toBe('SiteHeader')
+  })
+})
+
+describe('componentName', () => {
+  it('names a file at the top of components by its own name', () => {
+    expect(componentName('SiteHeader.vue')).toBe('SiteHeader')
+    expect(componentName('index.vue')).toBe('Index')
+  })
+  it('prefixes a nested file with its folders', () => {
+    expect(componentName('site/Header.vue')).toBe('SiteHeader')
+    expect(componentName('a/b/Card.vue')).toBe('ABCard')
+  })
+  it('does not prefix twice a file name that already starts with its folder', () => {
+    expect(componentName('site/SiteHeader.vue')).toBe('SiteHeader')
+    expect(componentName('block/BlockHero.vue')).toBe('BlockHero')
+  })
+  it('names an index file after its folder', () => {
+    expect(componentName('site/index.vue')).toBe('Site')
+    expect(componentName('site/nav/index.vue')).toBe('SiteNav')
+  })
+  it('names a component in global/ without the folder', () => {
+    expect(componentName('global/BlockHero.vue')).toBe('BlockHero')
+    expect(componentName('global/Hero.vue')).toBe('Hero')
+    expect(componentName('global/blocks/Hero.vue')).toBe('BlocksHero')
+  })
+  it('reads dashes and dots in a file name as word breaks', () => {
+    expect(componentName('site-header.vue')).toBe('SiteHeader')
+    expect(componentName('Card.big.vue')).toBe('CardBig')
+  })
+})
+
+describe('handlerRoute', () => {
+  it('routes server/api files under /api, the method from the file name', () => {
+    expect(handlerRoute('gift/[id]/reserve.post.ts', 'api')).toEqual({ route: '/api/gift/:id/reserve', method: 'post' })
+    expect(handlerRoute('hello.ts', 'api')).toEqual({ route: '/api/hello', method: undefined })
+  })
+  it('treats index as the folder itself', () => {
+    expect(handlerRoute('index.get.ts', 'api')).toEqual({ route: '/api', method: 'get' })
+    expect(handlerRoute('news/index.ts', 'api').route).toBe('/api/news')
+  })
+  it('routes server/routes files from the root', () => {
+    expect(handlerRoute('feed.xml.ts', 'routes').route).toBe('/feed.xml')
+    expect(handlerRoute('index.ts', 'routes').route).toBe('/')
+    expect(handlerRoute('robots.txt.get.ts', 'routes')).toEqual({ route: '/robots.txt', method: 'get' })
+  })
+  it('reads a catch-all', () => {
+    expect(handlerRoute('[...slug].ts', 'routes').route).toBe('/**:slug')
+    expect(handlerRoute('[...].ts', 'api').route).toBe('/api/**')
+  })
+})
+
+describe('scanPages', () => {
+  it('reads the addresses and names Nuxt gives', () => {
+    const root = make({
+      'app/pages/index.vue': VUE,
+      'app/pages/[...slug].vue': VUE,
+      'app/pages/aktuality/[slug].vue': VUE,
+      'app/pages/[[opt]].vue': VUE,
+      'app/pages/rozvrh.vue': VUE,
+    })
+    const pages = scanPages(join(root, 'app/pages'))
+    const by = (name: string) => pages.find((p) => p.name === name)
+    expect(by('index')).toMatchObject({ path: '/' })
+    expect(by('slug')).toMatchObject({ path: '/:slug(.*)*' })
+    expect(by('aktuality-slug')).toMatchObject({ path: '/aktuality/:slug()' })
+    expect(by('opt')).toMatchObject({ path: '/:opt?' })
+    expect(by('rozvrh')).toMatchObject({ path: '/rozvrh' })
+    expect(pages.every((p) => p.children.length === 0)).toBe(true)
+  })
+
+  it('makes a page a parent of the pages in the folder of its name', () => {
+    const root = make({
+      'app/pages/foo.vue': VUE,
+      'app/pages/foo/bar.vue': VUE,
+      'app/pages/foo/index.vue': VUE,
+      'app/pages/other.vue': VUE,
+    })
+    const pages = scanPages(join(root, 'app/pages'))
+    expect(pages.map((p) => p.path).sort()).toEqual(['/foo', '/other'])
+    const foo = pages.find((p) => p.path === '/foo')!
+    expect(foo.children.map((c) => c.path).sort()).toEqual(['', 'bar'])
+    // The parent's name belongs to its index child.
+    expect(foo.name).toBe('')
+    expect(foo.children.find((c) => c.path === 'bar')!.name).toBe('foo-bar')
+  })
+
+  it('a folder without a parent file is plain nested paths', () => {
+    const root = make({ 'app/pages/blog/index.vue': VUE, 'app/pages/blog/[id].vue': VUE })
+    const pages = scanPages(join(root, 'app/pages'))
+    expect(pages.map((p) => [p.name, p.path]).sort()).toEqual([['blog', '/blog'], ['blog-id', '/blog/:id()']])
+  })
+
+  it('has no pages without a folder', () => {
+    expect(scanPages(join(base, 'does-not-exist'))).toEqual([])
+  })
+})
+
+describe('scanDesign', () => {
+  const full = () => make({
+    'app/pages/index.vue': VUE,
+    'app/components/SiteHeader.vue': VUE,
+    'app/components/site/Footer.vue': VUE,
+    'app/components/global/BlockHero.vue': VUE,
+    'app/components/OgImage/Patyn.satori.vue': VUE,
+    'app/layouts/default.vue': VUE,
+    'app/layouts/landing/page.vue': VUE,
+    'app/app.vue': VUE,
+    'app/error.vue': VUE,
+    'app/app.config.ts': 'export default {}',
+    'app/router.options.ts': 'export default {}',
+    'app/plugins/a.client.ts': 'export default () => {}',
+    'app/plugins/b.server.ts': 'export default () => {}',
+    'app/plugins/c.ts': 'export default () => {}',
+    'app/plugins/folder/index.ts': 'export default () => {}',
+    'app/plugins/folder/helper.ts': 'export const x = 1',
+    'app/plugins/deep/nested/skip.ts': 'export default () => {}',
+    'app/middleware/auth.ts': 'export default () => {}',
+    'app/middleware/log.global.ts': 'export default () => {}',
+    'server/api/ping.get.ts': 'export default () => 1',
+    'server/routes/feed.xml.ts': 'export default () => 1',
+    'server/middleware/headers.ts': 'export default () => {}',
+    'server/plugins/hooks.ts': 'export default () => {}',
+    'public/favicon.ico': 'x',
+  })
+
+  it('reads components with their kinds and names', () => {
+    const d = scanDesign('patyn', full())
+    expect(d.problems).toEqual([])
+    const by = Object.fromEntries(d.components.map((c) => [c.name, c.kind]))
+    expect(by).toEqual({ SiteHeader: 'local', SiteFooter: 'local', BlockHero: 'block', 'Patyn.satori': 'og' })
+  })
+
+  it('reads plugins with their modes, and only those Nuxt registers', () => {
+    const d = scanDesign('patyn', full())
+    expect(d.plugins.map((p) => [p.name, p.mode]).sort()).toEqual([['a', 'client'], ['b', 'server'], ['c', 'all'], ['folder', 'all']])
+  })
+
+  it('tells global route middleware from named', () => {
+    const d = scanDesign('patyn', full())
+    expect(d.middleware.map((m) => [m.name, m.global]).sort()).toEqual([['auth', false], ['log', true]])
+  })
+
+  it('reads layouts, app files, handlers, server files and public', () => {
+    const root = full()
+    const d = scanDesign('patyn', root)
+    expect(Object.keys(d.layouts).sort()).toEqual(['default', 'landing-page'])
+    expect(d.app).toBe(join(root, 'app/app.vue'))
+    expect(d.error).toBe(join(root, 'app/error.vue'))
+    expect(d.appConfig).toBe(join(root, 'app/app.config.ts'))
+    expect(d.routerOptions).toBe(join(root, 'app/router.options.ts'))
+    expect(d.handlers.map((h) => [h.route, h.method]).sort()).toEqual([['/api/ping', 'get'], ['/feed.xml', undefined]])
+    expect(d.serverMiddleware).toEqual([join(root, 'server/middleware/headers.ts')])
+    expect(d.serverPlugins).toEqual([join(root, 'server/plugins/hooks.ts')])
+    expect(d.publicDir).toBe(join(root, 'public'))
+    expect(d.pages.map((p) => p.path)).toEqual(['/'])
+  })
+
+  it('has no public dir for an empty one', () => {
+    const root = make({ 'app/pages/index.vue': VUE })
+    mkdirSync(join(root, 'public'))
+    expect(scanDesign('x', root).publicDir).toBeUndefined()
+  })
+
+  it('a .client.vue or .server.vue component is a problem', () => {
+    const d = scanDesign('x', make({ 'app/pages/index.vue': VUE, 'app/components/Map.client.vue': VUE, 'app/components/Ad.server.vue': VUE }))
+    expect(d.problems).toHaveLength(2)
+    expect(d.problems.join('\n')).toContain('app/components/Map.client.vue is a client-only component')
+    expect(d.problems.join('\n')).toContain('app/components/Ad.server.vue is a server-only component')
+    expect(d.components).toEqual([])
+  })
+
+  it('server/tasks is a problem', () => {
+    const d = scanDesign('x', make({ 'app/pages/index.vue': VUE, 'server/tasks/clean.ts': 'export default {}' }))
+    expect(d.problems.join('\n')).toContain('server/tasks is not carried')
+  })
+
+  it('two components of one name are a problem', () => {
+    const d = scanDesign('x', make({ 'app/components/SiteHeader.vue': VUE, 'app/components/site/Header.vue': VUE }))
+    expect(d.problems.join('\n')).toContain('two components are named SiteHeader')
+  })
+
+  it('collects the problems of the code too', () => {
+    const d = scanDesign('x', make({ 'app/pages/index.vue': VUE, 'server/utils/a.ts': 'let cache = 1\nexport const f = () => cache' }))
+    expect(d.problems.join('\n')).toContain('keeps `cache` at module level')
+  })
+})
+
+describe('codeProblems', () => {
+  it('finds process.cwd() in app and server files', () => {
+    const root = make({ 'app/plugins/a.ts': 'const d = process.cwd()', 'server/api/x.ts': 'export default () => process.cwd ()' })
+    const p = codeProblems({ id: 'x', root })
+    expect(p).toHaveLength(2)
+    expect(p.join('\n')).toContain('app/plugins/a.ts reads process.cwd()')
+    expect(p.join('\n')).toContain('server/api/x.ts reads process.cwd()')
+  })
+  it('finds a module-level let in server files, exported or not, but not in app files or constants', () => {
+    const root = make({
+      'server/utils/a.ts': 'let counter = 0\nexport let shared = []\nconst fine = 1\nexport function f() { let inner = 1; return inner }',
+      'app/composables/b.ts': 'let ok = 1',
+    })
+    const p = codeProblems({ id: 'x', root })
+    expect(p).toHaveLength(2)
+    expect(p.join('\n')).toContain('`counter`')
+    expect(p.join('\n')).toContain('`shared`')
+  })
+  it('leaves server/db alone', () => {
+    const root = make({ 'server/db/schema.ts': 'let x = process.cwd()' })
+    expect(codeProblems({ id: 'x', root })).toEqual([])
+  })
+  it('finds nothing in a clean design', () => {
+    expect(codeProblems({ id: 'x', root: make({ 'app/pages/index.vue': VUE, 'server/api/a.ts': 'export default () => 1' }) })).toEqual([])
+  })
+})
+
+describe('checkDesigns', () => {
+  const design = (id: string, files: Record<string, string> = {}) => scanDesign(id, make({ 'app/pages/index.vue': VUE, ...files }))
+
+  it('accepts designs that do not meet', () => {
+    const r = checkDesigns([design('patyn', { 'server/api/a.get.ts': 'export default () => 1' }), design('club', { 'server/api/b.get.ts': 'export default () => 1' })])
+    expect(r).toEqual({ errors: [], warnings: [] })
+  })
+
+  it('refuses two designs answering the same handler route and method', () => {
+    const r = checkDesigns([design('one', { 'server/api/a.get.ts': 'export default () => 1' }), design('two', { 'server/api/a.get.ts': 'export default () => 2' })])
+    expect(r.errors).toEqual(['two designs answer get /api/a: one and two'])
+  })
+
+  it('lets one route answer for different methods', () => {
+    const r = checkDesigns([design('one', { 'server/api/a.get.ts': 'export default () => 1' }), design('two', { 'server/api/a.post.ts': 'export default () => 2' })])
+    expect(r.errors).toEqual([])
+  })
+
+  it('refuses two share-image components of one name', () => {
+    const r = checkDesigns([design('one', { 'app/components/OgImage/Same.satori.vue': VUE }), design('two', { 'app/components/OgImage/Same.satori.vue': VUE })])
+    expect(r.errors.join('\n')).toContain('share-image component named Same.satori (one and two)')
+  })
+
+  it('refuses two named route middleware of one name, but not two global ones', () => {
+    const named = checkDesigns([design('one', { 'app/middleware/auth.ts': 'export default () => {}' }), design('two', { 'app/middleware/auth.ts': 'export default () => {}' })])
+    expect(named.errors.join('\n')).toContain('route middleware named auth')
+    const global = checkDesigns([design('one', { 'app/middleware/log.global.ts': 'export default () => {}' }), design('two', { 'app/middleware/log.global.ts': 'export default () => {}' })])
+    expect(global.errors).toEqual([])
+  })
+
+  it('refuses a design listed twice', () => {
+    expect(checkDesigns([design('one'), design('one')]).errors).toEqual(['the design "one" is listed twice'])
+  })
+
+  it('refuses the id default', () => {
+    expect(checkDesigns([design('default')]).errors.join('\n')).toContain('design "default": the name is taken')
+  })
+
+  it.each(['Upper', '1abc', 'under_score', '', 'a'.repeat(41)])('refuses the id %j', (id) => {
+    expect(checkDesigns([design(id)]).errors.join('\n')).toContain('an id is 1 to 40 characters')
+  })
+
+  it('carries a design\'s own problems as errors, and warns about a design with no pages', () => {
+    const bad = scanDesign('bad', make({ 'server/tasks/t.ts': 'export default {}' }))
+    const r = checkDesigns([bad])
+    expect(r.errors.join('\n')).toContain('server/tasks')
+    expect(r.warnings).toEqual(['design "bad": no pages of its own (app/pages); it has nothing to draw'])
+  })
+})
+
+describe('rewriteComponents', () => {
+  const own = new Map([['SiteHeader', '/d/app/components/SiteHeader.vue']])
+  const run = (code: string) => {
+    const s = new MagicString(code)
+    return { changed: rewriteComponents(s, code, own), out: s.toString() }
+  }
+
+  it('turns a design\'s own component into a direct import', () => {
+    const { changed, out } = run('const a = _resolveComponent("SiteHeader")\nh(a)')
+    expect(changed).toBe(true)
+    expect(out).toContain('import __tz_component_0 from "/d/app/components/SiteHeader.vue";')
+    expect(out).toContain('const a = __tz_component_0\n')
+    expect(out).not.toContain('resolveComponent')
+  })
+
+  it('turns a Lazy name into an async component of the same file', () => {
+    const { changed, out } = run('const a = _resolveComponent("LazySiteHeader")')
+    expect(changed).toBe(true)
+    expect(out).toContain('import { defineAsyncComponent as __tz_async } from "vue";')
+    expect(out).toContain('const __tz_lazy_0 = __tz_async(() => import("/d/app/components/SiteHeader.vue"));')
+    expect(out).toContain('const a = __tz_lazy_0')
+  })
+
+  it('reads LazyTimeline as the component Timeline, not as a hydration word and "line"', () => {
+    const s = new MagicString('const a = _resolveComponent("LazyTimeline")')
+    expect(rewriteComponents(s, 'const a = _resolveComponent("LazyTimeline")', new Map([['Timeline', '/d/Timeline.vue']]))).toBe(true)
+    expect(s.toString()).toContain('import("/d/Timeline.vue")')
+  })
+
+  it('imports one file once for several uses', () => {
+    const { out } = run('const a = _resolveComponent("SiteHeader"), b = _resolveComponent("SiteHeader")')
+    expect(out.match(/^import __tz_component_0/gm)).toHaveLength(1)
+    expect(out).toContain('const a = __tz_component_0, b = __tz_component_0')
+  })
+
+  it('leaves names that are not the design\'s alone', () => {
+    const code = 'const a = _resolveComponent("UButton"), b = _resolveComponent("LazyCmsImage"), c = resolveComponent("CmsImage")'
+    const { changed, out } = run(code)
+    expect(changed).toBe(false)
+    expect(out).toBe(code)
+  })
+
+  it('reads numbered resolve helpers and other quotes', () => {
+    const { changed, out } = run("const a = _resolveComponent2('SiteHeader', true)")
+    expect(changed).toBe(true)
+    expect(out).toContain('const a = __tz_component_0')
+  })
+})
+
+describe('rewriteAliases', () => {
+  const root = '/d'
+  const run = (code: string) => {
+    const s = new MagicString(code)
+    return { changed: rewriteAliases(s, code, root), out: s.toString() }
+  }
+
+  it('points ~/ and @/ at the design\'s app folder', () => {
+    expect(run("import a from '~/lib/x'").out).toBe('import a from "/d/app/lib/x"')
+    expect(run("import { b } from '@/lib/y'").out).toBe('import { b } from "/d/app/lib/y"')
+  })
+
+  it('points ~~/ and @@/ at the design\'s root', () => {
+    expect(run("import a from '~~/shared/x'").out).toBe('import a from "/d/shared/x"')
+    expect(run("export * from '@@/shared/x'").out).toBe('export * from "/d/shared/x"')
+  })
+
+  it('rewrites a dynamic import', () => {
+    const { changed, out } = run("const m = await import('~/lib/x')")
+    expect(changed).toBe(true)
+    expect(out).toBe('const m = await import("/d/app/lib/x")')
+  })
+
+  it('leaves other specifiers alone', () => {
+    const code = "import a from 'vue'\nimport b from './local'\nimport c from '#imports'\nconst x = '~/not-an-import'"
+    const { changed, out } = run(code)
+    expect(changed).toBe(false)
+    expect(out).toBe(code)
+  })
+})
+
+describe('the generated code', () => {
+  const runtime = '/pkg/designs/runtime'
+
+  it('a guarded handler imports the design check from the runtime path and the handler file', () => {
+    const code = guardCode('patyn', '/d/server/api/a.ts', 'handler', runtime)
+    expect(code).toContain('from "/pkg/designs/runtime/server/state"')
+    expect(code).toContain('import handler from "/d/server/api/a.ts"')
+    expect(code).toContain('!== "patyn") throw createError({ statusCode: 404')
+  })
+
+  it('a guarded middleware passes through instead of answering 404', () => {
+    const code = guardCode('patyn', '/d/server/middleware/m.ts', 'middleware', runtime)
+    expect(code).toContain('!== "patyn") return\n')
+    expect(code).not.toContain('statusCode: 404')
+  })
+
+  it('a server plugin is made from the runtime state and the plugin file', () => {
+    const code = serverPluginCode('patyn', '/d/server/plugins/p.ts', runtime)
+    expect(code).toContain('from "/pkg/designs/runtime/server/state"')
+    expect(code).toContain('import plugin from "/d/server/plugins/p.ts"')
+    expect(code).toContain('designNitroApp(nitroApp, "patyn", "/d/server/plugins/p.ts")')
+  })
+
+  it('an app plugin runs only for its design', () => {
+    const code = appPluginCode('patyn', { file: '/d/app/plugins/a.client.ts', name: 'a', mode: 'client' }, runtime)
+    expect(code).toContain('from "/pkg/designs/runtime/app/state"')
+    expect(code).toContain('import plugin from "/d/app/plugins/a.client.ts"')
+    expect(code).toContain('name: "tz-design:patyn:a"')
+    expect(code).toContain('!== "patyn") return')
+  })
+
+  it('a route middleware runs only for its design', () => {
+    const code = routeMiddlewareCode('patyn', '/d/app/middleware/m.global.ts', runtime)
+    expect(code).toContain('from "/pkg/designs/runtime/app/state"')
+    expect(code).toContain('import middleware from "/d/app/middleware/m.global.ts"')
+    expect(code).toContain('currentDesignId() !== "patyn"')
+  })
+})

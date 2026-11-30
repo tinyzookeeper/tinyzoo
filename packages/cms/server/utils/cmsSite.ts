@@ -58,6 +58,11 @@ export interface CmsSite {
   model: string
   /** The site's settings, laid over `runtimeConfig.cms` (only the keys in SITE_SETTINGS). */
   config: Record<string, any>
+  /**
+   * The site's own `runtimeConfig.public` values, laid over the build's and its design's defaults
+   * by tinyzoo's designs module (experimental). A plain JSON object; not encrypted.
+   */
+  public: Record<string, unknown>
 }
 
 export class CmsNoSiteError extends Error {
@@ -126,7 +131,7 @@ export function cmsSiteCounted(): boolean {
 }
 
 /** The one site of single mode. Its database, files and settings come from the environment, where they always did. */
-const SINGLE: CmsSite = Object.freeze({ id: 'default', hosts: [], alsoHosts: [], publicUrl: '', state: 'active', databaseUrl: '', secret: '', model: 'default', config: {} }) as CmsSite
+const SINGLE: CmsSite = Object.freeze({ id: 'default', hosts: [], alsoHosts: [], publicUrl: '', state: 'active', databaseUrl: '', secret: '', model: 'default', config: {}, public: {} }) as CmsSite
 const SINGLE_INSTANCE = newInstance(SINGLE)
 
 /**
@@ -487,7 +492,8 @@ export function cmsSettings(): Record<string, any> {
 //     at again every second (NUXT_CMS_TENANCY_POLL_MS).
 // A row is `id`, `hosts`, `alsoHosts`, `publicUrl`, `state`, `movedTo`, `databaseUrl`, `secret`,
 // `model` (the content model the site uses: a name from the build's `defineModels`, or `default`
-// for the app's own cms.config.ts when the row has none) and `config`; the same in the JSON file
+// for the app's own cms.config.ts when the row has none), `config` and `public` (the site's own
+// `runtimeConfig.public` values, a plain object, not encrypted; experimental); the same in the JSON file
 // and in the `row` jsonb of `tenant_sites`.
 // A row's secrets (`databaseUrl`, `secret`, and any text inside `config`) may be encrypted
 // (`enc:v1:…`, AES-256-GCM with a key made from NUXT_CMS_TENANCY_KEY). With the key set,
@@ -629,7 +635,9 @@ function parseSite(raw: any, index: number, key: Buffer | null): CmsSite {
     else if (!have.includes(named)) throw new Error(`[tinyzoo] site ${id}: "model" names "${named}", which this build does not have (it has: ${have.join(', ')})`)
   }
   const config = (raw.config && typeof raw.config === 'object' ? decryptDeep(raw.config, key, `site ${id}: config`) : {}) as Record<string, any>
-  return { id, hosts, alsoHosts, publicUrl, state, ...(state === 'moved' ? { movedTo } : {}), databaseUrl, secret, model: named, config }
+  if (raw.public !== undefined && raw.public !== null && (typeof raw.public !== 'object' || Array.isArray(raw.public))) throw new Error(`[tinyzoo] site ${id}: "public" must be an object (the site's own runtimeConfig.public values)`)
+  const publicSettings = { ...(raw.public ?? {}) } as Record<string, unknown>
+  return { id, hosts, alsoHosts, publicUrl, state, ...(state === 'moved' ? { movedTo } : {}), databaseUrl, secret, model: named, config, public: publicSettings }
 }
 
 function buildDirectory(list: unknown[], stamp: string): Directory {

@@ -141,6 +141,13 @@ export async function collectCmsStatus(): Promise<CmsStatus> {
     errors: errorsLastDay(now),
     plugins: reg.plugins.map((p) => ({ name: p.name, version: p.version })),
   }
+  // Which enclosure this process is and which design the site has: multi-tenant mode only.
+  if (cmsIsMultiTenant()) {
+    status.host = {
+      id: String((config as any).cmsHost?.id || process.env.NUXT_CMS_TENANCY_TEMPLATE || ''),
+      design: useCmsSite().model,
+    }
+  }
   // The brand needs no database: it is there even while the database is not.
   try {
     status.brand = await cmsStatusBrand(baseURL)

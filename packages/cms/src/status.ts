@@ -27,6 +27,12 @@ export interface CmsStatus {
      */
     memory?: CmsStatusMemory
   }
+  /**
+   * Present in multi-tenant mode only (a key added to version 1). `id` is the enclosure (host list)
+   * this process is, or the directory's template/app id (`NUXT_CMS_TENANCY_TEMPLATE`) when it has no
+   * host list, `''` when neither; `design` is the site's design, its content model's name.
+   */
+  host?: { id: string; design: string }
   site: {
     /** `cms.publicUrl`, or null when it is not set. */
     publicUrl: string | null

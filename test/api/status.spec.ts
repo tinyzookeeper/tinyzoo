@@ -33,6 +33,8 @@ describe('the status route', () => {
     expect(s).toMatchObject({ format: 'tinyzoo-status', version: 1 })
     expect(s.tinyzoo).toMatch(/^\d+\.\d+\.\d+/)
     expect(s.node).toBe(process.version)
+    // `host` is for multi-tenant mode only: a single site has none.
+    expect(s.host).toBeUndefined()
     expect(s.site).toMatchObject({ admin: '/admin', auth: 'builtin', locales: ['cs', 'en'] })
     expect(s.site.publicUrl).toMatch(/^http/)
     expect(s.database).toMatchObject({ ok: true })
