@@ -7,7 +7,7 @@ import { tryUseNuxtApp, type NuxtApp } from '#app'
 
 export interface EnclosureDesign {
   id: string
-  /** What the design's global components are registered with in front: `Patyn` → `<PatynBlockHero>`. */
+  /** What the design's global components are registered with in front: `Alpha` → `<AlphaBlockHero>`. */
   prefix: string
   appConfig: Record<string, unknown>
   head: Record<string, any>

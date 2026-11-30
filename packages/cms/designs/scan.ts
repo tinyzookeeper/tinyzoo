@@ -14,7 +14,7 @@ import MagicString from 'magic-string'
 
 /** One component file of a design, with the name Nuxt would give it in the site's own build. */
 export interface DesignComponent {
-  /** `SiteHeader`, `BlockHero`, `OgImagePatyn`. */
+  /** `SiteHeader`, `BlockHero`, `OgImageAlpha`. */
   name: string
   /** Absolute path of the .vue file. */
   file: string
@@ -79,7 +79,7 @@ export interface DesignScan {
 
 const PASCAL_SPLIT = /[-_\s]+|(?<=[a-z0-9])(?=[A-Z])/
 
-/** `sports-club` → `SportsClub`, `patyn` → `Patyn`. */
+/** `sports-club` → `SportsClub`, `alpha` → `Alpha`. */
 export function pascalId(id: string): string {
   return id.split(PASCAL_SPLIT).filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join('')
 }
@@ -207,7 +207,7 @@ export function scanDesign(id: string, root: string): DesignScan {
     }
     const first = rel.split('/')[0]
     if (first === 'OgImage' || first === 'og-image') {
-      // nuxt-og-image's own naming: OgImage/Patyn.satori.vue → `Patyn` (the renderer in the name).
+      // nuxt-og-image's own naming: OgImage/Alpha.satori.vue → `Alpha` (the renderer in the name).
       components.push({ name: rel.split('/').slice(1).join('/').replace(/\.vue$/, ''), file, kind: 'og' })
       continue
     }

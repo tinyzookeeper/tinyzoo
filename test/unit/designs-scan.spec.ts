@@ -29,7 +29,7 @@ const VUE = '<template><div /></template>'
 
 describe('pascalId', () => {
   it('makes words of a dashed, underscored or camel-cased id', () => {
-    expect(pascalId('patyn')).toBe('Patyn')
+    expect(pascalId('alpha')).toBe('Alpha')
     expect(pascalId('sports-club')).toBe('SportsClub')
     expect(pascalId('my_site')).toBe('MySite')
     expect(pascalId('siteHeader')).toBe('SiteHeader')
@@ -136,7 +136,7 @@ describe('scanDesign', () => {
     'app/components/SiteHeader.vue': VUE,
     'app/components/site/Footer.vue': VUE,
     'app/components/global/BlockHero.vue': VUE,
-    'app/components/OgImage/Patyn.satori.vue': VUE,
+    'app/components/OgImage/Alpha.satori.vue': VUE,
     'app/layouts/default.vue': VUE,
     'app/layouts/landing/page.vue': VUE,
     'app/app.vue': VUE,
@@ -159,25 +159,25 @@ describe('scanDesign', () => {
   })
 
   it('reads components with their kinds and names', () => {
-    const d = scanDesign('patyn', full())
+    const d = scanDesign('alpha', full())
     expect(d.problems).toEqual([])
     const by = Object.fromEntries(d.components.map((c) => [c.name, c.kind]))
-    expect(by).toEqual({ SiteHeader: 'local', SiteFooter: 'local', BlockHero: 'block', 'Patyn.satori': 'og' })
+    expect(by).toEqual({ SiteHeader: 'local', SiteFooter: 'local', BlockHero: 'block', 'Alpha.satori': 'og' })
   })
 
   it('reads plugins with their modes, and only those Nuxt registers', () => {
-    const d = scanDesign('patyn', full())
+    const d = scanDesign('alpha', full())
     expect(d.plugins.map((p) => [p.name, p.mode]).sort()).toEqual([['a', 'client'], ['b', 'server'], ['c', 'all'], ['folder', 'all']])
   })
 
   it('tells global route middleware from named', () => {
-    const d = scanDesign('patyn', full())
+    const d = scanDesign('alpha', full())
     expect(d.middleware.map((m) => [m.name, m.global]).sort()).toEqual([['auth', false], ['log', true]])
   })
 
   it('reads layouts, app files, handlers, server files and public', () => {
     const root = full()
-    const d = scanDesign('patyn', root)
+    const d = scanDesign('alpha', root)
     expect(Object.keys(d.layouts).sort()).toEqual(['default', 'landing-page'])
     expect(d.app).toBe(join(root, 'app/app.vue'))
     expect(d.error).toBe(join(root, 'app/error.vue'))
@@ -251,7 +251,7 @@ describe('checkDesigns', () => {
   const design = (id: string, files: Record<string, string> = {}) => scanDesign(id, make({ 'app/pages/index.vue': VUE, ...files }))
 
   it('accepts designs that do not meet', () => {
-    const r = checkDesigns([design('patyn', { 'server/api/a.get.ts': 'export default () => 1' }), design('club', { 'server/api/b.get.ts': 'export default () => 1' })])
+    const r = checkDesigns([design('alpha', { 'server/api/a.get.ts': 'export default () => 1' }), design('club', { 'server/api/b.get.ts': 'export default () => 1' })])
     expect(r).toEqual({ errors: [], warnings: [] })
   })
 
@@ -381,37 +381,37 @@ describe('the generated code', () => {
   const runtime = '/pkg/designs/runtime'
 
   it('a guarded handler imports the design check from the runtime path and the handler file', () => {
-    const code = guardCode('patyn', '/d/server/api/a.ts', 'handler', runtime)
+    const code = guardCode('alpha', '/d/server/api/a.ts', 'handler', runtime)
     expect(code).toContain('from "/pkg/designs/runtime/server/state"')
     expect(code).toContain('import handler from "/d/server/api/a.ts"')
-    expect(code).toContain('!== "patyn") throw createError({ statusCode: 404')
+    expect(code).toContain('!== "alpha") throw createError({ statusCode: 404')
   })
 
   it('a guarded middleware passes through instead of answering 404', () => {
-    const code = guardCode('patyn', '/d/server/middleware/m.ts', 'middleware', runtime)
-    expect(code).toContain('!== "patyn") return\n')
+    const code = guardCode('alpha', '/d/server/middleware/m.ts', 'middleware', runtime)
+    expect(code).toContain('!== "alpha") return\n')
     expect(code).not.toContain('statusCode: 404')
   })
 
   it('a server plugin is made from the runtime state and the plugin file', () => {
-    const code = serverPluginCode('patyn', '/d/server/plugins/p.ts', runtime)
+    const code = serverPluginCode('alpha', '/d/server/plugins/p.ts', runtime)
     expect(code).toContain('from "/pkg/designs/runtime/server/state"')
     expect(code).toContain('import plugin from "/d/server/plugins/p.ts"')
-    expect(code).toContain('designNitroApp(nitroApp, "patyn", "/d/server/plugins/p.ts")')
+    expect(code).toContain('designNitroApp(nitroApp, "alpha", "/d/server/plugins/p.ts")')
   })
 
   it('an app plugin runs only for its design', () => {
-    const code = appPluginCode('patyn', { file: '/d/app/plugins/a.client.ts', name: 'a', mode: 'client' }, runtime)
+    const code = appPluginCode('alpha', { file: '/d/app/plugins/a.client.ts', name: 'a', mode: 'client' }, runtime)
     expect(code).toContain('from "/pkg/designs/runtime/app/state"')
     expect(code).toContain('import plugin from "/d/app/plugins/a.client.ts"')
-    expect(code).toContain('name: "tz-design:patyn:a"')
-    expect(code).toContain('!== "patyn") return')
+    expect(code).toContain('name: "tz-design:alpha:a"')
+    expect(code).toContain('!== "alpha") return')
   })
 
   it('a route middleware runs only for its design', () => {
-    const code = routeMiddlewareCode('patyn', '/d/app/middleware/m.global.ts', runtime)
+    const code = routeMiddlewareCode('alpha', '/d/app/middleware/m.global.ts', runtime)
     expect(code).toContain('from "/pkg/designs/runtime/app/state"')
     expect(code).toContain('import middleware from "/d/app/middleware/m.global.ts"')
-    expect(code).toContain('currentDesignId() !== "patyn"')
+    expect(code).toContain('currentDesignId() !== "alpha"')
   })
 })

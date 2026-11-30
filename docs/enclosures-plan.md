@@ -1,6 +1,7 @@
 # Enclosures: many custom sites in one running app, each in its own repository
 
-Status: plan, 2026-11-30. Nothing here is built yet. It builds on the one app (`docs/one-app-plan.md`,
+Status: plan, 2026-11-30. Steps 1 and 2 are built locally on `feat/enclosures` (section 10); nothing
+is released or deployed. It builds on the one app (`docs/one-app-plan.md`,
 `defineModels`, `templates/app`) and on multi-tenant mode (`docs/multi-tenant-plan.md`).
 
 ## 1. The idea in short
@@ -204,3 +205,212 @@ until ListenerSets are tried. Nothing new is needed on Pushbase for a first encl
 4. Names: Enclosure and Map, or Hosts and Placement.
 5. Where our design packages live first. Proposal: the self-hosted GitLab's package registry, or
    tarballs for the pilot; nothing is tied to either.
+
+## 10. What is built
+
+Built on the branch `feat/enclosures`, 2026-11-30 to 12-01, local only: nothing is released, pushed or
+deployed, and no site's repository was changed. Five of our custom sites were packed as designs from
+copies of their folders and served by one local process, each from a copy of its own database (a
+Postgres of its own on this machine, seeded from each site's `seed/`). In this section they are named
+by their shape: two sites with a catch-all page only (**A** and **B**), one with three languages
+(**C**), and two with their own `index`, `[...slug]` and `aktuality/[slug]` pages, the same
+addresses in both (**D** and **E**).
+
+### 10.1 The engine: `tinyzoo/designs`
+
+A Nuxt module in tinyzoo (`packages/cms/designs/`, export `tinyzoo/designs`, experimental, off unless
+an app lists it). Its option `tinyzooDesigns.designs` lists the designs, each a folder (a site's root:
+`app/`, `server/`, `public/`, `cms.config.ts`) with what the site's `nuxt.config.ts` says that matters
+per site (its stylesheets, `app.head`, `site`, `runtimeConfig.public`, `robots.disallow`, default
+colour mode). The site directory says which site uses which design: the row's `model` is the
+design's id. It runs in multi-tenant mode. The template kit is **not** on it yet (step 4).
+
+How each piece of 5.2 to 5.4 is carried:
+
+| Piece | How |
+|---|---|
+| Pages (5.2) | every design's pages are registered under `/_d/<id>/…` (names `<id>__tzd__<name>`); the router of a request (`router.options` `routes`, per app instance) keeps only its design's, without the prefix, plus tinyzoo's own (the admin). The design's own `router.options` (`scrollBehavior`, `routes`) applies to its pages. The design comes from the site on the server and from `<html data-tz-design>` in the browser. `/_d/**` is excluded from the sitemap. |
+| `app.vue`, `error.vue` | the enclosure's own root draws the design's `app.vue` (loaded before anything is drawn) or a plain layout and page; the same for the error page. |
+| Layouts | registered as `<id>--<name>`; a global route middleware gives a design's page its design's layout. |
+| Components, helpers | the kit's scoping, generalised: inside a design its component names (nested folders, Nuxt's naming), `Lazy…` names, `app/composables`, `app/utils`, and `~`, `@`, `~~`, `@@` are its own. `components/global` are registered as `<Id><Name>` (`AlphaBlockHero`); `<CmsBlocks>` puts the design's id in front (provided by the enclosure, nothing changes outside one). |
+| Share images | a design's `components/OgImage` is registered as nuxt-og-image registers a layer's. |
+| `app.config` | read at build time as data (functions refused), laid over the shared one per page in the browser and per request on the server, the way Nuxt merges a site's over its layers'. tinyzoo's own server reads go through `cmsAppConfig()`. |
+| Stylesheets (5.3) | each design's stylesheet is a file of its own, built with Tailwind scanning the design's folder only (`@import 'tailwindcss' source(<design>)`, a `@source` into `node_modules/<pkg>` points at the enclosure's copy), linked only on the design's pages. No prefetch hints for other designs' chunks or stylesheets. |
+| App plugins, route middleware | wrapped: they run only when the page's design is theirs. Named route middleware keeps its name (two designs with the same name stop the build). |
+| Server middleware, handlers | wrapped: run (or answer, else 404) only for the design's sites. |
+| Nitro plugins | the plugin gets the Nitro app with its hooks guarded: a hook runs only in the work of the design's sites. Using `nitroApp.h3App` or `router` fails at start with the file and the reason. |
+| `server/utils` | auto-imported in the design's own server files only (a Rollup pass before Nitro's own). |
+| Runtime settings | in a design's server files `useRuntimeConfig()` and `useAppConfig()` are the site's: the design's `runtimeConfig.public` defaults, then the site's row (`public`, new), and the site's address in `cms.publicUrl`. A request's own config (`useRuntimeConfig(event)`, and the page's in the browser) is made the same per request. |
+| `public/` | the file list is known at build; a request for one of them on one of the design's sites is served from the design's copy (`.output/designs/<id>/public`), others never look at the disk. An import of a public file by address from a design's template resolves to the address. |
+| `site` (nuxt-site-config) | pushed per request below the site's address (which comes from the directory). |
+| `robots.disallow` | per request: a site's robots.txt has tinyzoo's rules and its own design's. |
+| Colour mode default | the page's colour-mode script gets the design's default (the visitor's own choice still wins). |
+| Cannot be carried | the build stops with the file and the reason: two components of one name, `.client.vue`/`.server.vue` components, `server/tasks`, `process.cwd()` in a design's code, a module-level `let` in its server files, two designs answering the same handler route or naming the same share-image component or named route middleware, an `app.config` that is not data, a stylesheet that does not exist. |
+
+What differs from 5.2 to 5.4: the design in the browser comes from `<html data-tz-design>`, not the
+payload (the router is made before the payload is read). Nothing else.
+
+### 10.2 Packages and host builds: `tinyzoo design pack`, `tinyzoo host build`
+
+- `tinyzoo design pack [--id] [--version] [--out]` (in a site's folder) makes an npm tarball: `app/`,
+  `server/`, `public/`, `cms.config.ts`, `nuxt.config.ts`, and the site's lockfile as
+  `design-lock.yaml`. Its `package.json` keeps the site's dependencies, moves the framework (Nuxt,
+  Vue, tinyzoo, the Nuxt modules, Tailwind, drizzle, pg) to peer dependencies, carries what the build
+  needs from the dev dependencies (icon sets, the share-image renderer, TypeScript), and adds a
+  `tinyzoo` field: the design's id, the Nuxt modules, what `nuxt.config.ts` sets that an enclosure
+  carries (anything else is refused with the key and the reason), the tinyzoo range, and
+  `checkedWith`, the exact versions the site was built with. A site without a version gets
+  `0.0.0-<time>` unless `--version` is given. Nothing in the site changes.
+- `tinyzoo host build <list.json>` reads a host list (`tinyzoo-host` v1, as in 5.6; designs as
+  `file:` tarballs or `name` + `version` from any npm registry, registries by URL, tokens from
+  `TINYZOO_TOKEN_<SCOPE>` in the environment, never written), installs the designs, copies each to
+  `designs/<id>/`, writes the app (`package.json`, `nuxt.config.ts` with the union of the modules and
+  their merged options, `cms.config.ts` with `defineModels`, a Dockerfile), installs, builds, and
+  writes `host-build.json` (the list, the resolved versions with their integrity, the build's time)
+  and `host-build.lock.yaml`, the lockfile the next build starts from. The first build starts from
+  the first design's lockfile, and the packages every design names are pinned to the version the
+  designs were checked with when they agree.
+- Merging the designs' module options: font families united (a family named twice gets the union of
+  weights and subsets), icon lists united with every design's folder scanned, `ogImage.fontSubsets`
+  united, equal-or-error for tinyzoo's own `cms` options, first-wins with a warning for the rest.
+  A preloaded font is not preloaded (it would be on every site's pages). nuxt-og-image picks its
+  renderers from the app's own folders when it starts, so the app declares each renderer the designs'
+  share images use (one empty component per renderer).
+
+Why the lockfile and the pinned versions: the first host build installed newer Vite, Rolldown and
+TypeScript than the sites run with, and the build broke (TypeScript 7 cannot be used by Vue's
+compiler). An enclosure must run what its sites were checked with.
+
+### 10.3 Models may carry different plugins
+
+Two of the five sites register the plugins consent and analytics, three also forms. tinyzoo's rule
+(one-app plan 2.16) wanted the same plugins in every model. Changed for multi-model builds: the build
+registers the union; a plugin shared by several models must have the same plan in each; a plugin
+missing from a model may bring only what can be switched off per site (components, texts, hooks,
+handlers), and its handlers answer 404 on a site whose model lacks it (checked: the forms endpoint
+answers on C and 404 on A). One model behaves as before.
+
+### 10.4 The directory row and the status
+
+- A row may have `public`: the site's own `runtimeConfig.public` values (not secret, not encrypted).
+- `/api/health/status` has, in multi-tenant mode only, `host: { id, design }`: the enclosure's id (the
+  host list's, from the build; else `NUXT_CMS_TENANCY_TEMPLATE`) and the site's design. A new key of
+  `tinyzoo-status` v1, for the Keeper Map.
+
+### 10.5 What was checked
+
+- **Same pages as alone.** For each of the five sites, the visible text of its home page, three to
+  five content pages from its sitemap (C's in all three languages), its news pages (D, E), a missing
+  address, `/admin/login` and `robots.txt` is the same in the enclosure as in its own build. The
+  sitemap and robots.txt differ only by the site's address, which in the enclosure is the
+  directory's. Public files are the same bytes. `<html lang>` follows C's languages. Each page links
+  exactly its own design's stylesheet, and its share image renders.
+- **Nothing crosses.** A public file of one site answers 404 on the others' hosts; D's news address
+  answers 404 on E and the other way round; `/_d/<id>` answers 404; a host that is no site answers
+  404. B's row with `public: { noindex: true }` gives B's pages `<meta name="robots" content="noindex">`
+  and B's API answers `X-Robots-Tag: noindex` (its own server middleware reading the site's settings),
+  while A's say index.
+- **Status**: every site reports `host: { id: 'pilot5', design: '<its id>' }`.
+- Unit specs: `designs-scan.spec.ts` (55), `host-list.spec.ts` (21), `models.spec.ts`, `cms-site.spec.ts`
+  (the row's `public`), the API contract and module-state specs. Root type check clean.
+- Not checked: pictures of the pages in a browser, client-side navigation and hydration warnings,
+  signing in to the admin of each site (see 10.8).
+
+### 10.6 The numbers
+
+One machine (Apple silicon, 16 cores, 64 GB), Node 24, production builds, one build or one server at a
+time, nothing else running while measuring (the first standalone round ran beside other builds; it
+was measured again quietly and the numbers below are the quiet ones; they agree within a few per cent).
+"Alone" is each of the five sites built and run as today, from its own lockfile (tinyzoo 1.17.0 from
+npm). The enclosures were built with `host build` from the five design packages and tinyzoo of this
+branch, and serve one site per design. Method of `scripts/enclosures/measure.mjs`, the one app's
+(2.17): resident memory 30 s after the process answers, after the warm-up (for every site 50 rounds of
+its home page, up to three content pages from its sitemap, a missing address, `/sitemap.xml`,
+`/robots.txt`, `/admin/login`), and 60 s later; the home page 200 times in a row per site.
+
+| | Alone: five sites | Enclosure, 1 design | Enclosure, 2 designs (A, B) | Enclosure, 5 designs |
+|---|---|---|---|---|
+| Build (`nuxt build`) | 23.6–26.6 s each, 126 s in all | 25.9 s | 22.5 s | 24.2 s and 29.6 s (35.6 s with the install) |
+| Peak memory of a build | 4.2–4.8 GB each | 4.2 GB | 4.3 GB | 4.8 GB |
+| `.output` | 64–76 MB each, 348 MB in all | 69 MB | 69 MB | 86 MB |
+| Browser files (`_nuxt`) | 317–333 JS + 28–34 CSS each | 342 JS + 34 CSS | 339 JS + 41 CSS | 420 JS + 52 CSS |
+| Process answers after start | 0.67–0.86 s each (its home page) | 0.5–1.0 s (health) | 0.5–1.2 s | 0.55 s |
+| Memory 30 s after start | 315–331 MB each; 1 600 MB for five | 303–304 MB | 311–312 MB | 314–317 MB |
+| Memory after the warm-up | 407–490 MB each; **2 254 MB for five** | 451 and 594 MB | 523 and 548 MB | **596 and 597 MB** |
+| Memory 60 s later | 392–490 MB each; 2 131 MB for five | 451 and 593 MB | 489 and 512 MB | 586 and 595 MB |
+| First answer of a site after start | 64–268 ms | 235–239 ms | A 224–242, B 120–126 ms | A 237–242, B 124–141, C 83–98, D 192–206, E 194–204 ms |
+
+Home page, 200 in a row, median / 95th percentile (two enclosure runs each):
+
+| Site | Alone | Enclosure, 5 designs |
+|---|---|---|
+| A | 28.8 / 32.2 ms | 24.0 / 28.6, 25.8 / 29.6 ms |
+| B | 62.2 / 68.8 ms | 46.1 / 54.4, 46.8 / 54.6 ms |
+| C | 28.9 / 34.9 ms | 26.4 / 31.5, 26.8 / 30.7 ms |
+| D | 82.3 / 91.7 ms | 55.0 / 62.1, 56.0 / 62.3 ms |
+| E | 206.6 / 220.1 ms | 121.4 / 130.8, 121.5 / 133.7 ms |
+
+What it means:
+
+- **Memory.** One process with five designs and their sites needed about 600 MB after the warm-up,
+  about a quarter of the 2.25 GB the five processes need alone. The same process with one design
+  measured 451 and 594 MB in two runs, so the cost of each further design is within that spread:
+  at most about 35 MB per design here (the one app measured about 45 MB per template design). A
+  process of one design costs about what a site alone costs, plus up to 100 MB in one of two runs.
+- **Speed.** No site is slower in the enclosure; the three slower sites are faster (B, D, E by 25 to
+  40 %). The cause was not looked for. Both sides ran the same tinyzoo version; the enclosure runs in
+  multi-tenant mode and from one lockfile.
+- **Build.** Five designs build in about the time of one site (24 to 30 s against 24 to 27 s), with
+  about the same peak memory (4.8 GB), instead of five builds of 2 minutes in all.
+- **Page weight.** A page of the enclosure carries the `@font-face` rules of every design's global
+  typefaces: the home page of A is 187 → 230 KB of HTML, 55 → 61 KB gzipped. The design's own
+  stylesheet is linked as before; no other design's chunks or stylesheets are prefetched.
+
+### 10.7 What each pilot site needed
+
+No site needed a change to be packed and served. Changes we recommend before a site moves in (for
+the owner to apply in its repository):
+
+1. **C**: its server plugin reads `runtimeConfig.public.noindex` and the address once, when the plugin
+   starts. In an enclosure that is once per process, not per site: read them inside the
+   `site-config:init` hook (and the `request` hook) instead. Harmless while the setting is off.
+2. **All**: give `package.json` a `version` (or pass `--version` to `design pack`).
+3. **B** and **C** preload their typefaces; an enclosure does not preload fonts (10.2). If that
+   matters, it needs a per-design preload (not built).
+
+### 10.8 Not done, and known gaps
+
+- **Share images** render, but without the design's typeface and logo: nuxt-og-image reads one
+  app-wide stylesheet and the app's own `public/`. Needs the design's stylesheet and public folder
+  handed to it per design.
+- **noindex for a whole site** (pitch sites): the row's `public.noindex` works for the site's own
+  code, but the site config's `indexable` (`NUXT_SITE_INDEXABLE`) is per process. Needs a per-site
+  value (the row could carry `site` overrides).
+- **Font faces of every design are inlined into every page** (`global: true` families, which the
+  share images need): +39 KB of HTML per page, +5 KB gzipped.
+- Not checked in a browser (10.5). Not tried: `nuxt dev` of an enclosure, a registry other than
+  tarballs, the Dockerfile, the type check of each design in the enclosure (5.6 "checks every
+  design (types…)": the carry checks run, the type check does not), Keeper reading `host`.
+- Not built: `.client.vue` components in a design, `server/tasks`, per-design `routeRules`, range
+  requests for big public files (videos), a design's own colour-mode options beyond its default.
+- The fifth pilot of the brief order (own route trees) was done: D and E together. The template kit
+  was not switched (step 4).
+
+### 10.9 Decisions taken while he slept
+
+- Section 9: 2 (a site moving in keeps its database, with a user of its own) and 5 (tarballs first,
+  any npm registry by URL) were taken as proposed. 1, 3 and 4 were not needed tonight; the pilot used
+  one enclosure for all five, which the plugin change made possible.
+- A design's id is its package name without scope and without `-web`.
+- Designs are copied out of `node_modules` into the app's `designs/` folder at build: the scoping,
+  Tailwind's sources and Nitro's bundling then treat them as the app's own files.
+- Font preloads are dropped in an enclosure; the first design's `colorMode` options other than the
+  default are used for all (with a warning).
+
+### 10.10 How to repeat it
+
+`cd packages/cms && pnpm pack` (tinyzoo as a tarball); in each site's folder `tinyzoo design pack`;
+a host list naming the tarballs; `tinyzoo host build <list>`; a site directory with one row per site
+(`model` = the design's id, the site's own database, `config.storage.local.dir`, `config.status.token`);
+start `.output/server/index.mjs` with `NUXT_CMS_TENANCY_MODE=multi`, `NUXT_CMS_TENANCY_FILE`,
+`NUXT_APP_SECRET`. Measured with `scripts/enclosures/measure.mjs` (the one app's method).

@@ -14,7 +14,7 @@ import type { CmsBlock } from '../../src/blocks'
 import type { CmsBlocksProps } from '../../src/frontend'
 import { cmsBuilderBlocks, cmsBuilderInstances, cmsBuilderMarkers, cmsBuilderOn, cmsBuilderWords } from '../builder/state'
 
-// In an enclosure a design provides its prefix (`PatynBlock…`); outside one nothing is provided.
+// In an enclosure a design provides its prefix (`AlphaBlock…`); outside one nothing is provided.
 const designPrefix = inject<string>('tinyzoo:blocks-design', '')
 const props = withDefaults(defineProps<CmsBlocksProps>(), { prefix: 'Block' })
 const pascal = (s: string) => s.replace(/(^|[-_])(\w)/g, (_m, _s, c: string) => c.toUpperCase())
