@@ -74,6 +74,17 @@ describe('making tokens', () => {
     expect((await author.get('/api/cms/_auth/tokens')).body.tokens.map((t: any) => t.id)).not.toContain(made.token.id)
   })
 
+  it('tells the account page the MCP address and what the person’s role allows', async () => {
+    const mine = (await editor.get('/api/cms/_auth/tokens')).body
+    // The address the OAuth documents name, so a client given it signs in against the same resource.
+    const resource = await (await fetch(`${inject('baseURL')}/.well-known/oauth-protected-resource/api/mcp`)).json()
+    expect(mine.mcpUrl).toBe(resource.resource)
+    expect(mine.mcpUrl).toMatch(/\/api\/mcp$/)
+    expect(mine.role).toMatchObject({ name: 'editor', custom: false, publish: true, media: 'all' })
+    expect(Object.keys(mine.role.reach)).toEqual(expect.arrayContaining(mine.areas.map((a: any) => a.name)))
+    expect((await author.get('/api/cms/_auth/tokens')).body.role).toMatchObject({ name: 'author', publish: false })
+  })
+
   it('never gives a token more than the role: an author cannot publish, rights need write', async () => {
     const made = await makeToken(author, ALL)
     expect(made.token.rights).toMatchObject({ write: true, publish: false, delete: true })

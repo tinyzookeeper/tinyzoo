@@ -2,7 +2,9 @@ import { and, desc, eq, isNull } from 'tinyzoo'
 
 // GET /api/cms/_auth/tokens — your own working access tokens (never the tokens themselves),
 // and what your role lets a token do, for the form that makes one: publishing, files, and the
-// collections and globals you can open.
+// collections and globals you can open. Also the MCP server's address (the one its OAuth documents
+// name, so a client given it signs in against the same resource) and your role in words, for the
+// account page's "Connect an AI assistant".
 export default defineEventHandler(async (event) => {
   const user = requireTokenOwner(event)
   const { db, reg } = useCms()
@@ -24,5 +26,7 @@ export default defineEventHandler(async (event) => {
       .filter((e): e is NonNullable<typeof e> => !!e && accessWhere(e, 'read', user).allowed)
       .map((e) => ({ name: e.name, label: e.label, kind: e.singleton ? 'global' : 'collection' })),
     max: MAX_TOKENS_PER_PERSON,
+    mcpUrl: cmsMcpResourceUrl(event),
+    role: roleChoice(String(user.role)),
   }
 })

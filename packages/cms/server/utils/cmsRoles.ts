@@ -183,16 +183,20 @@ export function roleReach(name: string): Record<string, CmsRoleReach> {
  * `description` of its own, and show every role side by side.
  */
 export function roleChoices() {
+  return assignableRoles().map((name) => roleChoice(name)!)
+}
+
+/** One role as roleChoices describes it (null for a role the site does not know). The account page tells a person what theirs allows. */
+export function roleChoice(name: string) {
   const { reg } = useCms()
-  return assignableRoles().map((name) => {
-    const r = resolveRole(reg.roles, name)!
-    return {
-      name, custom: r.custom, from: r.base, label: r.label ?? null, description: r.description ?? null,
-      publish: r.publish, media: r.media, manage: r.manage, reach: roleReach(name),
-      // The collections its definition names: what the role is about, said first.
-      listed: [...r.entities.keys()],
-    }
-  })
+  const r = resolveRole(reg.roles, name)
+  if (!r) return null
+  return {
+    name, custom: r.custom, from: r.base, label: r.label ?? null, description: r.description ?? null,
+    publish: r.publish, media: r.media, manage: r.manage, reach: roleReach(name),
+    // The collections its definition names: what the role is about, said first.
+    listed: [...r.entities.keys()],
+  }
 }
 
 /**

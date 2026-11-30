@@ -1,6 +1,7 @@
 // /api/mcp — the MCP server (Streamable HTTP, stateless): the site's content for a program that
-// speaks MCP. Only a personal access token gets in (`Authorization: Bearer tzp_…`, made on the
-// account page of the admin); the tools act as its person, with the rights the token was given.
+// speaks MCP. Only an access token gets in (`Authorization: Bearer …`): one a program got by signing
+// in (OAuth, cmsOAuth.ts) or one made by hand on the account page; the tools act as its person, with
+// the rights the token was given.
 // Built-in sign-in only. Off with `cms.mcp: false` (NUXT_CMS_MCP_ENABLED=false). The tools are in
 // server/utils/cmsMcp.ts.
 export default defineEventHandler(async (event) => {

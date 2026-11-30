@@ -1,5 +1,7 @@
 <script setup lang="ts">
-// Your own account: name, interface language, sign-in email, password.
+import type { CmsRoleChoice } from '../../utils/cmsRoles'
+
+// Your own account: name, interface language, sign-in email, password, AI assistants and access tokens.
 definePageMeta({ layout: 'admin' })
 const { t, locale, locales, setLocale } = useCmsI18n()
 const toast = useToast()
@@ -135,7 +137,7 @@ async function changePassword() {
 // ── access tokens (the MCP server): made here, shown once, revoked here ──
 interface TokenRights { write: boolean; publish: boolean; delete: boolean; media: boolean; entities: string[] | null; model?: boolean; transfer?: boolean }
 interface AccessToken { id: string; name: string; prefix: string; origin: 'manual' | 'oauth'; client: string | null; rights: TokenRights; createdAt: string; expiresAt: string | null; lastUsedAt: string | null }
-interface TokenState { tokens: AccessToken[]; can: { publish: boolean; media: boolean; transfer?: boolean }; areas: { name: string; label: unknown; kind: string }[]; max: number }
+interface TokenState { tokens: AccessToken[]; can: { publish: boolean; media: boolean; transfer?: boolean }; areas: { name: string; label: unknown; kind: string }[]; max: number; mcpUrl: string; role: CmsRoleChoice | null }
 const { entityLabel, formatDateWith } = useCmsI18n()
 const confirm = useCmsConfirm()
 // Read in the browser (like the email state above). Null: tokens are off here (or this is the demo account).
@@ -149,7 +151,8 @@ async function refreshTokens() {
   }
 }
 onMounted(refreshTokens)
-const mcpAddress = computed(() => import.meta.client ? new URL(`${useRuntimeConfig().app.baseURL.replace(/\/$/, '')}/api/mcp`, window.location.origin).href : '')
+// The address the server's OAuth documents name (`cms.publicUrl`, else the request's); made whole here if the server had none.
+const mcpAddress = computed(() => (tokenState.value && import.meta.client ? new URL(tokenState.value.mcpUrl || '/api/mcp', window.location.origin).href : ''))
 const areaLabel = (name: string) => {
   const a = tokenState.value?.areas.find((x) => x.name === name)
   return a ? entityLabel(a as any) : name
@@ -164,7 +167,6 @@ const { data: menuLayout } = useNuxtData<any>('cms-menu')
 const tokenCan = computed(() => (tokenState.value ? { ...tokenState.value.can, model: cmsMenuHasRow(menuLayout.value, '@model') } : null))
 const madeToken = ref<string | null>(null)
 const tokenCopied = ref(false)
-const addressCopied = ref(false)
 function openToken() {
   Object.assign(newToken, { name: '', write: false, publish: false, delete: false, media: false, model: false, transfer: false, scope: 'all', entities: [], expires: '90' })
   Object.keys(tokenErrors).forEach((k) => delete tokenErrors[k])
@@ -221,12 +223,11 @@ async function makeToken() {
     tokenBusy.value = false
   }
 }
-async function copyText(value: string, which: 'address' | 'token') {
-  const done = which === 'address' ? addressCopied : tokenCopied
+async function copyToken(value: string) {
   try {
     await navigator.clipboard.writeText(value)
-    done.value = true
-    setTimeout(() => { done.value = false }, 2000)
+    tokenCopied.value = true
+    setTimeout(() => { tokenCopied.value = false }, 2000)
   }
   catch {
     toast.add({ title: t('account.tokens.copyFailed'), color: 'warning', icon: 'i-lucide-clipboard-x' })
@@ -363,25 +364,17 @@ function rightBadges(r: TokenRights): string[] {
             </div>
           </form>
         </section>
+        <!-- assistants that sign in (OAuth): the address and how each client adds it; tokens below are for the rest -->
+        <CmsAssistantConnect v-if="tokenState && !isDemo" :address="mcpAddress" :role="tokenState.role" :areas="tokenState.areas" />
         <section v-if="tokenState && !isDemo" class="cms-section" aria-labelledby="account-tokens">
           <header class="cms-section__head">
-            <span class="cms-section__tile"><UIcon name="i-lucide-plug" class="size-4" /></span>
+            <span class="cms-section__tile"><UIcon name="i-lucide-key-square" class="size-4" /></span>
             <div class="min-w-0 flex-1">
               <h2 id="account-tokens" class="cms-section__title">{{ t('account.tokens.title') }}</h2>
               <p class="text-sm text-muted text-pretty">{{ t('account.tokens.description') }}</p>
             </div>
           </header>
           <div class="cms-section__fields">
-            <UFormField :label="t('account.tokens.address')" name="mcpAddress">
-              <UInput :model-value="mcpAddress" readonly class="w-full font-mono" :ui="{ trailing: 'pe-1' }">
-                <template #trailing>
-                  <UButton
-                    color="neutral" variant="link" size="sm" :icon="addressCopied ? 'i-lucide-check' : 'i-lucide-copy'"
-                    :aria-label="t('account.tokens.copyAddress')" @click="copyText(mcpAddress, 'address')"
-                  />
-                </template>
-              </UInput>
-            </UFormField>
             <ul v-if="tokenState.tokens.length" class="divide-y divide-default rounded-lg border border-default">
               <li v-for="tk in tokenState.tokens" :key="tk.id" class="flex items-start gap-3 px-3 py-2.5">
                 <div class="min-w-0 flex-1">
@@ -430,7 +423,7 @@ function rightBadges(r: TokenRights): string[] {
             <code class="min-w-0 flex-1 select-all break-all font-mono text-sm text-highlighted">{{ madeToken }}</code>
             <UButton
               color="neutral" variant="outline" size="sm" :icon="tokenCopied ? 'i-lucide-check' : 'i-lucide-copy'"
-              @click="copyText(madeToken, 'token')"
+              @click="copyToken(madeToken)"
             >{{ tokenCopied ? t('account.tokens.copied') : t('account.tokens.copy') }}</UButton>
           </div>
         </div>
