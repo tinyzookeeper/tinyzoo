@@ -1,0 +1,239 @@
+import { describe, expect, it } from 'vitest'
+import { DesignPackError, designIdOf, designPackageJson, extractCarried } from '../../packages/cms/cli/design-pack'
+import { HostError, lockResolution, mergeDependencies, mergeDesignOptions, npmrcFor, parseHostList, readDesignMeta, renderCmsConfig, renderNuxtConfig, tokenVariable, type DesignInput } from '../../packages/cms/cli/host'
+
+const list = (over: Record<string, unknown> = {}) => ({
+  format: 'tinyzoo-host', version: 1, id: 'clients', tinyzoo: '1.18.0',
+  designs: [{ id: 'alpha', package: '@acme/alpha-web', version: '1.4.0' }, { id: 'beta', package: 'file:../packs/beta-web-2.1.0.tgz' }],
+  ...over,
+})
+
+describe('parseHostList', () => {
+  it('reads a valid list', () => {
+    const parsed = parseHostList(JSON.stringify(list({ registries: { '@acme': 'https://registry.example.com/npm' } })))
+    expect(parsed.designs.map((d) => d.id)).toEqual(['alpha', 'beta'])
+    expect(parsed.registries).toEqual({ '@acme': 'https://registry.example.com/npm' })
+  })
+
+  it('refuses what is wrong, naming each problem', () => {
+    const bad = (over: Record<string, unknown>) => { try { parseHostList(list(over)) } catch (e) { return (e as HostError).message } return '' }
+    expect(bad({ extra: 1 })).toContain('unknown key "extra"')
+    expect(bad({ format: 'x' })).toContain('format')
+    expect(bad({ id: 'Bad Id' })).toContain('id:')
+    expect(bad({ tinyzoo: 'latest' })).toContain('tinyzoo:')
+    expect(bad({ designs: [] })).toContain('at least one')
+    expect(bad({ designs: [{ id: 'a', package: '@acme/a' }] })).toContain('needs a version')
+    expect(bad({ designs: [{ id: 'a', package: 'file:./a.tgz', version: '1.0.0' }] })).toContain('not allowed with a file:')
+    expect(bad({ designs: [{ id: 'default', package: 'file:./a.tgz' }] })).toContain('"default"')
+    expect(bad({ designs: [{ id: 'a', package: 'file:./a.tgz' }, { id: 'a', package: 'file:./b.tgz' }] })).toContain('listed twice')
+    expect(bad({ designs: [{ id: 'a', package: 'file:./a.tgz', x: 1 }] })).toContain('unknown key "x"')
+    expect(bad({ registries: { acme: 'https://r.example.com/' } })).toContain('not a scope')
+    expect(bad({ registries: { '@acme': 'https://user:secret@r.example.com/' } })).toContain('no credentials')
+    expect(bad({ registries: { '@a-b': 'https://r.example.com/', '@a.b': 'https://q.example.com/' } })).toContain('TINYZOO_TOKEN_A_B')
+    expect(() => parseHostList('{nope')).toThrow('not valid JSON')
+  })
+})
+
+describe('npmrcFor', () => {
+  it('names the token variable and never holds a token value', () => {
+    process.env.TINYZOO_TOKEN_ACME = 'super-secret-value'
+    const rc = npmrcFor({ '@acme': 'https://gitlab.example.com/api/v4/packages/npm' })
+    expect(rc).toContain('@acme:registry=https://gitlab.example.com/api/v4/packages/npm/')
+    expect(rc).toContain('//gitlab.example.com/api/v4/packages/npm/:_authToken=${TINYZOO_TOKEN_ACME}')
+    expect(rc).not.toContain('super-secret-value')
+    delete process.env.TINYZOO_TOKEN_ACME
+    expect(tokenVariable('@my-org')).toBe('TINYZOO_TOKEN_MY_ORG')
+  })
+  it('is only a comment without registries', () => {
+    expect(npmrcFor(undefined).trim().split('\n')).toHaveLength(1)
+  })
+})
+
+const design = (id: string, nuxt: Record<string, any>, modules: string[] = []): DesignInput => ({ id, modules, nuxt })
+
+describe('mergeDesignOptions', () => {
+  const host = { id: 'clients', build: 'b1' }
+
+  it('unions the modules in order of first appearance and drops the parts of @nuxtjs/seo', () => {
+    const m = mergeDesignOptions([
+      design('alpha', {}, ['@nuxt/ui', 'nuxt-og-image', '@nuxtjs/seo']),
+      design('beta', {}, ['@nuxt/fonts', '@nuxt/ui', '@nuxtjs/sitemap']),
+    ], host)
+    expect(m.modules).toEqual(['tinyzoo/designs', '@nuxt/ui', '@nuxtjs/seo', '@nuxt/fonts'])
+  })
+
+  it('folds font defaults into families and unions a family two designs name', () => {
+    const m = mergeDesignOptions([
+      design('alpha', { fonts: { defaults: { weights: [400], styles: ['normal'] }, families: [{ name: 'Inter', global: false }, { name: 'Lora', weights: [700] }] } }),
+      design('beta', { fonts: { families: [{ name: 'Inter', weights: [600], styles: ['italic'], global: true }] } }),
+    ], host)
+    expect(m.options.fonts.families).toEqual([
+      { name: 'Inter', weights: [400, 600], styles: ['normal', 'italic'], global: true },
+      { name: 'Lora', weights: [700], styles: ['normal'] },
+    ])
+  })
+
+  it('merges icons: union, the larger limit, a scan of every design folder, serverBundle false wins', () => {
+    const m = mergeDesignOptions([
+      design('alpha', { icon: { clientBundle: { icons: ['lucide:a'], sizeLimitKb: 50 }, serverBundle: 'local' } }),
+      design('beta', { icon: { clientBundle: { icons: ['lucide:a', 'lucide:b'], sizeLimitKb: 150 }, serverBundle: false } }),
+    ], host)
+    expect(m.options.icon.clientBundle.icons).toEqual(['lucide:a', 'lucide:b'])
+    expect(m.options.icon.clientBundle.sizeLimitKb).toBe(150)
+    expect(m.options.icon.clientBundle.scan.globInclude).toHaveLength(2)
+    expect(m.options.icon.clientBundle.scan.globInclude[1]).toContain('designs/beta/')
+    expect(m.options.icon.serverBundle).toBe(false)
+  })
+
+  it('unions ogImage font subsets and refuses different defaults', () => {
+    const ok = mergeDesignOptions([
+      design('alpha', { ogImage: { fontSubsets: ['latin'], defaults: { width: 1200 } } }),
+      design('beta', { ogImage: { fontSubsets: ['latin', 'latin-ext'], defaults: { width: 1200 } } }),
+    ], host)
+    expect(ok.options.ogImage.fontSubsets).toEqual(['latin', 'latin-ext'])
+    expect(() => mergeDesignOptions([
+      design('alpha', { ogImage: { defaults: { width: 1200 } } }),
+      design('beta', { ogImage: { defaults: { width: 800 } } }),
+    ], host)).toThrow(/ogImage.defaults.*"alpha" and "beta"/)
+  })
+
+  it('takes cms only when the designs agree, per key', () => {
+    const m = mergeDesignOptions([design('alpha', { cms: { a: 1 } }), design('beta', { cms: { a: 1, b: 2 } })], host)
+    expect(m.options.cms).toEqual({ a: 1, b: 2 })
+    expect(() => mergeDesignOptions([design('alpha', { cms: { a: 1 } }), design('beta', { cms: { a: 2 } })], host)).toThrow(/cms\.a.*"alpha" and "beta"/)
+  })
+
+  it('warns for colorMode and other loose conflicts, false wins for linkChecker', () => {
+    const m = mergeDesignOptions([
+      design('alpha', { colorMode: { preference: 'light' }, ui: { colors: { primary: 'red' } }, linkChecker: {} }),
+      design('beta', { colorMode: { preference: 'dark' }, ui: { colors: { primary: 'blue' } }, linkChecker: false }),
+    ], host)
+    expect(m.options.colorMode).toEqual({ preference: 'light' })
+    expect(m.options.linkChecker).toBe(false)
+    expect(m.warnings.join('\n')).toContain('colorMode')
+    expect(m.warnings.join('\n')).toContain('ui.colors.primary')
+  })
+
+  it('builds tinyzooDesigns with the first default of each public key, and unions transpile', () => {
+    const m = mergeDesignOptions([
+      design('alpha', { css: ['~/assets/css/main.css'], app: { head: { htmlAttrs: { lang: 'cs' } } }, site: { name: 'A' }, runtimeConfig: { public: { gtm: 'G-1' } }, build: { transpile: ['x'] } }),
+      design('beta', { runtimeConfig: { public: { gtm: 'G-2', chat: 'on' } }, build: { transpile: ['x', 'y'] } }),
+    ], host)
+    expect(m.options.runtimeConfig).toEqual({ public: { gtm: 'G-1', chat: 'on' } })
+    expect(m.options.build).toEqual({ transpile: ['x', 'y'] })
+    expect(m.options.tinyzooDesigns).toEqual({
+      host: { id: 'clients', build: 'b1' },
+      designs: [
+        { id: 'alpha', root: 'designs/alpha', css: ['~/assets/css/main.css'], head: { htmlAttrs: { lang: 'cs' } }, site: { name: 'A' }, public: { gtm: 'G-1' } },
+        { id: 'beta', root: 'designs/beta', public: { gtm: 'G-2', chat: 'on' } },
+      ],
+    })
+  })
+
+  it('renders the config files', () => {
+    const m = mergeDesignOptions([design('alpha', {}), design('beta', {})], host)
+    const nuxt = renderNuxtConfig(m)
+    expect(nuxt).toContain('"tinyzoo/layer"')
+    expect(nuxt).toContain('"tinyzoo/designs"')
+    expect(nuxt).toContain('"compatibilityDate": "2026-11-01"')
+    const cms = renderCmsConfig(['alpha', 'beta'])
+    expect(cms).toContain("import * as d_1 from './designs/beta/cms.config'")
+    expect(cms).toContain(`"alpha": { config: d_0, migrations: 'designs/alpha/server/db/migrations' }`)
+  })
+
+  it('merges dependencies, the first range wins, tinyzoo is the list\'s', () => {
+    const warnings: string[] = []
+    const deps = mergeDependencies([
+      { ...design('alpha', {}), peerDependencies: { nuxt: '^4.1.0', tinyzoo: '^1.0.0' }, dependencies: { dayjs: '1.0.0' } },
+      { ...design('beta', {}), peerDependencies: { nuxt: '^4.2.0' } },
+    ], { tinyzoo: '1.18.0' }, warnings)
+    expect(deps).toEqual({ dayjs: '1.0.0', nuxt: '^4.1.0', tinyzoo: '1.18.0' })
+    expect(warnings).toHaveLength(1)
+  })
+})
+
+describe('readDesignMeta', () => {
+  const pkg = { name: '@acme/alpha-web', tinyzoo: { design: 'alpha', format: 'tinyzoo-design', version: 1, modules: ['@nuxt/ui'], nuxt: {} } }
+  it('reads a design package and checks its id', () => {
+    expect(readDesignMeta(pkg, 'alpha').modules).toEqual(['@nuxt/ui'])
+    expect(() => readDesignMeta(pkg, 'beta')).toThrow(/"alpha".*"beta"/)
+    expect(() => readDesignMeta({ name: 'x' }, 'alpha')).toThrow('not a design package')
+  })
+})
+
+describe('design pack: extractCarried', () => {
+  const base = { extends: ['tinyzoo/layer'], compatibilityDate: '2026-01-01', devtools: { enabled: true } }
+
+  it('carries what an enclosure carries and ignores compatibilityDate and devtools', () => {
+    const c = extractCarried({
+      ...base, modules: ['@nuxt/ui', '@nuxt/fonts'], css: ['~/assets/css/main.css'],
+      app: { head: { title: 'x' } }, runtimeConfig: { public: { a: 1 } }, site: { name: 'S' }, build: { transpile: ['x'] }, cms: { a: 1 },
+    })
+    expect(c.modules).toEqual(['@nuxt/ui', '@nuxt/fonts'])
+    expect(c.nuxt).toEqual({ css: ['~/assets/css/main.css'], app: { head: { title: 'x' } }, runtimeConfig: { public: { a: 1 } }, site: { name: 'S' }, build: { transpile: ['x'] }, cms: { a: 1 } })
+  })
+
+  const refused = (config: Record<string, unknown>) => { try { extractCarried({ ...base, ...config }) } catch (e) { expect(e).toBeInstanceOf(DesignPackError); return (e as Error).message } return '' }
+
+  it('refuses the keys that cannot be carried, with the key and why', () => {
+    for (const key of ['hooks', 'nitro', 'vite', 'routeRules', 'experimental', 'vue', 'components', 'imports', 'pages', 'ssr']) {
+      expect(refused({ [key]: {} }), key).toContain(`${key}: cannot be carried`)
+    }
+    expect(refused({ telemetry: false })).toContain('telemetry: unknown')
+    expect(refused({ extends: ['tinyzoo/layer', 'other'] })).toContain("extends: must be exactly ['tinyzoo/layer']")
+    expect(refused({ modules: [['@nuxt/ui', {}]] })).toContain('modules[0]')
+    expect(refused({ modules: ['./modules/mine'] })).toContain('is a path')
+    expect(refused({ runtimeConfig: { secret: 'x', public: {} } })).toContain('runtimeConfig.secret')
+    expect(refused({ app: { baseURL: '/x' } })).toContain('app.baseURL')
+  })
+
+  it('refuses functions anywhere in the carried values, naming the path', () => {
+    expect(refused({ ui: { theme: { fn: () => 1 } } })).toContain('ui.theme.fn (a function)')
+    expect(refused({ app: { head: { script: [{ innerHTML: () => 'x' }] } } })).toContain('app.head.script[0].innerHTML')
+    expect(refused({ css: [/x/] })).toContain('RegExp')
+  })
+
+  it('reports every problem at once', () => {
+    const message = refused({ hooks: {}, nitro: {} })
+    expect(message).toContain('hooks')
+    expect(message).toContain('nitro')
+  })
+})
+
+describe('design pack: id and package.json', () => {
+  it('takes the id from the flag, the field, or the name', () => {
+    expect(designIdOf({ name: '@acme/alpha-web' })).toBe('alpha')
+    expect(designIdOf({ name: 'alpha-web', tinyzoo: { design: 'custom' } })).toBe('custom')
+    expect(designIdOf({ name: 'alpha-web', tinyzoo: { design: 'custom' } }, 'flag')).toBe('flag')
+    expect(() => designIdOf({ name: 'default-web' })).toThrow('"default"')
+    expect(() => designIdOf({ name: '9lives' })).toThrow('must be')
+    expect(() => designIdOf({})).toThrow('No design id')
+  })
+
+  it('moves the framework to peers, drops scripts and devDependencies, adds the tinyzoo field', () => {
+    const out = designPackageJson({
+      name: '@acme/alpha-web', version: '1.4.0', private: true,
+      scripts: { build: 'nuxt build' }, devDependencies: { vitest: '1', '@nuxt/ui': '^4.0.0' },
+      dependencies: { nuxt: '^4.1.0', tinyzoo: '^1.18.0', '@nuxt/image': '^2.0.0', 'nuxt-foo': '1.0.0', dayjs: '^1.11.0', pg: '^8' },
+    }, { id: 'alpha', modules: ['@nuxt/ui', '@nuxt/image'], nuxt: { css: ['x'] } })
+    expect(out.scripts).toBeUndefined()
+    expect(out.devDependencies).toBeUndefined()
+    expect(out.private).toBeUndefined()
+    expect(out.dependencies).toEqual({ dayjs: '^1.11.0' })
+    expect(out.peerDependencies).toEqual({ nuxt: '^4.1.0', tinyzoo: '^1.18.0', '@nuxt/image': '^2.0.0', 'nuxt-foo': '1.0.0', pg: '^8', '@nuxt/ui': '^4.0.0' })
+    expect(out.tinyzoo).toEqual({ design: 'alpha', format: 'tinyzoo-design', version: 1, tinyzoo: '^1.18.0', modules: ['@nuxt/ui', '@nuxt/image'], nuxt: { css: ['x'] } })
+  })
+})
+
+describe('lockResolution', () => {
+  it('finds a registry package and a file package in a pnpm lockfile', () => {
+    const lock = [
+      'packages:', '',
+      "  '@acme/a@1.0.0':", '    resolution: {integrity: sha512-aaa}', '    version: 1.0.0', '',
+      "  '@acme/b@file:../b.tgz':", '    resolution: {integrity: sha512-bbb, tarball: file:../b.tgz}', '    version: 2.0.0', '',
+    ].join('\n')
+    expect(lockResolution(lock, '@acme/a', '1.0.0')).toEqual({ integrity: 'sha512-aaa' })
+    expect(lockResolution(lock, '@acme/b', '2.0.0')).toEqual({ integrity: 'sha512-bbb', resolved: 'file:../b.tgz' })
+    expect(lockResolution(lock, '@acme/c', '1.0.0')).toEqual({})
+  })
+})

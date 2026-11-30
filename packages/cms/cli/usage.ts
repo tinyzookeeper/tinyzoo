@@ -202,6 +202,24 @@ export const CLI_COMMANDS: CliCommand[] = [
       ['--remove', 'remove the registration'],
     ],
   },
+  {
+    name: 'design pack',
+    summary: "(experimental) make the site in this folder a design package: an npm tarball, without changing how the site builds alone",
+    flags: [
+      ['--id <id>', "the design's id (default: package.json tinyzoo.design, else the package name without scope and -web)"],
+      ['--out <dir>', 'where the tarball goes (default .output/design)'],
+    ],
+  },
+  {
+    name: 'host build',
+    args: '<list.json>',
+    summary: '(experimental) one app that carries the design packages of a host list: write it, install it, build it, record what went in',
+    flags: [
+      ['--out <dir>', 'the app folder (default .tinyzoo-host/<id> next to the list)'],
+      ['--no-build', 'write and install, do not run nuxt build'],
+      ['--package-manager <pm>', 'pnpm or npm (default pnpm)'],
+    ],
+  },
 ]
 
 /** The help text. */

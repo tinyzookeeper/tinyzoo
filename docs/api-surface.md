@@ -12,6 +12,7 @@ This page lists what tinyzoo promises not to break. Check it before you depend o
 | [The config API](#the-config-api-tinyzoo): `defineEntity`, `f.*`, blocks, presets, seeds, plugins | `tinyzoo`, [`tinyzoo/forms`](#forms-tinyzooforms), [`tinyzoo/analytics`](#analytics-tinyzooanalytics), [`tinyzoo/consent`](#cookie-consent-tinyzooconsent) |
 | [The Nuxt layer and its options](#the-nuxt-layer-and-the-cms-options) and [environment variables](#environment-variables) | `tinyzoo/layer`, `tinyzoo/module`, `nuxt.config`, `NUXT_CMS_*` |
 | [The content API](#the-content-api-http) (HTTP) and [the client](#the-client-tinyzooclient) | `/api/content/*`, `@tinyzoo/client` |
+| **Experimental**, may change in a minor: [`tinyzoo/designs`](#designs-tinyzoodesigns), a Nuxt module that carries several custom sites as designs in one build (an enclosure) | `tinyzoo/designs`; a site's `public` settings in its directory row |
 | [The media and logo addresses](#media-and-logo-addresses) stored in content and emails | `/api/cms/_media/raw/<key>`, `/api/cms/_media/img/<id>/<width>.webp`, `/api/cms/_brand/<file>` |
 | [The frontend kit](#the-frontend-kit): `<CmsBlocks>`, `<CmsImage>`, `<CmsContent>`, `<CmsNav>`, `<CmsHighlight>`, `<CmsForm>`, `<CmsConsent>`, `useCmsSeo()`, `useCmsSearch()`, `useCmsUiLocale()`, `useCmsEditing()`, `useCmsEditingLabel()`, `useCmsEditingWords()`, `useCmsEditingTry()`, `cmsField()`, `useConsent()` | `Cms*` components and composables of the layer and its plugins |
 | [The webhook](#the-webhook) and [the Nitro hooks](#the-nitro-hooks) | `cms:*` |
@@ -242,7 +243,7 @@ The column description (`spec`, `dbDefault`) and `zod()` are internal.
 | Seeds | `SeedDefinition`, `SeedContext`, `SeedEntry`, `SeedInsert`, `SeedWriteOptions`, `SeedGlobalOptions`, `SeedUploadOptions`, `SeedLink`, `SeedLinkOptions`, `SeedRich`, `SeedRichNode` |
 | Plugins | `CmsPlugin`, `CmsPluginDef`, `CmsPluginHandler`, `CmsPluginAdminPage`, `CmsPluginNavItem`, `CmsPluginAppPlugin`, `CmsDashboardWidget`, `CmsEntityPanel`, `CmsPluginHooks`, `CmsPluginUpgradeStep`, `CmsFieldRenderer`, `CmsGraphExtension`, `CmsRetentionContext`, `CmsHttpMethod`, `CmsRouteAccess`, `CmsEntity`, `CmsRegistry`, `UpgradeStep`, `UpgradeContext`, `SqlRunner`, `StepOutcome` |
 | Hooks and webhooks | `CmsChange`, `CmsChangeType`, `CmsSitemapEntry`, `CmsErrorReport`, `CmsWebhookPayload`, `CMS_WEBHOOK_HEADERS` |
-| Site status | `CmsStatus`, `CmsStatusCollection`, `CmsStatusAnalytics`, `CmsStatusBrand`, `CmsStatusMemory` (the answer of `/api/health/status`) |
+| Site status | `CmsStatus`, `CmsStatusCollection`, `CmsStatusAnalytics`, `CmsStatusBrand`, `CmsStatusMemory` (the answer of `/api/health/status`); `host` (`{ id, design }`) is present in multi-tenant mode only |
 | Admin extension points | `CmsAdminField`, `CmsFieldEditProps`, `CmsFieldCellProps` |
 | Admin branding (`cms.admin`) | `CmsAccent` (a built-in accent or a hex), `CmsAccentPreset` (`'mono' \| 'indigo' \| 'blue' \| 'violet' \| 'emerald'`), `CmsAdminLogo` (`full`, `mark`, `fullDark`, `markDark`) |
 | Frontend kit | `CmsImageProps`, `CmsImageMedia`, `CmsBlocksProps`, `CmsBlockProps`, `CmsContentProps`, `CmsContentNode`, `CmsNavProps`, `CmsNavLink`, `CmsHighlightProps`, `CmsFormProps`, `CmsConsentProps`, `CmsConsentChoice`, `CmsConsentApi`, `CmsConsentTexts`, `CmsConsentCategory`, `CmsConsentService`, `CmsReadonlyRef`, `CmsSearchItem`, `CmsSearchResult` |
@@ -288,6 +289,10 @@ The plugin also brings:
 
 - `<CmsForm name="…" />` ([the frontend kit](#the-frontend-kit)), with the props `name` and `locale`, the event `sent` and the slot `success`;
 - `GET` / `POST /api/content/_form/:name`.
+
+## Designs: `tinyzoo/designs`
+
+**Experimental**, may change in a minor ([enclosures plan](enclosures-plan.md)). A Nuxt module (`modules: ['tinyzoo/designs']`) that builds several custom sites, each a design, into one app, so one process serves them in multi-tenant mode. Not part of the frozen surface; it has no golden file. A site's directory row may carry `public`, a plain object with the site's own `runtimeConfig.public` values, and `<CmsBlocks>` reads an optional `tinyzoo:blocks-design` provided name prefix.
 
 ## Analytics: `tinyzoo/analytics`
 
@@ -630,12 +635,18 @@ Run `tinyzoo <command>` from the root of the website. `tinyzoo help` prints the 
 | `tinyzoo logout [address]` | |
 | `tinyzoo pull` | `--url <address>`, `--only a,b`, `--dry-run`, `--yes`, `--allow-mismatch`, `--allow-remote-target` |
 | `tinyzoo push` | `--url <address>`, `--dry-run`, `--yes` |
+| `tinyzoo design pack` | `--id <id>`, `--out <dir>` |
+| `tinyzoo host build <list.json>` | `--out <dir>`, `--no-build`, `--package-manager <pm>` |
 
 `tinyzoo client` and `tinyzoo openapi` read `cms.model.json` when it is in the folder: the site's own content types in it are in the output beside the types of `cms.config.ts`. Without the file the output is what it was before. `tinyzoo client --check` writes nothing and exits 1 when the generated file on disk differs from what it would write.
 
 `tinyzoo pull` makes the content of the site in this folder a copy of another site's (entries, globals, links, the media library with its files, the site settings; never accounts, form submissions, saved versions or analytics), through that site's `/api/cms/_transfer` routes: no database address or storage key of the other side is needed. It shows what changes first, backs this site up into `.tinyzoo/backups/`, downloads only the files that are not here yet, and refuses a database that is not on this machine (`--allow-remote-target`). `tinyzoo push` fills a site that has no content yet with this one; the site refuses it otherwise. Both sign in with `tinyzoo login <address>` (OAuth in the browser; the sign-in is kept in `~/.config/tinyzoo/credentials.json`, or `TINYZOO_CREDENTIALS`, and the address in `.tinyzoo/site.json`), or take `TINYZOO_TOKEN`: an access token with the right "Copy the site". The address is `--url`, else `TINYZOO_URL`, else the one `tinyzoo login` remembered. See [pull and push](guide/content-transfer.md#pull-and-push).
 
 `tinyzoo model` reads and changes a site's own content types through the model file `cms.model.json`. The token is the environment variable `TINYZOO_TOKEN`: an access token with the right "Content types". The site's address is `--url`, else `TINYZOO_MODEL_URL`, else the address the file came from. `pull --types` reads the content API, and sends `TINYZOO_CONTENT_TOKEN` when the site has a content token.
+
+`tinyzoo design pack` and `tinyzoo host build` are **experimental**, may change in a minor (enclosures: several custom sites as designs in one shared app, see [the plan](enclosures-plan.md)). `design pack` is run in a custom site's root folder. It reads `nuxt.config.ts` and carries only what a design can bring (`extends: ['tinyzoo/layer']`, `modules` as names, `css`, `app.head`, `runtimeConfig.public`, `site`, `fonts`, `icon`, `ogImage`, `colorMode`, `ui`, `linkChecker`, `skewProtection`, `sitemap`, `robots`, `schemaOrg`, `seo`, `image`, `build.transpile`, `cms`); functions, `hooks`, `nitro`, `vite`, `routeRules`, `experimental`, `vue`, `components`, `imports`, `pages`, `ssr`, other `runtimeConfig` keys and unknown keys stop it with the key and the reason. It stages `app/`, `server/`, `public/`, `cms.config.ts`, `nuxt.config.ts`, the README and a rewritten `package.json` (framework packages as peers, a `tinyzoo` field with the design id and what was carried) in a temporary folder, runs `npm pack` there and prints the tarball's path; nothing is written into the site except the tarball in `--out`. The id is `--id`, else `tinyzoo.design` in package.json, else the package name without scope and a trailing `-web`.
+
+`tinyzoo host build <list.json>` reads a host list (`{ "format": "tinyzoo-host", "version": 1, "id", "tinyzoo", "designs": [{ "id", "package", "version"? }], "registries"? }`; `package` is a package name with a `version`, or a `file:` spec relative to the list; `tinyzoo` is a version or a `file:` spec) and writes an app around the designs into `--out` (default `.tinyzoo-host/<id>` next to the list): `package.json`, `nuxt.config.ts` (`tinyzoo/designs` and the designs' modules with their merged options), `cms.config.ts` (`defineModels`), a `Dockerfile`, `.npmrc`. It installs, runs `nuxt build` (not with `--no-build`) and writes `host-build.json` with the exact versions and `host-build.lock.yaml` (`host-build.lock.json` with npm); the next build starts from that lockfile. Registries are named by URL; their tokens are read from the environment of the builder, `TINYZOO_TOKEN_<SCOPE>` (`@acme` is `TINYZOO_TOKEN_ACME`), and `.npmrc` only names the variable.
 
 Exit codes:
 
