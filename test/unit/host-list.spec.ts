@@ -110,8 +110,18 @@ describe('mergeDesignOptions', () => {
     ], host)
     expect(m.options.colorMode).toEqual({ preference: 'light' })
     expect(m.options.linkChecker).toBe(false)
-    expect(m.warnings.join('\n')).toContain('colorMode')
+    // Each design keeps its own default mode (applied per site), so a different preference alone is no conflict.
+    expect(m.warnings.join('\n')).not.toContain('colorMode')
+    expect(m.designs.map((d) => d.colorMode)).toEqual([{ preference: 'light' }, { preference: 'dark' }])
     expect(m.warnings.join('\n')).toContain('ui.colors.primary')
+  })
+
+  it('warns when designs differ in colour-mode options beyond the default', () => {
+    const m = mergeDesignOptions([
+      design('alpha', { colorMode: { preference: 'system' } }),
+      design('beta', { colorMode: { preference: 'system', fallback: 'dark' } }),
+    ], host)
+    expect(m.warnings.join('\n')).toContain('colorMode')
   })
 
   it('builds tinyzooDesigns with the first default of each public key, and unions transpile', () => {

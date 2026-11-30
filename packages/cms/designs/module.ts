@@ -43,6 +43,8 @@ export interface DesignEntry {
   public?: Record<string, unknown>
   /** What the site's nuxt.config.ts sets in `robots.disallow`: robots.txt is made per request, so a site gets its own list. */
   robotsDisallow?: string[]
+  /** The site's default colour mode (`colorMode.preference` of its nuxt.config.ts), when it has one. */
+  colorMode?: { preference?: string }
 }
 
 export interface DesignsOptions {
@@ -164,7 +166,7 @@ export default defineNuxtModule<DesignsOptions>({
         '  export const layouts: Record<string, string[]>',
         '}',
         "declare module '#tz-enclosure/server' {",
-        '  export const designs: Record<string, { public: Record<string, unknown>; robotsDisallow: string[]; site: Record<string, unknown>; appConfig: Record<string, unknown>; publicFiles: string[]; publicDir: string }>',
+        '  export const designs: Record<string, { public: Record<string, unknown>; robotsDisallow: string[]; colorMode?: { preference?: string }; site: Record<string, unknown>; appConfig: Record<string, unknown>; publicFiles: string[]; publicDir: string }>',
         '  export const host: { id: string; build?: string }',
         '}',
         'export {}',
@@ -376,6 +378,7 @@ export default defineNuxtModule<DesignsOptions>({
           public: d.entry.public ?? {},
           site: Object.fromEntries(Object.entries(d.entry.site ?? {}).filter(([k]) => k !== 'url')),
           robotsDisallow: d.entry.robotsDisallow ?? [],
+          ...(d.entry.colorMode ? { colorMode: d.entry.colorMode } : {}),
           appConfig: d.appConfig,
           publicFiles: d.publicFiles,
           // Development: the design's own folder; a built server: its copy next to the server (see `compiled` below).

@@ -41,4 +41,12 @@ export default defineNitroPlugin((nitroApp: NitroApp) => {
       g.disallow = [...new Set([...mine.filter((r) => !list.includes(r)), ...list])]
     }
   })
+  // The page's colour-mode script (@nuxtjs/color-mode, which Nuxt UI brings) falls back to the build's
+  // default mode when the visitor has chosen none: a design with a default of its own gets it there.
+  nitroApp.hooks.hook('render:response' as any, (response: { body?: unknown }, { event }: { event: any }) => {
+    const id = enclosureDesignOf(event)
+    const preference = id ? designs[id]!.colorMode?.preference : undefined
+    if (!preference || !/^[a-z-]+$/.test(preference) || typeof response.body !== 'string') return
+    response.body = response.body.replace(/(getStorageValue\("[a-zA-Z]+","[^"]+"\)\|\|")([a-z-]+)(")/, `$1${preference}$3`)
+  })
 })

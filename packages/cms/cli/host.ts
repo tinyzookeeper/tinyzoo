@@ -308,11 +308,20 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
   const color = pick('colorMode')
   if (color.length) {
     options.colorMode = color[0]!.value
-    const other = color.find((s) => !same(s.value, color[0]!.value))
-    if (other) warnings.push(`colorMode is set differently by "${color[0]!.id}" and "${other.id}"; "${color[0]!.id}" is used.`)
+    // The default mode (`preference`) is each design's own at run time; the rest must agree.
+    const rest = (v: any) => Object.fromEntries(Object.entries(v ?? {}).filter(([k]) => k !== 'preference'))
+    const other = color.find((s) => !same(rest(s.value), rest(color[0]!.value)))
+    if (other) warnings.push(`colorMode is set differently by "${color[0]!.id}" and "${other.id}" (beyond its preference, which each design keeps); "${color[0]!.id}" is used.`)
   }
   for (const key of ['ui', 'sitemap', 'robots', 'schemaOrg', 'seo', 'image']) {
-    const s = pick(key)
+    let s = pick(key)
+    // Each design keeps its own robots.disallow (applied per request): the build's list is only every design's rules together.
+    if (key === 'robots') {
+      const disallow = union(s.map((x) => asList(x.value?.disallow)))
+      s = s.map((x) => ({ id: x.id, value: Object.fromEntries(Object.entries(x.value ?? {}).filter(([k]) => k !== 'disallow')) }))
+      if (s.length) options.robots = { ...mergeLoose(key, s, warnings), ...(disallow.length ? { disallow } : {}) }
+      continue
+    }
     if (s.length) options[key] = mergeLoose(key, s, warnings)
   }
 
@@ -342,6 +351,8 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
     ...(d.nuxt.runtimeConfig?.public !== undefined ? { public: d.nuxt.runtimeConfig.public } : {}),
     // robots.txt is made per request, so each design keeps its own list (the merged one above is only the build's).
     ...(asList(d.nuxt.robots?.disallow) ? { robotsDisallow: asList(d.nuxt.robots.disallow) as string[] } : {}),
+    // The default colour mode is each design's own (the page's colour-mode script gets it per site).
+    ...(typeof d.nuxt.colorMode?.preference === 'string' ? { colorMode: { preference: d.nuxt.colorMode.preference } } : {}),
   }))
   options.tinyzooDesigns = { host: { id: host.id, ...(host.build ? { build: host.build } : {}) }, designs: entries }
   return { modules, options, designs: entries, warnings }
