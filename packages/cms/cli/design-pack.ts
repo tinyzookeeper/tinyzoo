@@ -31,7 +31,7 @@ export const DESIGN_ID = /^[a-z][a-z0-9-]{0,39}$/
 export const DESIGN_FORMAT = 'tinyzoo-design'
 
 /** What the `design` command prints for a wrong call. */
-export const DESIGN_USAGE = 'usage: tinyzoo design pack [--id <id>] [--out <dir>]   (experimental)'
+export const DESIGN_USAGE = 'usage: tinyzoo design pack [--id <id>] [--version <v>] [--out <dir>]   (experimental)'
 
 /** Keys of nuxt.config.ts that go into the package as they are (`app`, `runtimeConfig` and `build` carry one key each, below). */
 const CARRIED_KEYS = ['css', 'site', 'fonts', 'icon', 'ogImage', 'colorMode', 'ui', 'linkChecker', 'skewProtection', 'sitemap', 'robots', 'schemaOrg', 'seo', 'image', 'cms'] as const
@@ -56,7 +56,8 @@ const FRAMEWORK = new Set(['nuxt', 'vue', 'vue-router', 'tinyzoo', '@tinyzoo/cli
 const FRAMEWORK_PATTERN = /^(@nuxt\/|@nuxtjs\/|nuxt-)/
 
 /** Folders and files that are never in a design package. */
-const EXCLUDED_NAMES = new Set(['node_modules', '.nuxt', '.output', '.data', '.cms-uploads', 'seed', 'brand', 'scripts', 'test', 'tests', '__tests__', 'e2e', '.git'])
+/** Left out wherever they are inside app/, server/ and public/ (only those folders are copied; a site's seed/, brand/ and scripts/ never are). */
+const EXCLUDED_NAMES = new Set(['node_modules', '.nuxt', '.output', '.data', '.cms-uploads', '__tests__', '.git'])
 
 const isPlain = (v: unknown): v is Record<string, unknown> => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false
@@ -164,6 +165,9 @@ export function packageNameOf(spec: string): string {
   return spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]!
 }
 
+/** Dev dependencies a design's build needs: icon sets, the share images' renderer, and TypeScript (Vue reads imported prop types with it). */
+const BUILD_TIME = /^(@iconify-json\/.+|satori|@resvg\/resvg-js|@resvg\/resvg-wasm|typescript)$/
+
 const isFramework = (name: string, modules: Set<string>) => FRAMEWORK.has(name) || modules.has(name) || FRAMEWORK_PATTERN.test(name)
 
 /**
@@ -171,9 +175,10 @@ const isFramework = (name: string, modules: Set<string>) => FRAMEWORK.has(name) 
  * the framework packages as peers (the host installs them once), the rest as dependencies, and the
  * `tinyzoo` field.
  */
-export function designPackageJson(pkg: Record<string, any>, input: { id: string; modules: string[]; nuxt: Record<string, unknown> }): Record<string, any> {
+export function designPackageJson(pkg: Record<string, any>, input: { id: string; modules: string[]; nuxt: Record<string, unknown>; version?: string; checkedWith?: Record<string, string> }): Record<string, any> {
   if (typeof pkg.name !== 'string' || !pkg.name) throw new DesignPackError('package.json needs a "name".')
-  if (typeof pkg.version !== 'string' || !pkg.version) throw new DesignPackError('package.json needs a "version" (the host list names it).')
+  const version = input.version ?? pkg.version
+  if (typeof version !== 'string' || !version) throw new DesignPackError('package.json needs a "version" (the host list names it), or pass --version.')
   const deps: Record<string, string> = { ...(pkg.dependencies ?? {}) }
   const dev: Record<string, string> = pkg.devDependencies ?? {}
   const peers: Record<string, string> = { ...(pkg.peerDependencies ?? {}) }
@@ -181,6 +186,10 @@ export function designPackageJson(pkg: Record<string, any>, input: { id: string;
 
   for (const name of Object.keys(deps)) {
     if (isFramework(name, modules)) { peers[name] = deps[name]!; delete deps[name] }
+  }
+  // What the build itself needs from the site's dev dependencies: icon sets (bundled by @nuxt/icon) and the share images' renderer.
+  for (const [name, range] of Object.entries(dev)) {
+    if (BUILD_TIME.test(name) && !(name in deps) && !(name in peers)) deps[name] = range
   }
   // A module the config lists is a peer even when the site only has it as a dev dependency.
   for (const name of modules) if (!peers[name]) peers[name] = dev[name] ?? deps[name] ?? '*'
@@ -190,11 +199,13 @@ export function designPackageJson(pkg: Record<string, any>, input: { id: string;
   const tinyzooRange = /^(workspace:|file:|link:)/.test(range) ? '*' : range
   peers.tinyzoo = peers.tinyzoo ?? tinyzooRange
 
-  const out: Record<string, any> = { ...pkg }
+  const out: Record<string, any> = { ...pkg, version }
   for (const key of ['scripts', 'devDependencies', 'private', 'packageManager', 'pnpm', 'files', 'workspaces', 'resolutions', 'overrides']) delete out[key]
   out.dependencies = deps
   out.peerDependencies = peers
-  out.tinyzoo = { design: input.id, format: DESIGN_FORMAT, version: 1, tinyzoo: tinyzooRange, modules: input.modules, nuxt: input.nuxt }
+  // The exact versions the site was built and checked with (its node_modules): an enclosure installs these when its designs agree.
+  const checkedWith = Object.fromEntries(Object.entries(input.checkedWith ?? {}).filter(([name]) => name in peers || name in deps))
+  out.tinyzoo = { design: input.id, format: DESIGN_FORMAT, version: 1, tinyzoo: tinyzooRange, modules: input.modules, nuxt: input.nuxt, ...(Object.keys(checkedWith).length ? { checkedWith } : {}) }
   if (!Object.keys(deps).length) delete out.dependencies
   return out
 }
@@ -235,6 +246,8 @@ export function stageDesign(root: string, dir: string, pkg: Record<string, any>)
     cpSync(join(root, file), join(dir, file))
   }
   for (const name of readdirSync(root)) if (/^README(\.[a-z]+)?$/i.test(name)) cpSync(join(root, name), join(dir, name))
+  // The site's lockfile: an enclosure's first build starts from it (the versions the site was built and checked with).
+  if (existsSync(join(root, 'pnpm-lock.yaml'))) cpSync(join(root, 'pnpm-lock.yaml'), join(dir, 'design-lock.yaml'))
   writeFileSync(join(dir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`)
 }
 
@@ -244,8 +257,8 @@ export interface DesignIo {
   log: (line: string) => void
 }
 
-export function parseDesignPackArgs(argv: string[]): { id?: string; out?: string } {
-  const args: { id?: string; out?: string } = {}
+export function parseDesignPackArgs(argv: string[]): { id?: string; out?: string; version?: string } {
+  const args: { id?: string; out?: string; version?: string } = {}
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!
     const take = (name: string) => {
@@ -254,6 +267,7 @@ export function parseDesignPackArgs(argv: string[]): { id?: string; out?: string
     }
     if (a === '--id' || a.startsWith('--id=')) args.id = take('--id')
     else if (a === '--out' || a.startsWith('--out=')) args.out = take('--out')
+    else if (a === '--version' || a.startsWith('--version=')) args.version = take('--version')
     else throw new DesignPackError(`Unknown argument "${a}".\n${DESIGN_USAGE}`, 2)
   }
   return args
@@ -275,7 +289,17 @@ export async function designCommand(argv: string[], io: DesignIo): Promise<numbe
 }
 
 /** Make the tarball; returns its path. */
-export async function packDesign(args: { id?: string; out?: string }, io: DesignIo): Promise<string> {
+/** The installed version of each dependency of the site (its node_modules), where there is one. */
+export function installedVersions(root: string, names: string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const name of names) {
+    try { out[name] = String(JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')).version) }
+    catch { /* not installed */ }
+  }
+  return out
+}
+
+export async function packDesign(args: { id?: string; out?: string; version?: string }, io: DesignIo): Promise<string> {
   const root = io.cwd
   const pkgFile = join(root, 'package.json')
   if (!existsSync(pkgFile)) throw new DesignPackError(`No package.json in ${root}: run this in a site's root folder.`)
@@ -285,7 +309,14 @@ export async function packDesign(args: { id?: string; out?: string }, io: Design
   if (!configFile || !configFile.endsWith('nuxt.config.ts')) throw new DesignPackError('No nuxt.config.ts in this folder: run this in a site\'s root folder.')
   const carried = extractCarried(await readNuxtConfig(configFile))
   const out = resolve(root, args.out ?? '.output/design')
-  const newPkg = designPackageJson(pkg, { id, ...carried })
+  // A site without a version of its own: a pre-release version from the time of packing (a site's package.json usually has none).
+  let version = args.version
+  if (!version && (typeof pkg.version !== 'string' || !pkg.version)) {
+    version = `0.0.0-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12)}`
+    io.log(`package.json has no "version": the package is ${version} (pass --version to choose one)`)
+  }
+  const checkedWith = installedVersions(root, [...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})])
+  const newPkg = designPackageJson(pkg, { id, ...carried, version, checkedWith })
 
   const stage = mkdtempSync(join(tmpdir(), 'tinyzoo-design-'))
   try {

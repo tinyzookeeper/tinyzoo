@@ -2,8 +2,9 @@
 // shared one, its head (language, icons, meta), its stylesheets, and its app.vue. The design's
 // global components are found with its id in front (<CmsBlocks> asks for it).
 import { markRaw } from 'vue'
-import { createError, defineNuxtPlugin, updateAppConfig, useHead } from '#imports'
+import { createError, defineNuxtPlugin, useAppConfig, useHead } from '#imports'
 import { designs } from '#tz-enclosure/designs'
+import { designOver, replaceInPlace } from '../merge'
 import { currentDesignId, rememberDesign } from './state'
 
 export default defineNuxtPlugin({
@@ -20,7 +21,8 @@ export default defineNuxtPlugin({
     const design = await load()
     const app = design.app ? markRaw((await design.app()).default) : null
     rememberDesign(nuxtApp, design, app)
-    updateAppConfig(design.appConfig)
+    const appConfig = useAppConfig() as Record<string, any>
+    replaceInPlace(appConfig, designOver(design.appConfig, appConfig))
     nuxtApp.vueApp.provide('tinyzoo:blocks-design', design.prefix)
     useHead({
       ...design.head,

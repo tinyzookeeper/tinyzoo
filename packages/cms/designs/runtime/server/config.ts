@@ -5,6 +5,7 @@
 // same. Outside any site (a plugin when the process starts) they are the process's own.
 import { cmsSiteScoped, currentCmsSite, useAppConfig as nitroAppConfig, useRuntimeConfig as nitroRuntimeConfig } from '#imports'
 import { designs } from '#tz-enclosure/server'
+import { designOver } from '../merge'
 
 type Obj = Record<string, any>
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -47,7 +48,7 @@ export function useAppConfig(event?: any): any {
   if (!site) return nitroAppConfig()
   let config = appPerSite()
   if (!config) {
-    config = layOver(nitroAppConfig() as Obj, designs[site.model]?.appConfig ?? {})
+    config = designOver(designs[site.model]?.appConfig ?? {}, nitroAppConfig() as Obj)
     appPerSite.set(config)
   }
   return config

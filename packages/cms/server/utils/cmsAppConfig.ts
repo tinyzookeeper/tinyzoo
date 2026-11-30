@@ -4,8 +4,8 @@
  *
  * In an enclosure each design brings its own `app.config.ts`. The designs module registers it
  * at start by the name of the content model the design is (`cmsSetModelAppConfig`), and
- * `cmsAppConfig()` lays the current site's model's values over Nitro's `useAppConfig()`:
- * objects merge, anything else replaces. Without a registration, and in single mode, it is
+ * `cmsAppConfig()` lays the current site's model's values over Nitro's `useAppConfig()` the way
+ * Nuxt merges a site's app.config over its layers'. Without a registration, and in single mode, it is
  * `useAppConfig()` itself.
  */
 
@@ -22,10 +22,20 @@ export function cmsSetModelAppConfig(model: string, config: Record<string, unkno
 
 const isPlain = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
 
-/** `over` laid over `base` deeply, as a new object. */
-function layer(base: Record<string, any>, over: Record<string, any>): Record<string, any> {
+/**
+ * `own` over `base` as Nuxt merges a site's app.config over its layers' (defu): `own` wins, a value
+ * it leaves out (undefined or null) comes from `base`, objects merge, arrays are `own`'s items then
+ * `base`'s. So a design's site reads the app config it has in its own build.
+ */
+function layer(base: Record<string, any>, own: Record<string, any>): Record<string, any> {
   const out: Record<string, any> = { ...base }
-  for (const [key, value] of Object.entries(over)) out[key] = isPlain(value) && isPlain(out[key]) ? layer(out[key], value) : value
+  for (const [key, value] of Object.entries(own)) {
+    if (value === undefined || value === null) continue
+    const had = out[key]
+    if (Array.isArray(value) && Array.isArray(had)) out[key] = [...value, ...had]
+    else if (isPlain(value) && isPlain(had)) out[key] = layer(had, value)
+    else out[key] = value
+  }
   return out
 }
 

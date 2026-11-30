@@ -148,6 +148,8 @@ export interface DesignInput {
   nuxt: Record<string, any>
   peerDependencies?: Record<string, string>
   dependencies?: Record<string, string>
+  /** The exact versions the design was built and checked with. */
+  checkedWith?: Record<string, string>
 }
 
 /** The `tinyzoo` field of an installed design package, checked against the list. */
@@ -162,6 +164,7 @@ export function readDesignMeta(pkg: Record<string, any>, expectedId: string, lab
     nuxt: isObject(meta.nuxt) ? meta.nuxt : {},
     peerDependencies: isObject(pkg.peerDependencies) ? (pkg.peerDependencies as Record<string, string>) : {},
     dependencies: isObject(pkg.dependencies) ? (pkg.dependencies as Record<string, string>) : {},
+    checkedWith: isObject(meta.checkedWith) ? (meta.checkedWith as Record<string, string>) : {},
   }
 }
 
@@ -224,6 +227,11 @@ function mergeFonts(sources: Source[], warnings: string[]): Record<string, any> 
     for (const raw of asList(value.families) ?? []) {
       const fam: Record<string, any> = typeof raw === 'string' ? { name: raw } : { ...(raw as Record<string, any>) }
       if (typeof fam.name !== 'string') continue
+      // A preloaded face is preloaded on every page of the enclosure, every site's: left out when there are several designs.
+      if (fam.preload && sources.length > 1) {
+        delete fam.preload
+        warnings.push(`fonts: "${id}" preloads "${fam.name}"; an enclosure would preload it on every site's pages, so it is not preloaded.`)
+      }
       for (const k of FONT_LISTS) if (fam[k] === undefined && defaults[k] !== undefined) fam[k] = defaults[k]
       const have = families.get(fam.name)
       if (!have) { families.set(fam.name, { id, family: fam }); continue }
@@ -365,8 +373,19 @@ export function mergeDependencies(designs: DesignInput[], base: Record<string, s
       else if (out[name] !== range) warnings.push(`${name}: "${d.id}" asks for ${range}, "${from[name]}" for ${out[name]}; ${out[name]} is used.`)
     }
   }
+  // The exact version every design that names a package was checked with, when they agree: the enclosure runs what the sites ran.
+  for (const name of Object.keys(out)) {
+    if (name in base) continue
+    const naming = designs.filter((d) => name in (d.peerDependencies ?? {}) || name in (d.dependencies ?? {}))
+    const versions = new Set(naming.map((d) => d.checkedWith?.[name]))
+    if (versions.size === 1 && [...versions][0]) out[name] = [...versions][0]!
+    else if (naming.length > 1 && naming.some((d) => d.checkedWith?.[name])) warnings.push(`${name}: the designs were checked with different versions (${naming.map((d) => `${d.id} ${d.checkedWith?.[name] ?? '?'}`).join(', ')}); the range ${out[name]} is used.`)
+  }
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)))
 }
+
+/** The site's own pnpm lockfile, as a design package carries it. */
+export const DESIGN_LOCK = 'design-lock.yaml'
 
 export const BUILD_SCRIPT_ALLOWED = ['esbuild', '@parcel/watcher', 'sharp', 'vue-demi']
 
@@ -540,7 +559,8 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
   writeFileSync(join(out, '.npmrc'), npmrcFor(list.registries))
   const lockName = pm === 'pnpm' ? 'pnpm-lock.yaml' : 'package-lock.json'
   const recordName = pm === 'pnpm' ? 'host-build.lock.yaml' : 'host-build.lock.json'
-  if (existsSync(join(out, recordName))) { copyFileSync(join(out, recordName), join(out, lockName)); io.log(`starting from ${recordName}`) }
+  const fromRecord = existsSync(join(out, recordName))
+  if (fromRecord) { copyFileSync(join(out, recordName), join(out, lockName)); io.log(`starting from ${recordName}`) }
 
   // 2. the design packages alone, to read what they say
   const designDeps: Record<string, string> = {}
@@ -581,6 +601,13 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
   writeFileSync(join(out, 'Dockerfile'), renderDockerfile(pm, list.registries))
   writeFileSync(join(out, '.gitignore'), GITIGNORE)
   writeFileSync(join(out, '.dockerignore'), DOCKERIGNORE)
+
+  // A first build starts from the lockfile of the first design that brings one (the versions its site was built and checked with):
+  // only what the other designs and the app add is resolved anew.
+  if (!fromRecord && pm === 'pnpm') {
+    const seed = list.designs.map((d) => join(out, 'designs', d.id, DESIGN_LOCK)).find((f) => existsSync(f))
+    if (seed) { copyFileSync(seed, join(out, lockName)); io.log(`starting from the lockfile of design "${seed.split('/').at(-2)}"`) }
+  }
 
   // 5. install everything
   run(io, pm, pm === 'pnpm' ? ['install', '--ignore-workspace', '--no-frozen-lockfile'] : ['install', '--no-audit', '--no-fund'], out, 'Installing')

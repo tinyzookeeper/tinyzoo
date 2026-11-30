@@ -291,6 +291,44 @@ export default defineNuxtModule<DesignsOptions>({
       }),
     }, { prepend: true })
 
+    // A design's file that imports one of its public files by address (`<img src="/brand/logo.svg">`
+    // becomes an import): the address itself, as Vite gives it for the app's own public/.
+    const PUBLIC_ID = '\0tz-design-public:'
+    addBuildPlugin({
+      vite: () => ({
+        name: 'tinyzoo:design-public',
+        enforce: 'pre',
+        resolveId(id: string, importer?: string) {
+          if (!id.startsWith('/') || !importer) return
+          const d = byRoot(importer.replace(/\?.*$/, ''))
+          const path = id.replace(/[?#].*$/, '')
+          if (!d?.scan.publicDir || !d.publicFiles.includes(path.slice(1))) return
+          return `${PUBLIC_ID}${path}`
+        },
+        load(id: string) {
+          if (id.startsWith(PUBLIC_ID)) return `export default ${JSON.stringify(id.slice(PUBLIC_ID.length))}`
+        },
+      }),
+    })
+
+    // A page tells the browser to fetch, when idle, every chunk it might load later (Nuxt's prefetch
+    // hints): in an enclosure that would be every design's chunks and stylesheets. A design's
+    // chunks are loaded when its pages need them, not prefetched.
+    nuxt.hook('build:manifest', (manifest) => {
+      const ofDesign = (key: string, item: { src?: string; file?: string }) => {
+        let src = `${key} ${item.src ?? ''}`
+        try { src = decodeURIComponent(src) } catch { /* as it is */ }
+        return designs.some((d) => src.includes(`${relative(nuxt.options.rootDir, d.scan.root)}/`) || src.includes(d.scan.root)) || src.includes('tz-enclosure/design-') || src.includes('tz-design-css')
+      }
+      const files = new Set<string>()
+      for (const [key, item] of Object.entries(manifest)) if (ofDesign(key, item)) files.add(item.file)
+      for (const item of Object.values(manifest)) {
+        if (!files.has(item.file)) continue
+        item.prefetch = false
+        item.preload = false
+      }
+    })
+
     // ── a stylesheet file per design, linked on its pages only ──
     cssPlugin(designs, nuxt)
 

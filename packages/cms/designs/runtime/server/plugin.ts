@@ -5,7 +5,8 @@ import { cmsSetModelAppConfig, defineNitroPlugin, useAppConfig, useRuntimeConfig
 import type { H3Event } from 'h3'
 import type { NitroApp } from 'nitropack/types'
 import { designs } from '#tz-enclosure/server'
-import { layOver, siteRuntimeConfig } from './config'
+import { designOver, replaceInPlace } from '../merge'
+import { siteRuntimeConfig } from './config'
 import { enclosureDesignOf } from './state'
 
 export default defineNitroPlugin((nitroApp: NitroApp) => {
@@ -19,7 +20,7 @@ export default defineNitroPlugin((nitroApp: NitroApp) => {
     const mine = siteRuntimeConfig(config, site as any)
     config.public = mine.public
     const app = useAppConfig(event) as Record<string, any>
-    Object.assign(app, layOver(app, designs[id]!.appConfig))
+    replaceInPlace(app, designOver(designs[id]!.appConfig, app))
   })
   nitroApp.hooks.hook('site-config:init' as any, ({ event, siteConfig }: { event: any; siteConfig: { push: (c: Record<string, unknown>) => void } }) => {
     const id = enclosureDesignOf(event)
