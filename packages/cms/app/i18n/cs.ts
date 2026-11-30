@@ -900,6 +900,10 @@ export default {
     view: 'Zobrazit na webu',
   },
   fieldRef: {
+    valueIn: 'Hodnota je v záznamu „{title}“.',
+    valueInUntitled: 'Hodnota je v záznamu bez názvu.',
+    editValue: 'Upravit záznam',
+    valueHint: 'Hodnotu změníte i dvojklikem na ni v náhledu.',
     noCard: 'Tento blok není v sekci, která zobrazuje typ obsahu.',
     noType: 'Nejdřív vyberte, co sekce zobrazuje.',
     placeholder: 'Vyberte pole',
@@ -1199,6 +1203,7 @@ export default {
     choiceRemoved: '{label} (už se nenabízí)',
     title: 'Typy obsahu',
     newType: 'Nový typ obsahu',
+    newTypeMenu: 'Nový typ obsahu…',
     emptyTitle: 'Vytvořte první typ obsahu',
     emptyBody: 'Kurzy, reference, pobočky: cokoli, co váš web vypisuje, každé s údaji, které si zvolíte.',
     yourTypes: 'Vaše typy',
@@ -1298,6 +1303,7 @@ export default {
     },
     validation: {
       severalRequired: 'Napište, jak jim říkáte',
+      nameTaken: 'V menu už je „{name}“. Zvolte jiný název, ať se dají rozlišit.',
       labelRequired: 'Napište název pole',
       optionsRequired: 'Přidejte aspoň jednu možnost.',
       optionEmpty: 'Každá možnost potřebuje název.',
@@ -1322,7 +1328,7 @@ export default {
       date: 'Kdy se to koná nebo vzniklo.',
     },
     kinds: {
-      text: { name: 'Krátký text', hint: 'Jméno, slovo nebo jeden řádek.' },
+      text: { name: 'Krátký text', hint: 'Jméno, slovo nebo jeden řádek. Také webová adresa (odkaz) nebo e-mail.' },
       longtext: { name: 'Delší text', hint: 'Pár vět bez formátování.' },
       richtext: { name: 'Formátovaný text', hint: 'Text s nadpisy, seznamy a odkazy.' },
       number: { name: 'Číslo', hint: 'Cena, množství nebo počet.' },
@@ -1333,7 +1339,7 @@ export default {
       file: { name: 'Soubor', hint: 'Dokument ke stažení.' },
       gallery: { name: 'Galerie', hint: 'Několik obrázků pohromadě.' },
       color: { name: 'Barva', hint: 'Barva vybraná z palety.' },
-      relation: { name: 'Odkaz na jiný typ', hint: 'Ukazuje na záznam jiného typu.' },
+      relation: { name: 'Záznam jiného typu', hint: 'Jeden záznam jiného typu, třeba lektor kurzu. Webová adresa je Krátký text.' },
     },
     icons: {
       graduationCap: 'Absolventská čepice', calendarDays: 'Kalendář', mapPin: 'Místo', usersRound: 'Lidé', briefcase: 'Aktovka', package: 'Balík',

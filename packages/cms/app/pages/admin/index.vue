@@ -61,7 +61,13 @@ const createItems = computed(() => (graph.value ?? [])
   .map((e, i) => ({ name: e.name, label: entitySingular(e), icon: e.icon, rank: (e.publish ? 0 : 1) * 1000 + i }))
   .sort((a, b) => a.rank - b.rank))
 const quick = computed(() => createItems.value.slice(0, 3))
-const moreCreate = computed(() => createItems.value.slice(3).map((c) => ({ label: c.label, icon: c.icon, to: `/admin/${c.name}/new` })))
+// A person who manages the site's own content types can make a new one from here too (round 1 of
+// user testing: owners looked for it beside what they add, not under Settings).
+const { data: menuLayout } = useNuxtData<any>('cms-menu')
+const moreCreate = computed(() => [
+  createItems.value.slice(3).map((c) => ({ label: c.label, icon: c.icon, to: `/admin/${c.name}/new` })),
+  cmsMenuHasRow(menuLayout.value, '@model') ? [{ label: t('model.newTypeMenu'), icon: 'i-lucide-shapes', to: '/admin/_model?new=1' }] : [],
+].filter((g) => g.length))
 
 // Greeting by the admin's clock (the configured time zone, so server and browser agree).
 const greeting = computed(() => {
@@ -134,7 +140,7 @@ const leaf = (d: string) => ({
             <h1 class="cms-display text-2xl sm:text-[1.75rem] leading-tight text-highlighted">{{ greeting }}</h1>
             <p class="cms-moment__muted mt-1 text-sm sm:text-[0.9375rem] text-pretty">{{ summary }}</p>
           </div>
-          <div v-if="createItems.length" class="mt-4 flex flex-wrap gap-2">
+          <div v-if="createItems.length || moreCreate.length" class="mt-4 flex flex-wrap gap-2">
             <UButton
               v-for="(c, i) in quick" :key="c.name" :to="`/admin/${c.name}/new`" :icon="c.icon"
               :color="i === 0 ? 'primary' : 'neutral'" :variant="i === 0 ? 'solid' : 'outline'"

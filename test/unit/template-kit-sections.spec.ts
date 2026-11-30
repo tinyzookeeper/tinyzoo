@@ -26,11 +26,11 @@ describe('the kit\'s sections: the blocks', () => {
   })
 
   it('have their fields in this order, the shared settings last', () => {
-    expect(Object.keys(blocks.section_text_picture.fields)).toEqual(['heading', 'body', 'image', 'buttonLabel', 'buttonLink', 'side', 'size', 'width', 'close'])
-    expect(Object.keys(blocks.section_cards.fields)).toEqual(['heading', 'text', 'items', 'columns', 'picture', 'width', 'close'])
-    expect(Object.keys(blocks.section_questions.fields)).toEqual(['heading', 'text', 'items', 'answers', 'width', 'close'])
-    expect(Object.keys(blocks.section_layout.fields)).toEqual(['items', 'arrangement', 'space', 'align', 'columns', 'width', 'close'])
-    expect(Object.keys(blocks.section_list.fields)).toEqual(['heading', 'text', 'source', 'items', 'arrangement', 'columns', 'space', 'surface', 'width', 'close'])
+    expect(Object.keys(blocks.section_text_picture.fields)).toEqual(['heading', 'body', 'image', 'buttonLabel', 'buttonLink', 'side', 'size', 'width', 'room', 'close'])
+    expect(Object.keys(blocks.section_cards.fields)).toEqual(['heading', 'text', 'items', 'columns', 'picture', 'width', 'room', 'close'])
+    expect(Object.keys(blocks.section_questions.fields)).toEqual(['heading', 'text', 'items', 'answers', 'width', 'room', 'close'])
+    expect(Object.keys(blocks.section_layout.fields)).toEqual(['items', 'arrangement', 'space', 'align', 'columns', 'width', 'room', 'close'])
+    expect(Object.keys(blocks.section_list.fields)).toEqual(['heading', 'text', 'source', 'items', 'arrangement', 'columns', 'space', 'surface', 'width', 'room', 'close'])
   })
 
   it('offer their choices, the default first', () => {
@@ -118,8 +118,10 @@ describe('the looks\' section heading', () => {
 
 describe('the settings every section has', () => {
   it('are the look\'s width and no close, unless the block says otherwise', () => {
-    for (const v of [null, undefined, {}, { width: '' }, { width: 'wide' }, { width: 1 }, { close: 'true' }, { close: 1 }, 'x', 5]) expect(sectionLook(v)).toEqual({ narrow: false, close: false })
-    expect(sectionLook({ width: 'narrow', close: true })).toEqual({ narrow: true, close: true })
+    for (const v of [null, undefined, {}, { width: '' }, { width: 'wide' }, { width: 1 }, { close: 'true' }, { close: 1 }, 'x', 5]) expect(sectionLook(v)).toEqual({ narrow: false, close: false, roomy: false })
+    expect(sectionLook({ width: 'narrow', close: true })).toEqual({ narrow: true, close: true, roomy: false })
+    expect(sectionLook({ room: 'more' })).toEqual({ narrow: false, close: false, roomy: true })
+    for (const room of ['', 'look', 'lots', 1, true]) expect(sectionLook({ room }).roomy).toBe(false)
   })
 })
 
@@ -214,7 +216,7 @@ describe('layout: the block', () => {
     expect(layout.label).toEqual({ en: 'Layout', cs: 'Rozvržení', de: 'Layout' })
     expect(layout.icon).toMatch(/^i-lucide-/)
     expect(items.type).toBe('blocks')
-    expect(settingsOf(layout.fields)).toEqual(['arrangement', 'space', 'align', 'columns', 'width', 'close'])
+    expect(settingsOf(layout.fields)).toEqual(['arrangement', 'space', 'align', 'columns', 'width', 'room', 'close'])
   })
 
   it('offers its choices as segments, the default first in the constants', () => {
@@ -387,7 +389,7 @@ describe('layout: how it is read', () => {
   })
 
   it('has the settings every section has', () => {
-    expect(sectionLook({ items: [], width: 'narrow', close: true })).toEqual({ narrow: true, close: true })
+    expect(sectionLook({ items: [], width: 'narrow', close: true })).toEqual({ narrow: true, close: true, roomy: false })
   })
 })
 
@@ -396,9 +398,9 @@ describe('the settings of the other sections', () => {
   const blocks = kitSections() as unknown as Record<string, { fields: Record<string, any> }>
 
   it('are marked as settings, after the content', () => {
-    expect(settingsOf(blocks.section_text_picture!.fields)).toEqual(['side', 'size', 'width', 'close'])
-    expect(settingsOf(blocks.section_cards!.fields)).toEqual(['columns', 'picture', 'width', 'close'])
-    expect(settingsOf(blocks.section_questions!.fields)).toEqual(['answers', 'width', 'close'])
+    expect(settingsOf(blocks.section_text_picture!.fields)).toEqual(['side', 'size', 'width', 'room', 'close'])
+    expect(settingsOf(blocks.section_cards!.fields)).toEqual(['columns', 'picture', 'width', 'room', 'close'])
+    expect(settingsOf(blocks.section_questions!.fields)).toEqual(['answers', 'width', 'room', 'close'])
   })
 
   it('draw a choice of two to four options as segments', () => {
@@ -500,7 +502,7 @@ describe('list with your own card: the block', () => {
       expect(Object.keys(level.heading!.fields)).toEqual(['field', 'text', 'level', 'size'])
       expect(Object.keys(level.text!.fields)).toEqual(['field', 'text', 'before', 'after', 'date', 'scale', 'size'])
       expect(Object.keys(level.picture!.fields)).toEqual(['field', 'shape', 'size'])
-      expect(Object.keys(level.button!.fields)).toEqual(['field', 'label', 'size'])
+      expect(Object.keys(level.button!.fields)).toEqual(['field', 'label', 'otherwise', 'size'])
       expect(settingsOf(level.heading!.fields)).toEqual(['level', 'size'])
       expect(settingsOf(level.text!.fields)).toEqual(['date', 'scale', 'size'])
       expect(settingsOf(level.picture!.fields)).toEqual(['shape', 'size'])
@@ -508,7 +510,7 @@ describe('list with your own card: the block', () => {
     }
     expect(Object.keys(group.fields)).toEqual(['items', 'arrangement', 'space', 'size'])
     expect(settingsOf(group.fields)).toEqual(['arrangement', 'space', 'size'])
-    expect(settingsOf(list.fields)).toEqual(['arrangement', 'columns', 'space', 'surface', 'width', 'close'])
+    expect(settingsOf(list.fields)).toEqual(['arrangement', 'columns', 'space', 'surface', 'width', 'room', 'close'])
   })
 
   it('offers its choices, the constants listing the default first', () => {

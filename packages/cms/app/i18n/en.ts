@@ -843,6 +843,10 @@ export default {
     count: { one: '{count} block', other: '{count} blocks' },
   },
   fieldRef: {
+    valueIn: 'The value is in the entry “{title}”.',
+    valueInUntitled: 'The value is in an entry without a name.',
+    editValue: 'Edit the entry',
+    valueHint: 'You can also change it by double-clicking it in the preview.',
     noCard: 'This block is not inside a section that shows a content type.',
     noType: 'Choose what the section shows first.',
     placeholder: 'Choose a field',
@@ -1201,6 +1205,7 @@ export default {
     choiceRemoved: '{label} (no longer offered)',
     title: 'Content types',
     newType: 'New content type',
+    newTypeMenu: 'New content type…',
     emptyTitle: 'Make your first content type',
     emptyBody: 'Courses, references, branches: anything your website lists, each with the details you choose.',
     yourTypes: 'Your types',
@@ -1295,6 +1300,7 @@ export default {
     },
     validation: {
       severalRequired: 'Write what you call them',
+      nameTaken: 'The menu already has “{name}”. Choose another name, so the two can be told apart.',
       labelRequired: 'Write a name for the field',
       optionsRequired: 'Add at least one option.',
       optionEmpty: 'Every option needs a name.',
@@ -1319,7 +1325,7 @@ export default {
       date: 'When it happens or was written.',
     },
     kinds: {
-      text: { name: 'Short text', hint: 'A name, a word or a line.' },
+      text: { name: 'Short text', hint: 'A name, a word or a line. Also a web address (a link) or an e-mail.' },
       longtext: { name: 'Long text', hint: 'A few sentences, without formatting.' },
       richtext: { name: 'Formatted text', hint: 'Text with headings, lists and links.' },
       number: { name: 'Number', hint: 'A price, an amount or a count.' },
@@ -1330,7 +1336,7 @@ export default {
       file: { name: 'File', hint: 'A document to download.' },
       gallery: { name: 'Gallery', hint: 'Several pictures together.' },
       color: { name: 'Colour', hint: 'A colour picked from a palette.' },
-      relation: { name: 'Link to another type', hint: 'Points at an entry of another type.' },
+      relation: { name: 'Entry of another type', hint: 'One entry of another type, the course\'s teacher say. A web address is a Short text.' },
     },
     icons: {
       graduationCap: 'Graduation cap', calendarDays: 'Calendar', mapPin: 'Place', usersRound: 'People', briefcase: 'Briefcase', package: 'Package',

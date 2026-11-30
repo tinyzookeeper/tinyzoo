@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { CUSTOM_PREFIX, defineEntity, defineSingleton, emitSchema, f } from 'tinyzoo'
 import {
-  customBlockPlan, customCards, customChosenEntries, customEntryHref, customEntryView, customFieldText, customPageFor, customShow, customTable,
+  customBlockPlan, customCards, customChosenEntries, customEntryHref, customEntryView, customFactHref, customFieldText, customPageFor, customShow, customTable,
   type CustomPage, type CustomType, type CustomTypeField,
 } from '../../templates/kit/app/utils/customTypes'
 import { customPrefixProblems, exportedTypeNames } from '../../templates/kit/design-build'
@@ -554,5 +554,42 @@ describe('the page of one entry, drawn in the look\'s frame', () => {
     expect(source).toContain(':first="true"')
     expect(source).not.toContain('max-width: 80rem')
     expect(source).not.toContain('custom-wrap')
+  })
+})
+
+describe('a link field on the page of an entry', () => {
+  const linkType: CustomType = {
+    ...course,
+    fields: [
+      ...course.fields,
+      { key: 'signup', type: 'text', format: 'url', label: { cs: 'Přihláška' } },
+      { key: 'more', type: 'text', format: 'link', label: { cs: 'Víc' } },
+      { key: 'mail', type: 'text', format: 'email', label: { cs: 'E-mail' } },
+    ],
+  }
+  const facts = (entry: Record<string, unknown>) => customEntryView({ name: 'Jóga', ...entry }, linkType, opts).facts.filter((f) => ['signup', 'more', 'mail'].includes(f.key))
+
+  it('is a link: a web address, a page of the site, an e-mail', () => {
+    expect(facts({ signup: 'https://example.test/a', more: '/kurzy/joga', mail: 'jana@example.test' })).toEqual([
+      { key: 'signup', label: 'Přihláška', value: 'https://example.test/a', href: 'https://example.test/a' },
+      { key: 'more', label: 'Víc', value: '/kurzy/joga', href: '/kurzy/joga' },
+      { key: 'mail', label: 'E-mail', value: 'jana@example.test', href: 'mailto:jana@example.test' },
+    ])
+  })
+
+  it('stays text when it is no address', () => {
+    for (const bad of ['javascript:alert(1)', 'ftp://x', 'see the site', 'jana@example.test']) {
+      expect(customFactHref(linkType.fields.find((f) => f.key === 'signup')!, bad)).toBeUndefined()
+    }
+    expect(customFactHref(linkType.fields.find((f) => f.key === 'mail')!, 'not mail')).toBeUndefined()
+  })
+
+  it('reads an address the way a card does', () => {
+    const signup = linkType.fields.find((f) => f.key === 'signup')!
+    expect(customFactHref(signup, 'www.example.test')).toBe('https://www.example.test')
+    expect(customFactHref(signup, '//example.test/a')).toBe('https://example.test/a')
+    expect(customFactHref(signup, 'tel:+420731482906')).toBe('tel:+420731482906')
+    expect(customFactHref(signup, '/home#kurzy')).toBe('/#kurzy')
+    expect(customFactHref({ key: 'x', type: 'text', label: { cs: 'X' } }, 'https://example.test')).toBeUndefined()
   })
 })

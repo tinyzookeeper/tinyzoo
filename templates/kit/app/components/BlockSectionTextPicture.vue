@@ -12,7 +12,7 @@ const SIZES = { half: '(min-width: 64rem) 40rem, 100vw', third: '(min-width: 64r
 </script>
 
 <template>
-  <KitSection v-if="plan" :id="`section-${block.id ?? index ?? ''}`" :heading="plan.heading" :narrow="look.narrow" :close="look.close">
+  <KitSection v-if="plan" :id="`section-${block.id ?? index ?? ''}`" :heading="plan.heading" :narrow="look.narrow" :close="look.close" :roomy="look.roomy">
     <div class="kit-tp" :class="[`kit-tp-${plan.side}`, `kit-tp-${plan.size}`, { 'kit-tp-solo': !plan.image }]">
       <div v-if="plan.body || plan.button" class="kit-tp-text">
         <CmsContent v-if="plan.body" :doc="plan.body" class="prose-look" v-bind="cmsField('body')" />

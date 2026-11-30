@@ -7,7 +7,8 @@
 // or neutral answer, never a throw.
 import type { CustomFieldKind } from '../src/custom-kinds'
 import type { CmsBuilderCard, CmsBuilderCardBlock } from './builder'
-import { blankBlock, blockListField, type Block, type BlockDefs, type BlockFieldDef, type BlockKindDef } from './block-tree'
+import { blankBlock, blockListField, listAt, type Block, type BlockDefs, type BlockFieldDef, type BlockKindDef, type BlockList } from './block-tree'
+import type { CmsBuilderPath, CmsBuilderPlace } from './builder'
 
 /** One field of the type a card shows, as the admin reads it (the type's order; the entry's page is kind 'page', key 'slug'). */
 export interface CardTypeField { key: string; kind: CustomFieldKind; label: string; choices?: Record<string, string> }
@@ -608,6 +609,42 @@ export function cardTypeChange(
   }
   const out = cardRemap(held.items, held.listDefs, from, to, lang)
   return { mode: 'remap', key: held.key, items: out.items, unbound: out.unbound }
+}
+
+/**
+ * The section's heading after its type changed: the new type's name, when the heading still says the old
+ * type's name (the name the picker gave, not the owner's own words), or says nothing in a section that had
+ * no type yet. `null`: keep it (no heading field, the owner's own words, or a heading the owner cleared).
+ */
+export function cardHeadingAfterTypeChange(
+  section: unknown, def: BlockKindDef | undefined | null, oldLabel: string | null | undefined, newLabel: string,
+): { key: string; value: string } | null {
+  const key = cardOptionsOf(def).heading
+  if (!key || !newLabel.trim() || !section || typeof section !== 'object') return null
+  const now = (section as Record<string, unknown>)[key]
+  const text = typeof now === 'string' ? now.trim() : ''
+  const old = (oldLabel ?? '').trim()
+  if (text ? text !== old : !!old) return null
+  return text === newLabel.trim() ? null : { key, value: newLabel.trim() }
+}
+
+/**
+ * A block about to be added inside a group of a card, for a field the card already shows one level up:
+ * the path of that block, to move it into the group instead of adding a second one (it keeps its own
+ * settings, a text after a number say). Null when the place is not in a group, the new block shows no
+ * field, or no block of the same kind shows that field beside the group.
+ */
+export function cardMoveIntoGroup(root: BlockList, place: CmsBuilderPlace, block: unknown): CmsBuilderPath | null {
+  const inPath = place.in ?? []
+  if (inPath.length < 2 || !isRec(block) || typeof block.type !== 'string') return null
+  const outer = listAt(root, inPath.slice(0, -1))
+  const group = outer?.items.find((b: any) => isRec(b) && b.id === inPath[inPath.length - 1])
+  if (!outer || !group || !blockListField(outer.defs[group.type])) return null
+  const ref = cardRefOf(outer.defs[block.type])
+  const field = ref ? block[ref.key] : null
+  if (!ref || typeof field !== 'string' || !field) return null
+  const same = outer.items.find((b: any) => isRec(b) && b.type === block.type && b[ref.key] === field)
+  return same && typeof same.id === 'string' ? [...inPath.slice(0, -1), same.id] : null
 }
 
 /** The card designed again from the type's fields (one step): the blocks to write. */

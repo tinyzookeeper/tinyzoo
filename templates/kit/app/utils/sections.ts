@@ -24,9 +24,9 @@ function richHasContent(doc: unknown): boolean {
 }
 
 /** The settings every section has. */
-export function sectionLook(block: unknown): { narrow: boolean; close: boolean } {
+export function sectionLook(block: unknown): { narrow: boolean; close: boolean; roomy: boolean } {
   const b = isRec(block) ? block : {}
-  return { narrow: b.width === 'narrow', close: b.close === true }
+  return { narrow: b.width === 'narrow', close: b.close === true, roomy: b.room === 'more' }
 }
 
 export interface TextPicturePlan {

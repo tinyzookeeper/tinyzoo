@@ -18,11 +18,13 @@ defineProps<{
   heading: string
   narrow?: boolean
   close?: boolean
+  /** More space above and below than the look's own. */
+  roomy?: boolean
 }>()
 </script>
 
 <template>
-  <LookPart ref="frame" :id="id" part="Text" :block="{ heading, body: null }" :first="false" class="kit-section" :class="{ 'kit-section-narrow': narrow, 'kit-section-close': close, 'kit-section-bare': !heading }" :aria-label="heading || undefined">
+  <LookPart ref="frame" :id="id" part="Text" :block="{ heading, body: null }" :first="false" class="kit-section" :class="{ 'kit-section-narrow': narrow, 'kit-section-close': close, 'kit-section-roomy': roomy, 'kit-section-bare': !heading }" :aria-label="heading || undefined">
     <div ref="body" class="kit-section-body">
       <slot />
     </div>
@@ -35,6 +37,9 @@ defineProps<{
 .kit-section .kit-section-body { container-type: inline-size; }
 /* narrow: the content is at most a readable width, at the left like the look's own text */
 .kit-section.kit-section-narrow .kit-section-body { max-width: 44rem; margin-inline: var(--custom-center, 0); }
+/* roomy: more space above and below, outside the look's own (a band keeps its own padding). Before
+   the rules of close, so close still takes the space above away. */
+.kit-section.kit-section-roomy { margin-block: clamp(2rem, 6vw, 5rem); }
 /* close: no space above. A look keeps that space as padding on its Text root (most), on the first
    element inside it (Software's wrapper) or as a margin or a line on it, so one rule clears the
    padding, the margin and the line of the root and of its first child. A look that keeps its space

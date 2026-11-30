@@ -44,7 +44,7 @@ async function submit() {
     <p class="mt-1.5 max-w-2xl text-[0.9375rem] text-pretty text-muted">{{ t('import.lead') }}</p>
 
     <InfoCard class="mt-8" :title="t('import.formTitle')">
-      <form class="flex flex-col gap-4" data-import @submit.prevent="submit">
+      <form method="post" class="flex flex-col gap-4" data-import @submit.prevent="submit">
         <UFormField :label="t('import.file')" name="file">
           <input type="file" accept=".tar,application/x-tar" required class="block w-full text-sm text-muted file:mr-3 file:rounded-md file:border-0 file:bg-(--ui-bg-elevated) file:px-3 file:py-2 file:text-sm file:font-medium file:text-highlighted" data-import-file @change="onFile">
         </UFormField>

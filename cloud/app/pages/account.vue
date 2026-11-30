@@ -46,7 +46,7 @@ async function savePassword() {
 
     <div class="mt-8 flex flex-col gap-8">
       <InfoCard :title="t('account.you')">
-        <form class="flex flex-col gap-4 sm:flex-row sm:items-end" @submit.prevent="saveName">
+        <form method="post" class="flex flex-col gap-4 sm:flex-row sm:items-end" @submit.prevent="saveName">
           <UFormField :label="t('auth.name')" name="name" class="flex-1">
             <UInput v-model="name" size="lg" autocomplete="name" maxlength="100" required class="w-full" />
           </UFormField>
@@ -64,7 +64,7 @@ async function savePassword() {
       </InfoCard>
 
       <InfoCard :title="t('account.passwordTitle')">
-        <form class="flex flex-col gap-4" @submit.prevent="savePassword">
+        <form method="post" class="flex flex-col gap-4" @submit.prevent="savePassword">
           <div class="grid gap-4 sm:grid-cols-2">
             <UFormField :label="t('account.currentPassword')" name="current">
               <UInput v-model="pw.current" type="password" size="lg" autocomplete="current-password" required class="w-full" />

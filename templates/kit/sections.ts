@@ -92,6 +92,8 @@ export const SECTION_SIZES = ['half', 'third'] as const
 export const SECTION_ANSWERS = ['folded', 'open'] as const
 /** The width of a section's content: the look's own, or a readable width. The default is the first. */
 export const SECTION_WIDTHS = ['look', 'narrow'] as const
+/** The space above and below a section: the look's own, or more. The default is the first. */
+export const SECTION_ROOMS = ['look', 'more'] as const
 
 const heading = () => f.text().label({ en: 'Heading', cs: 'Nadpis', de: 'Überschrift' })
 const shortText = () => f.text({ multiline: true }).label({ en: 'Text', cs: 'Text', de: 'Text' })
@@ -116,6 +118,21 @@ function sectionSettings() {
         de: 'Der Inhalt eines schmalen Abschnitts ist höchstens so breit, dass er gut lesbar ist.',
       })
       .setting(),
+    room: f.select({
+      options: [...SECTION_ROOMS],
+      default: SECTION_ROOMS[0],
+      segments: true,
+      labels: {
+        look: { en: 'As the look', cs: 'Podle vzhledu', de: 'Wie das Design' },
+        more: { en: 'More', cs: 'Víc', de: 'Mehr' },
+      },
+    }).label({ en: 'Space above and below', cs: 'Místo nad a pod sekcí', de: 'Platz darüber und darunter' })
+      .help({
+        en: 'More space sets the section apart from its neighbours.',
+        cs: 'Víc místa sekci oddělí od sousedních.',
+        de: 'Mehr Platz hebt den Abschnitt von seinen Nachbarn ab.',
+      })
+      .setting(),
     close: f.boolean().label({ en: 'Close to the section above', cs: 'Těsně pod předchozí sekcí', de: 'Dicht am Abschnitt darüber' })
       .help({
         en: 'No space above the section.',
@@ -125,6 +142,9 @@ function sectionSettings() {
       .setting(),
   }
 }
+
+/** Where a card's button leads when the entry has no value for it: nowhere (no button), or the entry's page. */
+export const CARD_BUTTON_OTHERWISE = ['none', 'page'] as const
 
 /** How the small blocks of a Layout section stand. The default is the first. */
 export const LAYOUT_ARRANGEMENTS = ['row', 'stack', 'grid'] as const
@@ -173,7 +193,7 @@ function spacing() {
         medium: { en: 'Medium', cs: 'Střední', de: 'Mittel' },
         large: { en: 'Large', cs: 'Velké', de: 'Groß' },
       },
-    }).label({ en: 'Space between', cs: 'Mezery', de: 'Abstände' }).setting(),
+    }).label({ en: 'Space between blocks', cs: 'Mezery mezi bloky', de: 'Abstände zwischen Blöcken' }).setting(),
     align: f.select({
       options: [...LAYOUT_ALIGNS],
       default: LAYOUT_ALIGNS[0],
@@ -306,8 +326,8 @@ const CARD_STARTER = {
     { block: 'button', from: ['page'], set: { label: { en: 'Read more', cs: 'Zjistit víc', de: 'Mehr erfahren' } } },
   ],
   groups: [
-    { block: 'group', label: { en: 'Row', cs: 'Řádek', de: 'Zeile' }, icon: 'i-lucide-columns-3', set: { arrangement: 'row' }, next: { size: 'content' } },
-    { block: 'group', label: { en: 'Column', cs: 'Sloupec', de: 'Spalte' }, icon: 'i-lucide-rows-3', set: { arrangement: 'stack' } },
+    { block: 'group', label: { en: 'Group side by side', cs: 'Skupina vedle sebe', de: 'Gruppe nebeneinander' }, icon: 'i-lucide-columns-3', set: { arrangement: 'row' }, next: { size: 'content' } },
+    { block: 'group', label: { en: 'Group one under another', cs: 'Skupina pod sebou', de: 'Gruppe untereinander' }, icon: 'i-lucide-rows-3', set: { arrangement: 'stack' } },
   ],
 } satisfies CustomCardOptions
 
@@ -398,6 +418,21 @@ function cardBlocks() {
         field: cardField('button', { en: 'Leads to', cs: 'Kam vede', de: 'Führt zu' }),
         label: f.text().label({ en: 'Button text', cs: 'Text tlačítka', de: 'Text des Knopfs' })
           .help({ en: 'The same on every card.', cs: 'Na každé kartě stejný.', de: 'Auf jeder Karte gleich.' }),
+        // Round 1 of user testing: owners wanted "sign up, or else the course's page" on one button.
+        otherwise: f.select({
+          options: [...CARD_BUTTON_OTHERWISE],
+          default: CARD_BUTTON_OTHERWISE[0],
+          segments: true,
+          labels: {
+            none: { en: 'No button', cs: 'Bez tlačítka', de: 'Kein Knopf' },
+            page: { en: "The entry's page", cs: 'Stránka záznamu', de: 'Seite des Eintrags' },
+          },
+        }).label({ en: 'When the entry has no link', cs: 'Když záznam odkaz nemá', de: 'Wenn der Eintrag keinen Link hat' })
+          .help({
+            en: "The button leads to the entry's own page instead, when the type gives its entries pages.",
+            cs: 'Tlačítko pak vede na vlastní stránku záznamu, pokud typ záznamům stránky dává.',
+            de: 'Der Knopf führt dann zur eigenen Seite des Eintrags, wenn der Typ seinen Einträgen Seiten gibt.',
+          }),
         size: cardSize('content'),
       },
     }),

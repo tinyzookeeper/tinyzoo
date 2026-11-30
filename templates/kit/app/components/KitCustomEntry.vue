@@ -23,7 +23,8 @@ const words = computed(() => kitEntryWords(custom.lang))
           <ul v-if="view.facts.length" class="custom-facts">
             <li v-for="f in view.facts" :key="f.key">
               <span v-if="f.label" class="custom-fact-label">{{ f.label }}</span>
-              <span class="custom-fact-value">{{ f.value }}</span>
+              <a v-if="f.href" class="custom-fact-value custom-fact-link" :href="f.href" :rel="f.href.startsWith('http') ? 'noopener' : undefined">{{ f.value }}</a>
+              <span v-else class="custom-fact-value">{{ f.value }}</span>
             </li>
           </ul>
           <div v-if="view.parts.length" class="custom-entry-main">
@@ -67,6 +68,7 @@ const words = computed(() => kitEntryWords(custom.lang))
 /* the facts: label above value, a hairline between them */
 .custom-entry .custom-entry-inner .custom-facts { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--custom-line, color-mix(in oklab, currentColor 16%, transparent)); align-self: start; }
 .custom-entry .custom-facts > li { display: flex; flex-direction: column; gap: 0.15rem; padding-block: 0.75rem; border-bottom: 1px solid var(--custom-line, color-mix(in oklab, currentColor 16%, transparent)); }
+.custom-entry .custom-facts .custom-fact-link { overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 0.2em; }
 .custom-entry .custom-facts .custom-fact-label { font-size: 0.8125rem; line-height: 1.5; letter-spacing: 0.02em; opacity: 0.68; }
 
 /* the texts, the gallery, the file */

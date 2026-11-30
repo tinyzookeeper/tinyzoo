@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   cardBlockWords, cardPageCards, type CardWords, cardApplyNext, cardBindingFieldOf, cardBlockForField, cardEmptyChoices, cardPickerFields, cardSectionBlock, cardEntryTitle, cardExampleRow, cardItemsOf, cardKindsList, cardRowFields, cardUsedElsewhere, cardBlockState, cardDropUnbound, cardExample, cardGroupBlock, cardHiddenFields, cardLeaves,
-  cardGroupCount, cardItemsIn, cardNextValues, cardOptionsOf, cardQuote, cardRedesign, cardRepeatCount, cardRowSummary, cardSectionUnbound, cardTypeChange, cardRefOf, cardRemap, cardStarter, cardUnbound, cardUsedFields, cardValue,
+  cardGroupCount, cardHeadingAfterTypeChange, cardItemsIn, cardMoveIntoGroup, cardNextValues, cardOptionsOf, cardQuote, cardRedesign, cardRepeatCount, cardRowSummary, cardSectionUnbound, cardTypeChange, cardRefOf, cardRemap, cardStarter, cardUnbound, cardUsedFields, cardValue,
   type CardOptions, type CardType,
 } from '../../packages/cms/shared/builder-card'
 import type { BlockDefs, BlockKindDef } from '../../packages/cms/shared/block-tree'
@@ -812,5 +812,49 @@ describe('what the page says about a card\'s blocks', () => {
     expect(cardPageCards(null, pageDefs, opts(kurzy))).toEqual({})
     expect(cardPageCards([null, 3, { type: 'section' }, { id: 'a', type: 'section', source: { type: 'Kurzy' }, items: [null, { id: 1 }, { id: 'z', type: 'nope' }] }], pageDefs, opts(kurzy))).toEqual({ a: { entity: 'Kurzy', label: 'Kurzy (cs)', blocks: {} } })
     expect(cardPageCards(page, null as any, opts(kurzy))).toEqual({})
+  })
+})
+
+describe('the heading after the type changed', () => {
+  const withHeading: BlockKindDef = {
+    fields: [
+      { key: 'heading', type: 'text' },
+      { key: 'source', type: 'binding', meta: { binding: 'card', card: { ...STARTER, heading: 'heading' } } },
+      { key: 'items', type: 'blocks', meta: { blocks: listDefs } },
+    ],
+  }
+
+  it('follows the type when it said the old type\'s name, or nothing before a type', () => {
+    expect(cardHeadingAfterTypeChange({ heading: 'Kurzy' }, withHeading, 'Kurzy', 'Reference')).toEqual({ key: 'heading', value: 'Reference' })
+    expect(cardHeadingAfterTypeChange({}, withHeading, null, 'Reference')).toEqual({ key: 'heading', value: 'Reference' })
+    expect(cardHeadingAfterTypeChange({ heading: '' }, withHeading, '', 'Reference')).toEqual({ key: 'heading', value: 'Reference' })
+  })
+
+  it('keeps a heading the owner cleared', () => {
+    expect(cardHeadingAfterTypeChange({ heading: '  ' }, withHeading, 'Kurzy', 'Reference')).toBeNull()
+  })
+
+  it('keeps the owner\'s own words, and does nothing without a heading field', () => {
+    expect(cardHeadingAfterTypeChange({ heading: 'Co nabízíme' }, withHeading, 'Kurzy', 'Reference')).toBeNull()
+    expect(cardHeadingAfterTypeChange({ heading: 'Reference' }, withHeading, 'Kurzy', 'Reference')).toBeNull()
+    expect(cardHeadingAfterTypeChange({ heading: 'Kurzy' }, section, 'Kurzy', 'Reference')).toBeNull()
+    expect(cardHeadingAfterTypeChange(null, withHeading, 'Kurzy', 'Reference')).toBeNull()
+  })
+})
+
+describe('a field the card shows, picked inside a group', () => {
+  const root = (items: any[]) => ({ items: [{ id: 's', type: 'list', items }], defs: { list: section }, max: null })
+  const priced = { id: 'p', type: 'text', field: 'price', after: ' Kč' }
+  const g = { id: 'g', type: 'group', arrangement: 'row', items: [] }
+
+  it('moves the block beside the group into it', () => {
+    expect(cardMoveIntoGroup(root([priced, g]), { end: true, in: ['s', 'g'] }, { id: 'new', type: 'text', field: 'price' })).toEqual(['s', 'p'])
+  })
+
+  it('adds a new one otherwise: another field, another kind, not in a group, no field', () => {
+    expect(cardMoveIntoGroup(root([priced, g]), { end: true, in: ['s', 'g'] }, { id: 'n', type: 'text', field: 'date' })).toBeNull()
+    expect(cardMoveIntoGroup(root([priced, g]), { end: true, in: ['s', 'g'] }, { id: 'n', type: 'heading', field: 'price' })).toBeNull()
+    expect(cardMoveIntoGroup(root([priced, g]), { after: 'p', in: ['s'] }, { id: 'n', type: 'text', field: 'price' })).toBeNull()
+    expect(cardMoveIntoGroup(root([priced, g]), { end: true, in: ['s', 'g'] }, { id: 'n', type: 'text' })).toBeNull()
   })
 })

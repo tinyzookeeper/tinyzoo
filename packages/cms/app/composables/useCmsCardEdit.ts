@@ -1,4 +1,4 @@
-import { cardBindingFieldOf, cardDropUnbound, cardItemsIn, cardRedesign, cardSectionUnbound, cardTypeChange, type CardType } from '../../shared/builder-card'
+import { cardBindingFieldOf, cardDropUnbound, cardHeadingAfterTypeChange, cardItemsIn, cardRedesign, cardSectionUnbound, cardTypeChange, type CardType } from '../../shared/builder-card'
 import { cmsBindingRead } from '../utils/cmsBinding'
 import { cmsCardTypeOf } from '../utils/cmsCardType'
 
@@ -56,10 +56,13 @@ export function useCmsCardEdit(lang: () => string) {
     if (!next) return false
     const oldName = cmsBindingRead(section[key])?.type
     if (oldName === next.type.name) return false
-    const from = typeOf(oldName)?.type ?? null
+    const old = typeOf(oldName)
+    const from = old?.type ?? null
     const out = cardTypeChange(section, def, from, next.type, lang())
     if (!out) return false
-    const step = owner.apply({ [key]: value, [out.key]: out.items })
+    // The heading the picker gave (the old type's name) follows the type; the owner's own words stay.
+    const heading = cardHeadingAfterTypeChange(section, def, old?.meta.label, next.meta.label)
+    const step = owner.apply({ [key]: value, [out.key]: out.items, ...(heading ? { [heading.key]: heading.value } : {}) })
     if (out.mode === 'starter') say(owner, t('card.designed', { type: next.meta.label }), 'i-lucide-sparkles', step)
     else if (out.unbound) say(owner, t('card.retypedUnbound', { type: next.meta.label, count: out.unbound }), 'i-lucide-database', step)
     else say(owner, t('card.retyped', { type: next.meta.label }), 'i-lucide-database', step)

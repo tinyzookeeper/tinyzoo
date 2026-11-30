@@ -10,5 +10,5 @@ const cards = computed(() => (plan.value?.cards ?? []).map((c) => ({ ...c, href:
 </script>
 
 <template>
-  <KitEntries v-if="plan" :id="String(block.id ?? index ?? '')" anchor="section" :heading="plan.heading" :text="plan.text" layout="cards" :columns="plan.columns" :picture="plan.picture" :cards="cards" full-text own-cards :narrow="look.narrow" :close="look.close" />
+  <KitEntries v-if="plan" :id="String(block.id ?? index ?? '')" anchor="section" :heading="plan.heading" :text="plan.text" layout="cards" :columns="plan.columns" :picture="plan.picture" :cards="cards" full-text own-cards :narrow="look.narrow" :close="look.close" :roomy="look.roomy" />
 </template>

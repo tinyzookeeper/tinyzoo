@@ -56,10 +56,13 @@ export async function useSitePage() {
     ...(kind.value === 'news' ? { sort: 'publishedAt', limit: 20 } : {}),
     // #endif
   }))
+  // With the visitor's cookies when the server draws the page: an editor's preview of a page or an
+  // entry that was never published is answered only to the signed-in editor.
+  // (the address is built from the visitor's: not one of the typed internal routes)
+  const fetcher = useRequestFetch() as (url: string, opts: { query: Record<string, unknown> }) => Promise<any>
   const { data, error } = await useAsyncData<any>(
     () => `site:${route.fullPath}`,
-    // (the address is built from the visitor's: not one of the typed internal routes)
-    () => (reads.value ? ($fetch as (url: string, opts: { query: Record<string, unknown> }) => Promise<any>)(url.value, { query: query.value }) : Promise.resolve(null)),
+    () => (reads.value ? fetcher(url.value, { query: query.value }) : Promise.resolve(null)),
   )
   return { parts, kind, data, error, reads, item: computed(() => data.value?.item ?? null) }
 }

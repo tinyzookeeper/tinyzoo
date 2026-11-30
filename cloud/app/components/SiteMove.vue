@@ -88,7 +88,7 @@ async function moved() {
           </div>
 
           <!-- With the archive made: the website lives elsewhere now. -->
-          <form v-if="out?.state === 'done'" id="site-moved" class="flex flex-col gap-3 border-t border-default pt-5" @submit.prevent="moved">
+          <form method="post" v-if="out?.state === 'done'" id="site-moved" class="flex flex-col gap-3 border-t border-default pt-5" @submit.prevent="moved">
             <div>
               <h3 class="text-sm font-medium text-highlighted">{{ t('move.movedTitle') }}</h3>
               <p class="mt-1 text-sm leading-relaxed text-pretty text-muted">{{ t('move.movedText') }}</p>

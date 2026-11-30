@@ -11,7 +11,19 @@ import {
 const props = defineProps<{ doc: ModelDoc; design: CmsModelData['design']; limits: CmsModelData['limits']; used: CmsModelData['used'] }>()
 const emit = defineEmits<{ created: [name: string] }>()
 const open = defineModel<boolean>('open', { default: false })
-const { t, locale } = useCmsI18n()
+const { t, locale, entityLabel } = useCmsI18n()
+// The names the menu shows already (the design's collections and the site's own types): a new type
+// with the same name would stand beside it as a twin (round 1 of user testing: two rows "Kurzy").
+// (Only the rows the menu has: a settings page or a form it does not list is no twin.)
+const { data: graph } = useNuxtData<any[]>('cms-graph')
+const { data: menuLayout } = useNuxtData<any>('cms-menu')
+const sameName = (label: string) => {
+  const want = label.trim().toLocaleLowerCase(locale.value)
+  return (graph.value ?? [])
+    .filter((e) => !menuLayout.value || cmsMenuHasRow(menuLayout.value, e.name))
+    .map((e) => String(entityLabel(e) ?? ''))
+    .find((l) => l.trim().toLocaleLowerCase(locale.value) === want) ?? null
+}
 const toast = useToast()
 const model = useCmsModel()
 
@@ -51,6 +63,12 @@ async function submit() {
   failed.value = ''
   if (!form.plural.trim()) {
     errors.label = t('model.validation.severalRequired')
+    await cmsFocusInvalid(formEl.value)
+    return
+  }
+  const twin = sameName(form.plural)
+  if (twin) {
+    errors.label = t('model.validation.nameTaken', { name: twin })
     await cmsFocusInvalid(formEl.value)
     return
   }

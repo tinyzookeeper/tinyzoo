@@ -443,15 +443,18 @@ onBeforeUnmount(() => {
         </template>
       </div>
       <div class="flex items-center gap-1">
-        <span v-if="zoom" class="mr-1 text-xs text-muted tabular-nums" :title="t('editor.previewScale', { percent: zoom })">{{ zoom }}</span>
+        <!-- (a phone-sized sheet keeps room for the save: the scale, reload and new tab go) -->
+        <span v-if="zoom" class="mr-1 text-xs text-muted tabular-nums" :class="sheet && $slots.save ? 'max-sm:hidden' : ''" :title="t('editor.previewScale', { percent: zoom })">{{ zoom }}</span>
         <UTooltip v-if="builder && !sheet" :text="large ? t('editor.previewSmaller') : t('editor.previewLarger')">
           <UButton
             size="xs" variant="ghost" :color="large ? 'primary' : 'neutral'" :icon="large ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
             :aria-label="t('editor.previewLarger')" :aria-pressed="large" @click="toggleLarge"
           />
         </UTooltip>
-        <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-rotate-cw" :aria-label="t('editor.previewReload')" @click="() => { reloads++ }" />
-        <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-external-link" :to="url" target="_blank" :aria-label="t('editor.preview')" />
+        <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-rotate-cw" :class="sheet && $slots.save ? 'max-sm:hidden' : ''" :aria-label="t('editor.previewReload')" @click="() => { reloads++ }" />
+        <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-external-link" :class="sheet && $slots.save ? 'max-sm:hidden' : ''" :to="url" target="_blank" :aria-label="t('editor.preview')" />
+        <!-- the page's own save, where the panel covers the page's bar (a phone-sized admin) -->
+        <slot name="save" />
         <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-x" :aria-label="t('common.close')" @click="emit('close')" />
       </div>
     </div>

@@ -556,6 +556,14 @@ describe('the cards of a list on the website', () => {
     expect(o).toMatchObject({ ratio: null })
   })
 
+  it('leads to the entry\'s page when it has no link and the owner chose so, else is left out', () => {
+    const design = [button({ id: 'plain', field: 'site', label: 'Web' }), button({ id: 'or', field: 'site', label: 'Web', otherwise: 'page' })]
+    const [withLink, without] = entries(design, [entry(), entry({ site: null })])
+    expect(withLink!.items).toMatchObject([{ id: 'plain', href: '/kontakt' }, { id: 'or', href: '/kontakt' }])
+    expect(without!.items).toMatchObject([{ id: 'or', href: '/kurzy/tanec', external: false }])
+    expect(without!.items).toHaveLength(1)
+  })
+
   it('gives the first picture at the first level the side, and only one', () => {
     const cards = entries([group([picture({ id: 'in', field: 'cover' })]), heading({ field: 'name' }), picture({ id: 'p1', field: 'cover' }), picture({ id: 'p2', field: 'cover' }), text({ field: 'about' })], [entry()])
     const items = cards[0]!.items

@@ -16,6 +16,9 @@ const router = useRouter()
 const toast = useToast()
 const { t, tl, languageName, entityLabel, entitySingular, fieldLabel, formatDate, fieldHelp, locale: adminLocale } = useCmsI18n()
 const entity = computed(() => route.params.entity as string)
+// A site's own type (`custom_…`): every field is open, none waits behind "+ Add …". Its owner made
+// each field to fill it in (round 1 of user testing: owners did not find a price behind a chip).
+const ownType = computed(() => entity.value.startsWith('custom_'))
 const id = computed(() => route.params.id as string)
 const isNew = computed(() => id.value === 'new')
 
@@ -630,6 +633,13 @@ const liveHere = computed(() => shownState.value.published && !shownState.value.
 
 // A changed address leaves redirects behind: the "Saved" says so.
 let redirectsMade = 0
+/** The phone preview's save: the words of the bar's own save, as a phone shows them. */
+const previewSaveLabel = computed(() => {
+  if (isTranslation.value && !(perLocale.value && publish.value && canPublish.value)) return t('common.save')
+  if (publish.value && canPublish.value) return isPublished.value && !isNew.value ? (futureDate.value ? t('editor.saveChanges') : t('editor.update')) : t('common.save')
+  if (isNew.value) return publish.value ? t('editor.saveDraft') : t('common.create')
+  return publish.value ? t('editor.saveDraft') : t('common.save')
+})
 const redirectNote = () => (redirectsMade ? { successTitle: t('editor.savedRedirect', { count: redirectsMade }) } : undefined)
 /**
  * One save (since 2g): the page, and every entry or global changed in its preview, each through its own
@@ -1141,7 +1151,7 @@ const embed = useCmsEmbeddedEditor({
           <!-- form and preview: every field in titled sections -->
           <CmsFormSections
             v-if="sectioned" :fields="formFields" :sections="formSectionConfig" :state="state" :errors="fieldErrors"
-            :disclose="!isTranslation" :menu="!split"
+            :disclose="!isTranslation && !ownType" :menu="!split"
           >
             <template #top>
               <!-- the title is the page heading; the address it will have sits under it -->
@@ -1377,7 +1387,13 @@ const embed = useCmsEmbeddedEditor({
         <CmsPreviewPanel
           :url="previewUrl" :entity="entity" :id="id" sheet
           :locale="isTranslation ? currentLocale : null" :data="form.body()" :version="version" @close="previewSheet = false"
-        />
+        >
+          <!-- The full-screen preview covers the editor's bar: with unsaved changes, it saves from here
+               (round 1 of user testing: on a phone the work done in the preview could not be saved there). -->
+          <template v-if="unsaved && !readOnly" #save>
+            <UButton size="xs" :loading="saving" class="mx-1" @click="() => { save() }">{{ previewSaveLabel }}</UButton>
+          </template>
+        </CmsPreviewPanel>
       </template>
     </UModal>
 

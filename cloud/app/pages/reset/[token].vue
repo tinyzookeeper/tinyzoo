@@ -36,7 +36,7 @@ async function submit() {
       <h1 class="z-display text-[1.75rem] leading-tight text-highlighted">{{ state?.valid ? t('reset.title') : t('reset.expiredTitle') }}</h1>
       <p class="z-moment-text mt-1 text-[0.9375rem] text-pretty">{{ state?.valid ? t('reset.lead') : t('reset.expiredText') }}</p>
     </div>
-    <form v-if="state?.valid" class="flex flex-col gap-4" @submit.prevent="submit">
+    <form method="post" v-if="state?.valid" class="flex flex-col gap-4" @submit.prevent="submit">
       <UFormField :label="t('reset.password')" name="password" :help="t('auth.passwordHelp')">
         <UInput v-model="password" type="password" size="lg" autocomplete="new-password" minlength="10" required autofocus class="w-full" data-field-password />
       </UFormField>

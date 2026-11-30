@@ -7,7 +7,7 @@
 // Drawing never fails: a binding that names a type the site does not have gives nothing to
 // draw, and a field the type no longer has is left out.
 import type { CustomFieldKind } from 'tinyzoo'
-import { dateParts, formatDate } from './format'
+import { addressHref, dateParts, formatDate, mailtoHref } from './format'
 
 /** Text a person reads, by language: `{ cs: 'Kurzy', en: 'Courses' }`. */
 export type CustomLabel = Record<string, string>
@@ -379,8 +379,20 @@ export type CustomEntryPart =
 export interface CustomEntryView {
   title: string
   image: CustomMedia | null
-  facts: { key: string; label: string; value: string }[]
+  /** `href`: a link field's address (a web address, a page of the site, an e-mail), so the value is a link. */
+  facts: { key: string; label: string; value: string; href?: string }[]
   parts: CustomEntryPart[]
+}
+
+/**
+ * Where a short text of a link kind leads, read as a card reads it (addressHref, mailtoHref): a web
+ * address, a page of the site, `tel:`, or an e-mail. Anything else stays text.
+ */
+export function customFactHref(field: CustomTypeField, text: string): string | undefined {
+  if (field.type !== 'text' || !text) return undefined
+  if (field.format === 'email') return mailtoHref(text) ?? undefined
+  if (field.format !== 'url' && field.format !== 'link') return undefined
+  return addressHref(text) ?? undefined
 }
 
 const paragraphsOf = (text: string) => text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
@@ -407,7 +419,8 @@ export function customEntryView(entry: Record<string, any>, type: CustomType, op
     const label = customLabel(f.label, opts.lang)
     if (FACT_KINDS.has(f.type) || (f.type === 'text' && !f.long)) {
       const text = customFieldText(f, value, opts)
-      if (text) facts.push({ key: f.key, label: f.type === 'boolean' ? '' : label, value: text })
+      const href = customFactHref(f, text)
+      if (text) facts.push({ key: f.key, label: f.type === 'boolean' ? '' : label, value: text, ...(href ? { href } : {}) })
     }
     else if (f.type === 'text') {
       const paragraphs = typeof value === 'string' ? paragraphsOf(value) : []
