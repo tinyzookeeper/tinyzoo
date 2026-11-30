@@ -41,6 +41,8 @@ export interface DesignEntry {
   site?: Record<string, unknown>
   /** The site's `runtimeConfig.public` defaults; a site's row can set its own (`public`). */
   public?: Record<string, unknown>
+  /** What the site's nuxt.config.ts sets in `robots.disallow`: robots.txt is made per request, so a site gets its own list. */
+  robotsDisallow?: string[]
 }
 
 export interface DesignsOptions {
@@ -98,6 +100,13 @@ export default defineNuxtModule<DesignsOptions>({
   async setup(options, nuxt) {
     const logger = useLogger('tinyzoo')
     if (!options.designs?.length) return
+    // The designs' pages live under /_d/<id>: they are the router's business, not addresses of a site,
+    // so the sitemap must not list them (the index page of a design would show up as /_d/<id>).
+    const sm = (nuxt.options as { sitemap?: unknown }).sitemap
+    if (sm !== false) {
+      const own = (sm ?? {}) as { exclude?: string[] }
+      ;(nuxt.options as { sitemap?: unknown }).sitemap = { ...own, exclude: [...(own.exclude ?? []), '/_d/**'] }
+    }
     const rootOf = (e: DesignEntry) => resolve(nuxt.options.rootDir, e.root)
 
     // ── what the designs are, and whether they can be built together ──
@@ -155,7 +164,7 @@ export default defineNuxtModule<DesignsOptions>({
         '  export const layouts: Record<string, string[]>',
         '}',
         "declare module '#tz-enclosure/server' {",
-        '  export const designs: Record<string, { public: Record<string, unknown>; site: Record<string, unknown>; appConfig: Record<string, unknown>; publicFiles: string[]; publicDir: string }>',
+        '  export const designs: Record<string, { public: Record<string, unknown>; robotsDisallow: string[]; site: Record<string, unknown>; appConfig: Record<string, unknown>; publicFiles: string[]; publicDir: string }>',
         '  export const host: { id: string; build?: string }',
         '}',
         'export {}',
@@ -359,6 +368,7 @@ export default defineNuxtModule<DesignsOptions>({
         ...designs.map((d) => `  ${JSON.stringify(d.scan.id)}: ${JSON.stringify({
           public: d.entry.public ?? {},
           site: Object.fromEntries(Object.entries(d.entry.site ?? {}).filter(([k]) => k !== 'url')),
+          robotsDisallow: d.entry.robotsDisallow ?? [],
           appConfig: d.appConfig,
           publicFiles: d.publicFiles,
           // Development: the design's own folder; a built server: its copy next to the server (see `compiled` below).

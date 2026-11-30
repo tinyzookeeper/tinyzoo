@@ -28,4 +28,17 @@ export default defineNitroPlugin((nitroApp: NitroApp) => {
     // Below tinyzoo's own entry (the site's address, -3.5) and the environment's.
     if (own && Object.keys(own).length) siteConfig.push({ _context: `tinyzoo:design:${id}`, _priority: -4, ...own })
   })
+  // robots.txt: the build holds one merged `robots.disallow` (every design's rules together, and
+  // tinyzoo's /admin); a request's group keeps /admin and the rules of its own design only.
+  nitroApp.hooks.hook('robots:config' as any, (ctx: { event?: any; groups: { disallow?: string[] | string }[] }) => {
+    const id = enclosureDesignOf(ctx.event)
+    if (!id) return
+    const mine = designs[id]!.robotsDisallow
+    const others = new Set(Object.values(designs).flatMap((d) => d.robotsDisallow).filter((r) => !mine.includes(r) && r !== '/admin'))
+    for (const g of ctx.groups) {
+      if (g.disallow === undefined) continue
+      const list = (Array.isArray(g.disallow) ? g.disallow : [g.disallow]).filter((r) => !others.has(r))
+      g.disallow = [...new Set([...mine.filter((r) => !list.includes(r)), ...list])]
+    }
+  })
 })

@@ -216,6 +216,13 @@ function mergeEqual(path: string, sources: Source[]): any {
   return first.value
 }
 
+/** Like mergeEqual, key by key: a design that leaves a key out does not clash with one that sets it (the key is then used by all). */
+function mergeEqualKeys(path: string, sources: Source[]): Record<string, any> {
+  const out: Record<string, any> = {}
+  for (const key of union(sources.map((s) => (isObject(s.value) ? Object.keys(s.value) : [])))) out[key] = mergeEqual(`${path}.${key}`, setBy(sources, key))
+  return out
+}
+
 const FONT_LISTS = ['weights', 'styles', 'subsets'] as const
 
 function mergeFonts(sources: Source[], warnings: string[]): Record<string, any> {
@@ -295,7 +302,7 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
     const subsets = union(og.map((s) => asList(s.value.fontSubsets)))
     const defaults = og.filter((s) => s.value.defaults !== undefined).map((s) => ({ id: s.id, value: s.value.defaults }))
     const rest = og.map((s) => ({ id: s.id, value: Object.fromEntries(Object.entries(s.value).filter(([k]) => k !== 'fontSubsets' && k !== 'defaults')) })).filter((s) => Object.keys(s.value).length)
-    options.ogImage = { ...(rest.length ? mergeLoose('ogImage', rest, warnings) : {}), ...(subsets.length ? { fontSubsets: subsets } : {}), ...(defaults.length ? { defaults: mergeEqual('ogImage.defaults', defaults) } : {}) }
+    options.ogImage = { ...(rest.length ? mergeLoose('ogImage', rest, warnings) : {}), ...(subsets.length ? { fontSubsets: subsets } : {}), ...(defaults.length ? { defaults: mergeEqualKeys('ogImage.defaults', defaults) } : {}) }
   }
 
   const color = pick('colorMode')
@@ -333,6 +340,8 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
     ...(d.nuxt.app?.head !== undefined ? { head: d.nuxt.app.head } : {}),
     ...(d.nuxt.site !== undefined ? { site: d.nuxt.site } : {}),
     ...(d.nuxt.runtimeConfig?.public !== undefined ? { public: d.nuxt.runtimeConfig.public } : {}),
+    // robots.txt is made per request, so each design keeps its own list (the merged one above is only the build's).
+    ...(asList(d.nuxt.robots?.disallow) ? { robotsDisallow: asList(d.nuxt.robots.disallow) as string[] } : {}),
   }))
   options.tinyzooDesigns = { host: { id: host.id, ...(host.build ? { build: host.build } : {}) }, designs: entries }
   return { modules, options, designs: entries, warnings }
