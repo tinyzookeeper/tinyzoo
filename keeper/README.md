@@ -50,7 +50,7 @@ What someone sees holds everywhere: the API, traffic, the MCP server and alert e
 
 ## Enclosures and the Map
 
-An **enclosure** is one running app that carries the designs of several sites. Each design draws one site or more. The idea is in [`docs/enclosures-plan.md`](../docs/enclosures-plan.md). Keeper only **shows** enclosures and keeps what is known about them. It does not build or deploy one yet: that part (*Run*, section 6 of the plan) is designed and waits for a decision.
+An **enclosure** is one running app that carries the designs of several sites. Each design draws one site or more. The idea is in [`docs/enclosures-plan.md`](../docs/enclosures-plan.md). Keeper only **shows** enclosures and keeps what is known about them. It does not build or deploy one yet: that part (*Run*, section 6.1 of the plan) is designed and waits for a decision.
 
 **The host list.** An enclosure has a host list, a small JSON document (format `tinyzoo-host`, version 1; section 5.6 of the plan):
 
