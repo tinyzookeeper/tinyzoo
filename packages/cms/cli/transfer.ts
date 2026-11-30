@@ -13,6 +13,8 @@
  *   media.jsonl                the media library's rows, one per line
  *   media/<storage key>        the files themselves
  *   revisions.jsonl            saved versions (only with `--with-revisions`)
+ *   settings.json              site settings chosen in the admin that are not content
+ *                              (the order of the admin's menu): `TRANSFER_SETTING_KEYS`
  *
  * An entry is keyed by FIELD names (not columns), so it survives a column rename:
  *
@@ -52,6 +54,7 @@ export const ARCHIVE_FILES = {
   manifest: 'manifest.json',
   media: 'media.jsonl',
   revisions: 'revisions.jsonl',
+  settings: 'settings.json',
   mediaDir: 'media/',
   content: (entity: string) => `content/${entity}.jsonl`,
   global: (entity: string) => `globals/${entity}.json`,
@@ -94,7 +97,16 @@ export interface Manifest {
     storage?: string | null
   }
   revisions: { included: boolean; rows: number }
+  /** Site settings in settings.json (by key); absent in archives made before 1.17. */
+  settings?: { keys: string[] }
 }
+
+/**
+ * The site settings an archive carries (`cms_state` keys): choices made in the admin that are not
+ * content but belong to the site, like content does. Never internal state (the search index, the
+ * scheduler, setup codes, upgrade flags) and nothing about people.
+ */
+export const TRANSFER_SETTING_KEYS = ['admin-menu'] as const
 
 // ── the content model: shape, fingerprint, differences ─────────────────────────
 
@@ -549,19 +561,27 @@ export function databaseName(url: string): string {
  * tables hold content. They are read from the newest document of `cms_model`. A database without
  * that table, or with a document without types, has none.
  */
-export async function customTypesOf(url: string): Promise<string[]> {
-  const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 10_000 })
+export async function customTypesOf(source: string | DbLike): Promise<string[]> {
+  if (typeof source !== 'string') return customTypesIn(async (text) => (await source.execute(sql.raw(text))).rows)
+  const client = new pg.Client({ connectionString: source, connectionTimeoutMillis: 10_000 })
   await client.connect()
   try {
-    const { rows: [table] } = await client.query(`select to_regclass('public.cms_model') as t`)
-    if (!table?.t) return []
-    const { rows: [latest] } = await client.query('select doc from "cms_model" order by version desc limit 1')
-    const types = Array.isArray(latest?.doc?.types) ? latest.doc.types : []
-    return types.map((t: any) => String(t?.name ?? '?'))
+    return await customTypesIn(async (text) => (await client.query(text)).rows)
   }
   finally {
     await client.end().catch(() => {})
   }
+}
+
+/** A drizzle database (node-postgres) as the export and import use it. */
+export type DbLike = { execute: (query: any) => Promise<{ rows: any[] }>; [key: string]: any }
+
+async function customTypesIn(query: (text: string) => Promise<any[]>): Promise<string[]> {
+  const [table] = await query(`select to_regclass('public.cms_model') as t`)
+  if (!table?.t) return []
+  const [latest] = await query('select doc from "cms_model" order by version desc limit 1')
+  const types = Array.isArray(latest?.doc?.types) ? latest.doc.types : []
+  return types.map((t: any) => String(t?.name ?? '?'))
 }
 
 /**
@@ -569,8 +589,8 @@ export async function customTypesOf(url: string): Promise<string[]> {
  * with content types of its own is refused before anything is written, so that nothing is left
  * behind without a word.
  */
-export async function refuseCustomTypes(url: string, command: 'export' | 'import'): Promise<void> {
-  const types = await customTypesOf(url)
+export async function refuseCustomTypes(source: string | DbLike, command: 'export' | 'import'): Promise<void> {
+  const types = await customTypesOf(source)
   if (!types.length) return
   const site = command === 'export' ? 'This site' : 'The site you import into'
   throw new Error(`${site} has content types of its own (${types.join(', ')}), which tinyzoo ${command} does not carry. `
@@ -593,6 +613,8 @@ export interface TransferStorage {
   identity: string
   get(key: string): Promise<Buffer | null>
   put(key: string, body: Buffer, contentType: string): Promise<void>
+  /** The size of the stored file in bytes, or null when there is none (what `tinyzoo pull` skips by). */
+  size(key: string): Promise<number | null>
   url(key: string): string
 }
 
@@ -655,6 +677,13 @@ export function localStorageAt(dir: string, publicBase = '/api/cms/_media/raw'):
       await mkdir(resolve(abs, '..'), { recursive: true })
       await writeFile(abs, body)
     },
+    async size(key) {
+      try {
+        const s = await (await import('node:fs/promises')).stat(pathFor(key))
+        return s.isFile() ? s.size : null
+      }
+      catch { return null }
+    },
     url: (key) => `${publicBase}/${key}`,
   }
 }
@@ -683,6 +712,13 @@ function s3Storage(cfg: { endpoint: string; region: string; bucket: string; acce
     async put(key, body, contentType) {
       const res = await (await getClient()).fetch(objectUrl(key), { method: 'PUT', body: new Uint8Array(body), headers: { 'content-type': contentType } })
       if (!res.ok) throw new Error(`Could not write ${key} to the bucket (${res.status} ${res.statusText})`)
+    },
+    async size(key) {
+      const res = await (await getClient()).fetch(objectUrl(key), { method: 'HEAD' })
+      if (res.status === 404) return null
+      if (!res.ok) throw new Error(`Could not look up ${key} in the bucket (${res.status} ${res.statusText})`)
+      const n = Number(res.headers.get('content-length'))
+      return Number.isFinite(n) ? n : null
     },
     // What the running app stores for a new upload: the bucket's own address under `public`, the app's path otherwise.
     url: (key) => storedMediaUrl(cfg, key),

@@ -23,6 +23,10 @@
  *                               through the admin API (--url --email, password in $SEED_PASSWORD; --dry-run, --reset)
  *   tinyzoo model <pull|push|check|register> → the model file cms.model.json and the site it came from,
  *                               with the token in $TINYZOO_TOKEN (cli/model.ts)
+ *   tinyzoo login <address>   → sign in to a site in the browser, for pull and push (cli/remote.ts); logout forgets it
+ *   tinyzoo pull              → make this site's content a copy of that site's (preview, backup, files,
+ *                               --dry-run, --only a,b; cli/pull.ts)
+ *   tinyzoo push              → fill that site, while it has no content, with this one's (cli/pull.ts)
  *   tinyzoo init <dir>        → a new website with the CMS inside (the starter: pages, news,
  *                               menus, a contact form, cs/en), ready for `pnpm install`
  *                               (--languages cs,en,de  --presets news,forms,redirects,search,analytics|none
@@ -100,6 +104,24 @@ function init() {
   }
 }
 
+/** `tinyzoo login | logout | pull | push` (cli/remote.ts, cli/pull.ts); returns the exit code. */
+async function transferCommand(name: 'login' | 'logout' | 'pull' | 'push', argv: string[]): Promise<number> {
+  const { TransferStop } = await import('./remote')
+  const io = { cwd, env: process.env, log: (line: string) => console.log(line) }
+  try {
+    if (name === 'login') await (await import('./remote')).login(argv, io)
+    else if (name === 'logout') await (await import('./remote')).logout(argv, io)
+    else if (name === 'pull') await (await import('./pull')).pull(argv, io)
+    else await (await import('./pull')).push(argv, io)
+    return 0
+  }
+  catch (err) {
+    if (err instanceof TransferStop) { console.error(`✗ ${err.message}`); return err.code }
+    reportFailure(err)
+    return 1
+  }
+}
+
 switch (cmd) {
   case 'init': init(); break
   case 'generate': process.exit(await generate()); break
@@ -114,6 +136,10 @@ switch (cmd) {
   case 'import': await runImport(process.argv.slice(3)).then(() => {}, reportFailure); break
   case 'seed': await (await import('./seed')).seedCommand(await loadConfig(), process.argv.slice(3)).catch(reportFailure); break
   case 'model': process.exitCode = await (await import('./model')).modelCommand(process.argv.slice(3), { cwd, env: process.env }); break
+  case 'login': process.exitCode = await transferCommand('login', process.argv.slice(3)); break
+  case 'logout': process.exitCode = await transferCommand('logout', process.argv.slice(3)); break
+  case 'pull': process.exitCode = await transferCommand('pull', process.argv.slice(3)); break
+  case 'push': process.exitCode = await transferCommand('push', process.argv.slice(3)); break
   case 'backup': await (await import('./backup')).backup(process.argv.slice(3)); break
   case 'restore': await (await import('./backup')).restore(process.argv.slice(3)); break
   case 'help': case '--help': case '-h': process.stdout.write(usage()); break

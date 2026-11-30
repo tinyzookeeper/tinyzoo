@@ -17,7 +17,8 @@ export default defineEventHandler(async (event) => {
     tokens: rows
       .filter(({ token: r }: any) => (!r.expiresAt || r.expiresAt.getTime() > now) && (!r.refreshExpiresAt || r.refreshExpiresAt.getTime() > now))
       .map((r: any) => accessTokenView(r.token, r.client)),
-    can: { publish: role.publish, media: role.media !== 'none' },
+    // `transfer`: copying the site (tinyzoo pull / push), an administrator's to give.
+    can: { publish: role.publish, media: role.media !== 'none', transfer: !!role.manage },
     areas: reg.graph
       .map((g) => reg.byName.get(g.name))
       .filter((e): e is NonNullable<typeof e> => !!e && accessWhere(e, 'read', user).allowed)

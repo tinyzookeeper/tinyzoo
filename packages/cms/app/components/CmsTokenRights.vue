@@ -2,12 +2,15 @@
 // What an access token, or a program signing in, may do: the same questions in the same words
 // on the account page and the connect page. The server holds the answer to the person's role
 // either way (cmsAccessTokens.ts, clampTokenRights).
-export interface CmsTokenRightsState { write: boolean; publish: boolean; delete: boolean; media: boolean; scope: 'all' | 'some'; entities: string[]; model?: boolean }
+export interface CmsTokenRightsState { write: boolean; publish: boolean; delete: boolean; media: boolean; scope: 'all' | 'some'; entities: string[]; model?: boolean; transfer?: boolean }
 
 // A boolean prop left out is false in Vue, so "write allowed" needs its default: the account page does not set it.
 const props = withDefaults(defineProps<{
-  /** `model`: the site's own content types may be offered (an administrator, on a site with the feature). */
-  can: { publish: boolean; media: boolean; model?: boolean }
+  /**
+   * `model`: the site's own content types may be offered (an administrator, on a site with the feature).
+   * `transfer`: copying the site may be offered (an administrator).
+   */
+  can: { publish: boolean; media: boolean; model?: boolean; transfer?: boolean }
   areas: { name: string; label: unknown; kind: string }[]
   /** False when the program asked only to read: writing is not offered. */
   writeAllowed?: boolean
@@ -40,6 +43,8 @@ const areaItems = computed(() => props.areas.map((a) => ({ value: a.name, label:
       </template>
       <!-- for a developer's tools; never offered to a program signing in (connect page) -->
       <UCheckbox v-if="can.model" v-model="state.model" :label="t('account.tokens.model')" :description="t('account.tokens.modelHint')" />
+      <!-- for tinyzoo pull and push; a program signing in asks for it on its own (connect page) -->
+      <UCheckbox v-if="can.transfer" v-model="state.transfer" :label="t('account.tokens.transfer')" :description="t('account.tokens.transferHint')" />
     </fieldset>
     <UFormField :label="t('account.tokens.scope')" name="scope" :error="entitiesError || undefined">
       <URadioGroup

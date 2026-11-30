@@ -14,6 +14,11 @@ export default defineEventHandler((event) => {
   const path = (event.path || '').split('?')[0]!
   if (!path.startsWith('/api/cms/') || SAFE.has(event.method)) return
 
+  // Copying a site with a token (`tinyzoo push`, cmsTransfer.ts): a gzip archive or a file as the
+  // body. A browser cannot send another site's request with an Authorization header without
+  // asking first (CORS), and no cookie is read for it, so there is nothing to forge.
+  if (path.startsWith('/api/cms/_transfer/') && /^Bearer\s/i.test(String(getRequestHeader(event, 'authorization') ?? ''))) return
+
   const site = getRequestHeader(event, 'sec-fetch-site')
   if (site && site !== 'same-origin' && site !== 'none') {
     throw createError({ statusCode: 403, statusMessage: 'Cross-site request refused' })

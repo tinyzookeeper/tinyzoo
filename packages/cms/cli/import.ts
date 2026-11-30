@@ -33,6 +33,13 @@
  * A tree that is not valid refuses the import, with the pages named, and nothing is
  * changed. With `--merge`, only problems that involve a page of the archive count, so an
  * old problem in the target does not stop an unrelated import.
+ *
+ * Site settings (settings.json, `TRANSFER_SETTING_KEYS`) are written in the same transaction;
+ * `--replace` also removes a setting the archive's site does not have, so the target looks
+ * like the source. An archive from before settings were carried leaves them alone.
+ *
+ * The running site imports through the same code for `tinyzoo push` (server/utils/cmsTransfer.ts),
+ * with its own database as `db` and its own search index builder.
  */
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -48,10 +55,10 @@ import { loadTreeNodes, treeOptions } from '../server/utils/cmsTreeAddress'
 import { extractTarGz, safeArchivePath } from './tar'
 import { loadRegistry } from './export'
 import {
-  ARCHIVE_FILES, ARCHIVE_FORMAT, BATCH, SAFE_NAME, connectDb, databaseName, dependencyOrder, describeDatabase,
+  ARCHIVE_FILES, ARCHIVE_FORMAT, BATCH, SAFE_NAME, TRANSFER_SETTING_KEYS, connectDb, databaseName, dependencyOrder, describeDatabase,
   describeSchema, diffSchemas, formatDifferences, hostSettings, layoutOf, newerStoredBlocks, parseArgs, readJsonl, refuseCustomTypes, storageFingerprint, storageFromSettings,
   usedMediaIds,
-  type Difference, type Entry, type EntityLayout, type FkEdge, type LayoutField, type Manifest, type TransferStorage,
+  type DbLike, type Difference, type Entry, type EntityLayout, type FkEdge, type LayoutField, type Manifest, type TransferStorage,
 } from './transfer'
 import { noDatabaseMessage } from './backup'
 
@@ -59,7 +66,9 @@ export type ImportMode = 'strict' | 'replace' | 'merge'
 
 export interface ImportOptions {
   reg: CmsRegistry
-  databaseUrl: string
+  /** The database's address; or `db`, a database already open (the running site's own), which is left open. */
+  databaseUrl?: string
+  db?: DbLike
   /** Where media files are written, and what their public addresses are. */
   storage: TransferStorage
   file: string
@@ -70,8 +79,17 @@ export interface ImportOptions {
   confirm?: (summary: string) => Promise<boolean>
   /** Check everything and report; write nothing. */
   dryRun?: boolean
+  /**
+   * With `merge`: also delete the entries (and translations) of the archive's content that the
+   * archive does not have, in the same transaction, so that content ends up as the archive's
+   * (what `tinyzoo pull --only` does: a replace would first delete entries other content still
+   * points at). An entry that other content points at cannot be deleted, and the import stops.
+   */
+  prune?: boolean
   /** Rebuild the search index afterwards (default true). */
   searchIndex?: boolean
+  /** How the index is rebuilt (default: the server's own builder, loaded by path). Null: busy. */
+  rebuildSearch?: (db: any, reg: CmsRegistry) => Promise<number | null>
   log?: (message: string) => void
 }
 
@@ -82,6 +100,8 @@ export interface ImportReport {
   media: { rows: number; files: number; missingFiles: number }
   relations: number
   revisions: number
+  /** Site settings written (by key). */
+  settings: string[]
   deleted: Record<string, number>
   skipped: { entities: string[]; fields: string[]; translations: number }
   differences: Difference[]
@@ -289,10 +309,12 @@ export async function importContent(opts: ImportOptions): Promise<ImportReport> 
   const log = opts.log ?? (() => {})
   const file = resolve(opts.file)
   if (!existsSync(file)) throw new Error(`${file} does not exist`)
-  await refuseCustomTypes(opts.databaseUrl, 'import')
+  if (!opts.db && !opts.databaseUrl) throw new Error('No database to import into')
+  await refuseCustomTypes(opts.db ?? opts.databaseUrl!, 'import')
+  const target = opts.databaseUrl ? describeDatabase(opts.databaseUrl) : 'this site'
 
   const tmp = await mkdtemp(join(tmpdir(), 'tinyzoo-import-'))
-  const { db, close } = connectDb(opts.databaseUrl, reg)
+  const { db, close } = opts.db ? { db: opts.db as any, close: async () => {} } : connectDb(opts.databaseUrl!, reg)
   try {
     try { await extractTarGz(file, tmp) }
     catch (err: any) { throw invalid(`Could not read the archive: ${err?.message ?? err}`) }
@@ -333,7 +355,7 @@ export async function importContent(opts: ImportOptions): Promise<ImportReport> 
     const listedMedia = !fullMedia && mediaEntries.length > 0
 
     const report: ImportReport = {
-      mode, dryRun: !!opts.dryRun, entries: {}, media: { rows: 0, files: 0, missingFiles: 0 }, relations: 0, revisions: 0, deleted: {},
+      mode, dryRun: !!opts.dryRun, entries: {}, media: { rows: 0, files: 0, missingFiles: 0 }, relations: 0, revisions: 0, settings: [], deleted: {},
       skipped: { entities: [...skipEntities].sort(), fields: [], translations: 0 }, differences, searchIndex: 'skipped', warnings: [],
     }
 
@@ -384,7 +406,7 @@ export async function importContent(opts: ImportOptions): Promise<ImportReport> 
           + `${existingListed.length - freeToDelete.length ? ` (${existingListed.length - freeToDelete.length} more it lists are used by other content and are updated in place)` : ''}; the rest of the library is not touched; the media files stay in storage`
         : ''
     if (mode === 'replace' && (contentOccupied.length || present.media) && opts.confirm && !opts.dryRun) {
-      const ok = await opts.confirm(`This deletes ${contentOccupied.length ? label(contentOccupied) : 'no entries'} from ${describeDatabase(opts.databaseUrl)}${mediaDeleteText}, `
+      const ok = await opts.confirm(`This deletes ${contentOccupied.length ? label(contentOccupied) : 'no entries'} from ${target}${mediaDeleteText}, `
         + `then imports ${planned.reduce((n, x) => n + x.rows, 0)} entries`
         + `${manifest.media.rows ? ` and ${manifest.media.rows} media` : ''} from the archive.`)
       if (!ok) throw new ImportRefused('aborted', 'Stopped — nothing was changed.')
@@ -474,6 +496,9 @@ export async function importContent(opts: ImportOptions): Promise<ImportReport> 
 
       // entries
       const fixes: { e: CmsEntity; edge: FkEdge; rows: { id: string; v: string }[] }[] = []
+      // What the archive has of each content (for `prune`): entry ids, and translations as `<id>|<locale>`.
+      const archiveIds = new Map<string, Set<string>>()
+      const archiveTranslations = new Map<string, Set<string>>()
       // Which pages of each tree the archive wrote (for the check of the tree afterwards).
       const writtenTree = new Map<string, Set<string>>()
       for (const e of order) {
@@ -502,6 +527,12 @@ export async function importContent(opts: ImportOptions): Promise<ImportReport> 
           for await (const entry of entries) {
             const d = decodeEntry(plan, layout, entry)
             if (e.tree) writtenTree.set(e.name, (writtenTree.get(e.name) ?? new Set()).add(entry.id))
+            if (opts.prune) {
+              archiveIds.set(e.name, (archiveIds.get(e.name) ?? new Set()).add(entry.id))
+              const trs = archiveTranslations.get(e.name) ?? new Set<string>()
+              for (const t of d.translations) trs.add(`${entry.id}|${t.locale}`)
+              archiveTranslations.set(e.name, trs)
+            }
             // A global has one row: the archive's replaces whatever the target has.
             if (e.singleton && mode === 'merge') await tx.delete(e.table).where(ne(e.table.id, entry.id))
             rows.push(d.row)
@@ -574,6 +605,28 @@ export async function importContent(opts: ImportOptions): Promise<ImportReport> 
         catch (err) { throw explain(err, `Could not link ${e.name}`) }
       }
 
+      // prune: what the archive does not have, children before what they point at
+      if (mode === 'merge' && opts.prune) {
+        for (const e of [...order].reverse()) {
+          const ids = JSON.stringify([...(archiveIds.get(e.name) ?? [])])
+          try {
+            if (e.localesTable) {
+              const keys = JSON.stringify([...(archiveTranslations.get(e.name) ?? [])])
+              const lt = e.localesTable
+              await tx.execute(sql`delete from ${lt} where ${lt.parentId}::text in (select jsonb_array_elements_text(${ids}::jsonb))
+                and (${lt.parentId}::text || '|' || ${lt.locale}) not in (select jsonb_array_elements_text(${keys}::jsonb))`)
+            }
+            const res = await tx.execute(sql`delete from ${e.table} where ${e.table.id}::text not in (select jsonb_array_elements_text(${ids}::jsonb))`)
+            const n = Number(res?.rowCount ?? 0)
+            if (n) {
+              report.deleted[e.name] = n
+              await tx.delete(reg.cmsCollab).where(sql`starts_with(${reg.cmsCollab.name}, ${e.name + '/'}) and split_part(${reg.cmsCollab.name}, '/', 2) not in (select jsonb_array_elements_text(${ids}::jsonb))`)
+            }
+          }
+          catch (err) { throw explain(err, `Could not remove the entries of ${e.name} the archive does not have`) }
+        }
+      }
+
       // saved versions
       const revPath = join(tmp, ARCHIVE_FILES.revisions)
       if (manifest.revisions?.included && existsSync(revPath)) {
@@ -597,6 +650,27 @@ export async function importContent(opts: ImportOptions): Promise<ImportReport> 
         catch (err) { throw explain(err, 'Could not write the saved versions') }
         log(`  revisions: ${report.revisions}`)
       }
+
+      // site settings: the archive's, and with --replace none the archive's site does not have
+      const settingsPath = join(tmp, ARCHIVE_FILES.settings)
+      if (manifest.settings && existsSync(settingsPath)) {
+        let settings: Record<string, unknown>
+        try { settings = JSON.parse(await readFile(settingsPath, 'utf8')) ?? {} }
+        catch { throw invalid('settings.json is not valid JSON — is the archive damaged?') }
+        const st = reg.cmsState
+        try {
+          for (const key of TRANSFER_SETTING_KEYS) {
+            if (Object.hasOwn(settings, key) && settings[key] !== null && settings[key] !== undefined) {
+              await tx.insert(st).values({ key, value: settings[key], updatedAt: new Date() })
+                .onConflictDoUpdate({ target: st.key, set: { value: settings[key], updatedAt: new Date() } })
+              report.settings.push(key)
+            }
+            else if (mode === 'replace' && manifest.only === null) await tx.delete(st).where(sql`${st.key} = ${key}`)
+          }
+        }
+        catch (err) { throw explain(err, 'Could not write the site settings') }
+        if (report.settings.length) log(`  settings: ${report.settings.join(', ')}`)
+      }
     })
     report.skipped.fields = [...plan.skippedFields].sort()
     for (const [entity, n] of plan.droppedStates) {
@@ -611,7 +685,7 @@ export async function importContent(opts: ImportOptions): Promise<ImportReport> 
         // The server's own index builder. Loaded by path (and not at the top) because it
         // belongs to the Nitro server code, which a plain `tsx` run does not bundle.
         const spec = '../server/utils/cmsSearch'
-        const built = await (await import(/* @vite-ignore */ spec)).rebuildSearchIndex(db, reg)
+        const built = opts.rebuildSearch ? await opts.rebuildSearch(db, reg) : await (await import(/* @vite-ignore */ spec)).rebuildSearchIndex(db, reg)
         report.searchIndex = built === null ? 'busy' : 'rebuilt'
         log(built === null ? '  search index: another process is rebuilding it' : `  search index: ${built} rows`)
       }

@@ -19,7 +19,8 @@ import { z } from 'zod'
  *
  * The second place a token is taken: the routes of a site's own content types under
  * `/api/cms/_model` that a developer's tools call (`requireModelCaller` in cmsModelCode.ts), for a
- * token with the right `model` only.
+ * token with the right `model` only. The third: `/api/cms/_transfer` (cmsTransfer.ts), for a
+ * token with the right `transfer` only.
  */
 
 export interface CmsTokenRights {
@@ -40,6 +41,13 @@ export interface CmsTokenRights {
    * person is an administrator. Never a deletion for good. Absent: false.
    */
   model?: boolean
+  /**
+   * Copy the site's content (`tinyzoo pull`), and put content into the site while it has none
+   * (`tinyzoo push`), at the routes under `/api/cms/_transfer` (cmsTransfer.ts). Only an
+   * administrator can give it, and it works only while that person is an administrator. The
+   * copy holds every entry, drafts too, but never accounts or form submissions. Absent: false.
+   */
+  transfer?: boolean
 }
 
 /** What `cmsUser.token` holds for a request made with an access token. */
@@ -66,6 +74,7 @@ export const tokenRightsSchema = z.object({
   media: z.boolean(),
   entities: z.array(z.string().min(1).max(100)).max(200).nullable(),
   model: z.boolean().optional(),
+  transfer: z.boolean().optional(),
 })
 
 /**
@@ -87,6 +96,8 @@ export function clampTokenRights(asked: CmsTokenRights, user: CmsUser): CmsToken
   const write = asked.write
   // Content types: the person manages the site, and the site has the feature. Left out when not given, as a token made before it.
   const model = asked.model === true && role.manage && cmsCustomTypes().on
+  // Copying the site: the person manages it. Left out when not given.
+  const transfer = asked.transfer === true && !!role.manage
   return {
     write,
     publish: write && asked.publish && role.publish,
@@ -94,6 +105,7 @@ export function clampTokenRights(asked: CmsTokenRights, user: CmsUser): CmsToken
     media: write && asked.media && role.media !== 'none',
     entities,
     ...(model ? { model: true } : {}),
+    ...(transfer ? { transfer: true } : {}),
   }
 }
 

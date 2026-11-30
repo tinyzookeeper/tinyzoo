@@ -22,6 +22,49 @@ tinyzoo import site.tar.gz --dry-run            # check and report, write nothin
 
 The common case is a full export, then an import into a site whose database is migrated and empty.
 
+To keep a developer's copy of a site in step with production, use [`tinyzoo pull`](#pull-and-push) instead: it goes through the site itself, so you need neither its database nor its storage keys.
+
+## Pull and push
+
+`tinyzoo pull` makes the content of the site on your computer a copy of a running site's. It works on any host: the running site makes the archive itself and sends it, with its files, to an administrator's sign-in. No database tunnel, no storage keys on your machine.
+
+```bash
+tinyzoo login https://kurzy.example   # once: allow "tinyzoo CLI" in the browser, with an administrator's account
+tinyzoo pull --dry-run                # what would change
+tinyzoo pull                          # do it (asks first; --yes does not)
+tinyzoo pull --only team,faq          # only that content, and the files it uses
+```
+
+What a pull does, in order:
+
+1. It refuses to write into a database that is not on this machine, or when `NODE_ENV` is `production`. Pass `--allow-remote-target` if that database really is a copy of your own.
+2. It downloads the site's content and checks that the content models fit, as `import` does. A different model stops it: bring the code in line first, or pass `--allow-mismatch`.
+3. It shows what changes in each content: added, changed, removed, unchanged. Two sites seeded apart have different ids. An entry added and one removed with the same address (or e-mail, or other unique field) are shown as one change, so the first pull reads as renames rather than "everything new".
+4. It lists what you changed on your computer since the last pull. The pull overwrites it.
+5. It backs up your content into `.tinyzoo/backups/`, with form submissions and saved versions. It keeps the newest five. `tinyzoo import <backup> --replace` puts one back.
+6. It downloads the files you do not have yet, four at a time. A pull that stopped half way carries on where it stopped.
+7. It imports in one transaction and rebuilds the search index.
+
+Afterwards your site has the other site's entries, globals, links, media library and site settings (the order of the admin's menu), **with the same ids**. Every later pull lines up by id. Accounts, form submissions, saved versions, the audit log and analytics are never copied, and your own stay as they are.
+
+`tinyzoo push` goes the other way, but only into a site that has **no content yet**: a site you built on your computer going live for the first time. The site checks it and refuses otherwise, so a site where people already work is never replaced from somebody's computer. You confirm by typing the site's address.
+
+```bash
+tinyzoo login https://kurzy.example
+tinyzoo push --dry-run
+tinyzoo push
+```
+
+### Signing in
+
+`tinyzoo login <address>` opens the site's admin in your browser. There an administrator allows "tinyzoo CLI" to copy the site. The command keeps the sign-in in `~/.config/tinyzoo/credentials.json` (readable by you only; `TINYZOO_CREDENTIALS` names another file) and the address in `.tinyzoo/site.json`, so `pull` and `push` need no arguments. The sign-in renews itself and lasts 60 days from its last use. It shows on the account page under Access tokens, where you can revoke it. `tinyzoo logout` ends it.
+
+For CI and scripts, make a token on the account page with the right **Copy the site** and set `TINYZOO_TOKEN`. Use `--url` or `TINYZOO_URL` for the address. Only an administrator can give that right. It works only while that person is an administrator.
+
+`.tinyzoo/` holds the backups, the address and what the last pull brought. It ignores itself in git.
+
+Sites with content types of their own ([custom types](custom-types.md)) are not pulled yet. Use `tinyzoo backup` and `restore` for those.
+
 ## What is in the archive
 
 - Every collection's entries, with their translations and many-to-many links.

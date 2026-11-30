@@ -68,7 +68,10 @@ export async function loadSettings(cwd: string, env: NodeJS.ProcessEnv = process
   catch { /* no .env */ }
   let cms: any = {}
   try {
-    const { loadNuxtConfig } = await import('@nuxt/kit')
+    // By a name in a variable: the running site imports this file too (`tinyzoo pull`, through
+    // cli/export.ts), and its build must not pull @nuxt/kit in.
+    const kit = '@nuxt/kit'
+    const { loadNuxtConfig } = await import(/* @vite-ignore */ kit)
     cms = ((await loadNuxtConfig({ cwd })) as any)?.cms ?? {}
   }
   catch { /* no nuxt config readable: environment only */ }

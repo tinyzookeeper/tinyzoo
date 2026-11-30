@@ -20,7 +20,7 @@ Since 1.0, tinyzoo follows semver. [tinyzoo 1.0](stability.md) says what stays s
 | [The MCP server](guide/mcp.md) | Programs that read and edit the content over MCP: access tokens, their rights, the tools |
 | [Roles and permissions](guide/roles.md) | Roles of your own, who reads and edits each field, media per role, removed roles, a worked example with a translator |
 | [Seeding](guide/seeding.md) | Content a site starts with, written in code and put into a running site with `tinyzoo seed` |
-| [Content between environments](guide/content-transfer.md) | `tinyzoo export` and `import`: production to staging, a laptop to a server |
+| [Content between environments](guide/content-transfer.md) | `tinyzoo pull` and `push` through the running site, `export` and `import` as files: production to a laptop, a laptop to a new site |
 | [Content types made in the admin](guide/custom-types.md) | Experimental: collections a site's administrators add without a release, the model file (`tinyzoo model pull`, `push`, `check`, `register`), typed code against them, and the lock that keeps a click from breaking your pages |
 | [tinyzoo 1.0](stability.md) | What the 1.0 promise covers, what it does not, and how to get there |
 | [The public API](api-surface.md) | What 1.0 freezes: the config API, options and environment variables, content API, client, webhook, hooks, CLI, admin extension points. Everything else is internal |

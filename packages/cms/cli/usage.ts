@@ -135,6 +135,34 @@ export const CLI_COMMANDS: CliCommand[] = [
     ],
   },
   {
+    name: 'login',
+    args: '<address>',
+    summary: 'sign in to a site in the browser (an administrator allows it there), for pull and push; remembers the site for this folder',
+    flags: [['--no-browser', 'only print the address to open']],
+  },
+  { name: 'logout', args: '[address]', summary: 'end the sign-in on the site and forget it here' },
+  {
+    name: 'pull',
+    summary: "make this site's content a copy of the signed-in site's (entries, globals, links, media, settings; never accounts or form submissions): shows what changes, backs up first",
+    flags: [
+      ['--url <address>', 'another site than the one remembered ($TINYZOO_URL)'],
+      ['--only a,b', 'only this content (and the files it uses)'],
+      ['--dry-run', 'show what would change, change nothing'],
+      ['--yes', 'do not ask'],
+      ['--allow-mismatch', "the content models differ: leave out what doesn't fit"],
+      ['--allow-remote-target', 'write into a database that is not on this machine'],
+    ],
+  },
+  {
+    name: 'push',
+    summary: 'fill the signed-in site, while it has no content yet, with this one (a site going live); the site refuses otherwise',
+    flags: [
+      ['--url <address>', 'as for pull'],
+      ['--dry-run', 'show what would be sent'],
+      ['--yes', 'do not ask'],
+    ],
+  },
+  {
     name: 'model pull',
     summary: "write cms.model.json (the site's own content types) from a site; the token is $TINYZOO_TOKEN",
     flags: [
