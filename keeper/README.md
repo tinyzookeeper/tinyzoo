@@ -93,6 +93,8 @@ curl -X POST https://keeper.example.com/api/hosts/clients/builds \
 
 The build is numbered 1, 2, 3 … in its enclosure and made from the enclosure's current list (send `list` to name another one). `live: true` also marks it as the build the enclosure serves now; so does `POST /api/hosts/<id>/builds/<build>/live` later. Only a `built` build can be live. The API: `GET /api/hosts`, `POST /api/hosts` (`workspace`, `name`, `list`, `notes`), `GET`, `PATCH` and `DELETE /api/hosts/<id or slug>`, `POST /api/hosts/<id>/placements` (`address`, `design`) and `DELETE …/placements/<placement>`.
 
+**The Map in the app.** *Map* sits in the sidebar after *Versions* (not for guests), for one workspace and across every workspace. It shows a card per enclosure: its id, the tinyzoo version on the list (and the live one when it differs), the designs with their site counts, the sites as state dots, the live build and how many things need a look. Below, *Running alone* lists the sites that are in no enclosure, and the ones that name an enclosure Keeper does not know. An enclosure's page has its sites (and what is off about each), designs, builds, the action log and the host list. Owners and admins add an enclosure by pasting a host list (checked while typing), edit the list, add or remove an address, mark a built build live, rename and delete.
+
 **MCP.** `list_enclosures` and `get_enclosure` read the Map: the lists, the designs and their versions (on the list, and live), the sites, the builds and the last changes. There are no write tools for enclosures.
 
 ## Connect a site
@@ -136,6 +138,8 @@ Zimbra usually wants the sender to be the signed-in mailbox or one of its aliase
 cp keeper/.env.example keeper/.env   # fill in the secrets
 pnpm --filter tinyzoo-keeper dev     # http://localhost:3100
 ```
+
+To look at the Map with made-up data, run `pnpm --filter tinyzoo-keeper seed:map` (into the first workspace, or `-- --workspace <slug>`; safe to repeat). Keeper's checks mark the made-up sites down after two minutes.
 
 The database (`NUXT_DATABASE_URL`) is migrated when Keeper starts: the SQL ships inside the server build. The first visit asks for the first account and its workspace's name; in production it also asks for `NUXT_SETUP_TOKEN`.
 
