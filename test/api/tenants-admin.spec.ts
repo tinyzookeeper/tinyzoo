@@ -82,7 +82,7 @@ function param(name: string, source: string): string {
   if (name === '...key') return ids.mediaKey
   if (name === 'file') return source.startsWith('_brand/') ? 'admin.webmanifest' : '320.webp'
   if (name === 'id') {
-    if (source.startsWith('_media/')) return ids.media
+    if (source.startsWith('_media/') || source.startsWith('_transfer/media/')) return ids.media
     if (source.startsWith('_users/')) return t.a.users.editor
     if (source.startsWith('_auth/tokens/')) return ids.token
     if (source.startsWith('_auth/oauth/')) return UUID_NOWHERE
