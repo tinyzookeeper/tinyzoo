@@ -1,6 +1,6 @@
 // Check the content models and the plugins when the server starts: a plugin registered
 // twice, a taken name, an entity that needs a plugin that is not registered, models whose
-// plugins differ (the build registers one set for all of them), a single-mode server whose
+// plugins differ in a way the build cannot carry (it registers the union of their plugins once), a single-mode server whose
 // build has no model of its own. Every model's registry is built here (an error names the
 // model); a registry is otherwise built by the first request that needs it, which would then
 // answer 500 to everything. In production a failure stops the start with the message (the

@@ -28,7 +28,7 @@ export {
   type CmsPluginRequirement, type CmsFieldRenderer, type CmsGraphExtension, type CmsRetentionContext, type CmsRouteAccess, type CmsHttpMethod, type PluginPlan,
   type CmsPluginAppPlugin, type CmsDashboardWidget, type CmsEntityPanel,
 } from './plugin'
-export { defineModels, isCmsModels, modelsOf, modelMigrationsAsset, modelPluginsProblem, DEFAULT_MODEL, type CmsModelDef, type CmsModels } from './models'
+export { defineModels, isCmsModels, modelsOf, modelMigrationsAsset, modelPluginsProblem, modelPluginsUnion, DEFAULT_MODEL, type CmsModelDef, type CmsModels } from './models'
 export {
   CUSTOM_PREFIX, MODEL_FORMAT, DEFAULT_MODEL_LIMITS, MODEL_LABEL_MAX, MODEL_HELP_MAX, MODEL_DOC_MAX_BYTES, MODEL_PURGE_EMPTY_AFTER_MS, MODEL_DELETE_WAIT_MS, MODEL_FIELD_TYPES,
   ModelProblem, emptyModelDoc, parseModelDoc, applyModelOps, modelPurgeDue, modelTypeName, modelFieldKey, modelPagePrefix,

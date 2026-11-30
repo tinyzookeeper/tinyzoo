@@ -1,4 +1,4 @@
-import { collectPlugins, planPlugins } from './plugin'
+import { collectPlugins, planPlugins, type CmsPlugin } from './plugin'
 
 /** One content model of a build: its `cms.config` exports, and where its drizzle-kit migrations live. */
 export interface CmsModelDef {
@@ -86,31 +86,89 @@ export function modelMigrationsAsset(name: string): string {
 }
 
 /**
- * The plugins must be the same for every model of a build: the build registers their pages,
- * routes, components and texts once. Returns what is wrong, or null.
+ * The plugins a build with these models registers, and what is wrong with them, if anything.
+ *
+ * One model: its plugins, as always. Several models (experimental): the union of their plugins,
+ * in order of first appearance. A plugin in several models must have the same plan in each (the
+ * same version and what it makes the build register); two plugins that are in the same models
+ * keep their relative order. A plugin that is not in every model may only bring what can be
+ * switched off per site at run time: components, texts, hooks, the graph, server handlers.
+ * `partial` lists the models that lack each such plugin. Throws when one model's plugins
+ * cannot be collected or planned (the error names the model).
  *
  * @internal
  */
-export function modelPluginsProblem(models: Iterable<{ name: string; config: Record<string, any> }>): string | null {
-  let first: { name: string; shown: string; plan: string } | null = null
-  for (const model of models) {
-    let plan
+export function modelPluginsUnion(models: Iterable<{ name: string; config: Record<string, any> }>): { plugins: CmsPlugin[]; partial: Map<string, string[]>; problem: string | null } {
+  const list = [...models]
+  const each = list.map((model) => {
     try {
-      plan = planPlugins(collectPlugins(model.config))
+      const plugins = collectPlugins(model.config)
+      planPlugins(plugins)
+      return { name: model.name, plugins }
     }
     catch (err: any) {
       throw new Error(`the plugins of the content model "${model.name}": ${err?.message ?? err}`, { cause: err })
     }
-    const mine = { name: model.name, shown: plan.plugins.map((p) => `${p.name}@${p.version}`).join(', ') || 'none', plan: JSON.stringify(plan) }
-    if (!first) { first = mine; continue }
-    if (mine.plan === first.plan) continue
-    const same = mine.shown === first.shown
-    const sameSet = !same && [...mine.shown.split(', ')].sort().join() === [...first.shown.split(', ')].sort().join()
-    return `the content models "${first.name}" and "${mine.name}" use different plugins (${first.name}: ${first.shown}; ${mine.name}: ${mine.shown}), `
-      + 'but the build registers the plugins\' pages, routes, components and texts once, for all models. '
-      + (sameSet ? 'They are the same plugins in a different order, which changes the order the build registers them in. ' : '')
-      + (same ? 'The names and versions are equal: a plugin is registered with options that change what the build registers (pages, routes, texts…). ' : '')
-      + 'Register the same plugins, with the same options, in every model.'
+  })
+  if (each.length < 2) return { plugins: each[0]?.plugins ?? [], partial: new Map(), problem: null }
+
+  const first = new Map<string, { model: string; plugin: CmsPlugin; plan: string }>()
+  const union: CmsPlugin[] = []
+  for (const model of each) {
+    for (const p of model.plugins) {
+      const plan = JSON.stringify(planPlugins([p]))
+      const seen = first.get(p.name)
+      if (!seen) { first.set(p.name, { model: model.name, plugin: p, plan }); union.push(p); continue }
+      if (seen.plan === plan) continue
+      const same = seen.plugin.version === p.version
+      return { plugins: union, partial: new Map(), problem: `the plugin "${p.name}" differs between the content models "${seen.model}" (${p.name}@${seen.plugin.version}) and "${model.name}" (${p.name}@${p.version}): `
+        + (same ? 'the versions are equal, so it is registered with options that change what the build registers (pages, routes, texts…). ' : 'the build registers a plugin once, for all models that have it. ')
+        + 'Use the same plugin, with the same options, in every model that has it.' }
+    }
   }
-  return null
+
+  // Models that both have two plugins must list them in the same order.
+  for (let i = 0; i < each.length; i++) {
+    for (let j = i + 1; j < each.length; j++) {
+      const mine = each[i]!.plugins.map((p) => p.name)
+      const theirs = each[j]!.plugins.map((p) => p.name)
+      const a = mine.filter((n) => theirs.includes(n))
+      const b = theirs.filter((n) => mine.includes(n))
+      const at = a.findIndex((n, k) => n !== b[k])
+      if (at < 0) continue
+      return { plugins: union, partial: new Map(), problem: `the plugins "${b[at]}" and "${a[at]}" are in a different order in the content model "${each[j]!.name}" than in "${each[i]!.name}" (${a.join(', ')} against ${b.join(', ')}): `
+        + 'the build registers them once, so models that have both must list them in the same order.' }
+    }
+  }
+
+  const partial = new Map<string, string[]>()
+  for (const p of union) {
+    const lacking = each.filter((m) => !m.plugins.some((q) => q.name === p.name)).map((m) => m.name)
+    if (!lacking.length) continue
+    partial.set(p.name, lacking)
+    const plan = planPlugins([p])
+    const brings = [
+      plan.pages.length && 'admin pages', plan.navItems.length && 'nav items', plan.serverPlugins.length && 'Nitro server plugins',
+      plan.appPlugins.length && 'app plugins', plan.dashboardWidgets.length && 'dashboard widgets', plan.entityPanels.length && 'entry panels',
+      Object.keys(plan.fields).length && 'field renderers',
+    ].filter(Boolean)
+    if (brings.length) {
+      return { plugins: union, partial, problem: `the plugin "${p.name}" is not in every content model (missing from ${lacking.map((n) => `"${n}"`).join(', ')}) but brings ${brings.join(', ')}: `
+        + 'a plugin that only some models have may bring components, texts, hooks, the graph and server handlers only, because the other things cannot be switched off per site yet. '
+        + 'Add the plugin to every model, or leave it out.' }
+    }
+  }
+
+  try { planPlugins(union) }
+  catch (err: any) { throw new Error(`the plugins of the content models together: ${err?.message ?? err}`, { cause: err }) }
+  return { plugins: union, partial, problem: null }
+}
+
+/**
+ * What is wrong with the plugins of these models, or null: see `modelPluginsUnion` for the rule.
+ *
+ * @internal
+ */
+export function modelPluginsProblem(models: Iterable<{ name: string; config: Record<string, any> }>): string | null {
+  return modelPluginsUnion(models).problem
 }
