@@ -7,7 +7,10 @@ let site: { model: string } | null = null
 vi.mock('#imports', () => ({ currentCmsSite: () => site }))
 vi.mock('#tz-enclosure/server', () => ({ designs: { alpha: {}, beta: {} } }))
 
-const { designNitroApp } = await import('../../packages/cms/designs/runtime/server/state')
+// The file imports Nuxt's virtual modules, which only exist in a build: the root type check must not
+// follow it, so the path is not a literal (vitest resolves it with the mocks above).
+const statePath = '../../packages/cms/designs/runtime/server/state'
+const { designNitroApp } = (await import(/* @vite-ignore */ statePath)) as { designNitroApp: <T extends { hooks: any }>(app: T, design: string, file: string) => T }
 
 /** A hookable-like app: records what the raw hooks were asked. */
 function fakeApp() {
