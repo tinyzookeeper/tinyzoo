@@ -12,7 +12,7 @@
  * `mergeDesignOptions`, `npmrcFor`, `readDesignMeta`, the `render…` functions) and are unit tested.
  */
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, copyFileSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { createJiti } from 'jiti'
 import type { DesignEntry } from '../designs/module'
@@ -502,23 +502,39 @@ export function renderAppPackageJson(input: { id: string; dependencies: Record<s
 
 export function renderDockerfile(pm: HostPackageManager, registries: Record<string, string> | undefined): string {
   const args = Object.keys(registries ?? {}).map((s) => tokenVariable(s))
-  const install = pm === 'pnpm' ? 'RUN corepack enable && pnpm install --frozen-lockfile --ignore-workspace' : 'RUN npm ci --no-audit --no-fund'
+  const lock = pm === 'pnpm' ? 'pnpm-lock.yaml' : 'package-lock.json'
+  const install = pm === 'pnpm' ? 'RUN pnpm install --frozen-lockfile --ignore-workspace' : 'RUN npm ci --no-audit --no-fund'
   const build = pm === 'pnpm' ? 'RUN pnpm exec nuxt build' : 'RUN npx nuxt build'
   return [
-    '# Written by `tinyzoo host build` (experimental).',
+    '# Written by `tinyzoo host build` (experimental). Change the host list, not this file.',
+    '# The build context is this folder alone: the app, designs/, packs/ (every file: tarball of the list) and the lockfile.',
     '# Registry tokens are build arguments of the first stage only (docker build --build-arg NAME): the final image has none.',
     'FROM node:24-slim AS build',
     'WORKDIR /app',
+    'ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 CI=1 NODE_OPTIONS=--max-old-space-size=6144',
+    ...(pm === 'pnpm' ? ['RUN corepack enable'] : []),
     ...args.map((a) => `ARG ${a}`),
-    'COPY . .',
+    '# Dependencies first, so a change in a design\'s code reuses the installed layer.',
+    `COPY package.json ${lock} .npmrc ./`,
+    'COPY packs ./packs',
     install,
+    'COPY . .',
     build,
     '',
     'FROM node:24-slim',
     'WORKDIR /app',
-    'ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000',
+    '# Multi-tenant mode is what this image is for; the site directory and the secrets come from the environment.',
+    'ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 NUXT_CMS_TENANCY_MODE=multi NUXT_SESSION_NAME=__Host-tinyzoo',
     'COPY --from=build /app/.output ./.output',
+    '# What went into this build (the list, the resolved versions): read it with `docker run --rm <image> cat host-build.json`.',
+    'COPY --from=build /app/host-build.json ./host-build.json',
+    '# Runs as a user without a home and with a read-only file system, as on Pushbase: media go to each site\'s storage,',
+    '# uploads are staged in TMPDIR (/tmp), which must be writable.',
+    'USER 65532:65532',
     'EXPOSE 3000',
+    '# Asked by IP, the health check is the process\'s own (not a site\'s): it answers once the site directory is read.',
+    'HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \\',
+    `  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]`,
     'CMD ["node", ".output/server/index.mjs"]',
     '',
   ].join('\n')
@@ -724,10 +740,14 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
   const warnings: string[] = []
   io.log(`host "${list.id}" (experimental): ${list.designs.length} design${list.designs.length === 1 ? '' : 's'}${list.templates ? `, templates ${list.templates.designs === 'all' ? '(all)' : list.templates.designs.join(', ')}` : ''} -> ${out}`)
 
+  // A file: package is copied into the app's packs/, so the folder alone is a complete build context (a Dockerfile's).
   const specOf = (spec: string) => {
     if (!spec.startsWith('file:')) return { spec, abs: undefined }
-    const abs = resolve(listDir, spec.slice(5))
-    return { spec: `file:${relative(out, abs) || '.'}`, abs }
+    const from = resolve(listDir, spec.slice(5))
+    if (!existsSync(from)) throw new HostError(`${spec} does not exist (${from}).`)
+    const abs = join(out, 'packs', basename(from))
+    if (resolve(from) !== abs) copyFileSync(from, abs)
+    return { spec: `file:packs/${basename(from)}`, abs }
   }
   for (const scope of Object.keys(list.registries ?? {})) {
     if (!io.env[tokenVariable(scope)]) warnings.push(`$${tokenVariable(scope)} is not set: installing from ${scope}'s registry will fail if it needs a token.`)
@@ -736,6 +756,10 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
   // 1. the folder, .npmrc and the last lockfile
   mkdirSync(out, { recursive: true })
   rmSync(join(out, 'designs'), { recursive: true, force: true })
+  // packs/ holds this build's tarballs only; one the list still names that already sits there is kept.
+  const listed = new Set([list.tinyzoo, ...list.designs.map((d) => d.package)].filter((p) => p.startsWith('file:')).map((p) => basename(p.slice(5))))
+  if (existsSync(join(out, 'packs'))) for (const f of readdirSync(join(out, 'packs'))) if (!listed.has(f)) rmSync(join(out, 'packs', f), { force: true })
+  mkdirSync(join(out, 'packs'), { recursive: true })
   writeFileSync(join(out, '.npmrc'), npmrcFor(list.registries))
   const lockName = pm === 'pnpm' ? 'pnpm-lock.yaml' : 'package-lock.json'
   const recordName = pm === 'pnpm' ? 'host-build.lock.yaml' : 'host-build.lock.json'
