@@ -92,6 +92,34 @@ function seconds(name: string, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? n : fallback
 }
 
+/**
+ * Run `fn` with a database over ONE connection of `db`'s pool that has no statement time limit:
+ * neither the server's (`statement_timeout`) nor node-postgres' own (`query_timeout`). For the
+ * start-up migrations of a site in multi mode, whose pool cuts a statement after
+ * NUXT_CMS_TENANCY_STATEMENT_SECONDS (a long migration, or waiting for another replica's lock,
+ * must not be cut half way). Normal requests keep the limit: the connection is closed afterwards
+ * instead of going back to the pool, so the lifted limit never reaches one.
+ *
+ * The database given to `fn` carries no schema: raw SQL (`execute`) and transactions only. A pool
+ * without limits (single mode) is used as it is.
+ */
+export async function cmsWithoutStatementLimits<T>(db: any, fn: (db: any) => Promise<T>): Promise<T> {
+  const pool = db?.$client
+  const options = pool?.options
+  if (!pool || typeof pool.connect !== 'function' || !(options?.statement_timeout || options?.query_timeout)) return fn(db)
+  // Through the pool's own `connect`: the process's cap and the site's gate count it as any query's connection.
+  const client = await pool.connect()
+  try {
+    if (client.connectionParameters) client.connectionParameters.query_timeout = false
+    await client.query('set statement_timeout = 0')
+    return await fn(drizzle(client))
+  }
+  finally {
+    // Closed, not returned: a pooled connection must come back with the limit it left with.
+    client.release(true)
+  }
+}
+
 // The database driver: a node-postgres connection pool.
 export function createCmsDb(url: string, schema: Record<string, unknown>, opts: { multiTenant?: boolean; beforeConnect?: (pool: Pool) => Promise<CmsConnectionRoom>; gate?: CmsDatabaseGate } = {}) {
   // A request waiting for a free connection gives up after 10 s instead of hanging.

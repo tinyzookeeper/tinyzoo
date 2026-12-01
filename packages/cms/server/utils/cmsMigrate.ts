@@ -19,6 +19,7 @@
  */
 
 import { allUpgradeSteps, DEFAULT_MODEL, modelMigrationsAsset, isConnectionError, runUpgrade, sqlWithParams, type MigrationJournal, type MigrationSource } from 'tinyzoo'
+import { cmsWithoutStatementLimits } from '../db/driver'
 import { scrubError } from './cmsScrub'
 
 // Per site: in multi-tenant mode every site has its own database to migrate, and one
@@ -84,12 +85,14 @@ async function migrateOnce(): Promise<void> {
     },
   }
   const { db, reg } = useCms()
-  // Upgrade steps (tinyzoo's and the plugins') run in the same transaction and lock.
-  const result = await runUpgrade(source, (fn) => (db as any).transaction((tx: any) =>
+  // Upgrade steps (tinyzoo's and the plugins') run in the same transaction and lock. In multi mode a
+  // site's pool cuts a statement after NUXT_CMS_TENANCY_STATEMENT_SECONDS; the migrations run on a
+  // connection of their own without that limit (a long migration, or waiting for another replica's lock).
+  const result = await cmsWithoutStatementLimits(db, (unlimited) => runUpgrade(source, (fn) => unlimited.transaction((tx: any) =>
     fn(async (text, params = []) => {
       const res: any = await tx.execute(sqlWithParams(text, params))
       return res.rows ?? res
-    })), allUpgradeSteps(reg.plugins))
+    })), allUpgradeSteps(reg.plugins)))
   const ranSteps = result.steps.filter((s) => s.ran).map((s) => s.id)
   if (ranSteps.length) console.info(`[cms] ran upgrade steps: ${ranSteps.join(', ')}`)
   // One line per site that changed; "up to date" for each of many sites would only be noise.
