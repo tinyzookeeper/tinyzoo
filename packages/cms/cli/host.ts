@@ -183,6 +183,8 @@ export interface DesignInput {
   dependencies?: Record<string, string>
   /** The exact versions the design was built and checked with. */
   checkedWith?: Record<string, string>
+  /** The versions the site forced deep in its tree (its overrides); the app forces them too. */
+  overrides?: Record<string, string>
   /** What its entry of the designs module has besides what the options give (a template: its folder, the kit's layer, its stylesheets); paths relative to the app. */
   entry?: Partial<DesignEntry>
 }
@@ -200,6 +202,7 @@ export function readDesignMeta(pkg: Record<string, any>, expectedId: string, lab
     peerDependencies: isObject(pkg.peerDependencies) ? (pkg.peerDependencies as Record<string, string>) : {},
     dependencies: isObject(pkg.dependencies) ? (pkg.dependencies as Record<string, string>) : {},
     checkedWith: isObject(meta.checkedWith) ? (meta.checkedWith as Record<string, string>) : {},
+    overrides: isObject(meta.overrides) ? Object.fromEntries(Object.entries(meta.overrides).filter(([, v]) => typeof v === 'string')) as Record<string, string> : {},
   }
 }
 
@@ -475,6 +478,19 @@ export function mergeDependencies(designs: DesignInput[], base: Record<string, s
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)))
 }
 
+/** The designs' overrides, for the whole app. First one wins; a design that forces another version is named in the warnings. */
+export function mergeOverrides(designs: DesignInput[], warnings: string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  const from: Record<string, string> = {}
+  for (const d of designs) {
+    for (const [name, range] of Object.entries(d.overrides ?? {})) {
+      if (!(name in out)) { out[name] = range; from[name] = d.id }
+      else if (out[name] !== range) warnings.push(`override ${name}: "${d.id}" forces ${range}, "${from[name]}" ${out[name]}; ${out[name]} is used, so "${d.id}" builds with another version than it was checked with.`)
+    }
+  }
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)))
+}
+
 /** The share-image renderers the designs' components/OgImage files name (`Hero.satori.vue` → satori). */
 export function shareImageRenderers(designDirs: string[]): string[] {
   const found = new Set<string>()
@@ -494,7 +510,8 @@ export const DESIGN_LOCK = 'design-lock.yaml'
 
 export const BUILD_SCRIPT_ALLOWED = ['esbuild', '@parcel/watcher', 'sharp', 'vue-demi']
 
-export function renderAppPackageJson(input: { id: string; dependencies: Record<string, string>; packageManager: HostPackageManager; pnpmVersion?: string }): string {
+export function renderAppPackageJson(input: { id: string; dependencies: Record<string, string>; packageManager: HostPackageManager; pnpmVersion?: string; overrides?: Record<string, string> }, warnings: string[] = []): string {
+  const overrides = input.overrides ?? {}
   const pkg: Record<string, unknown> = {
     name: `tinyzoo-host-${input.id}`,
     private: true,
@@ -503,8 +520,14 @@ export function renderAppPackageJson(input: { id: string; dependencies: Record<s
     dependencies: input.dependencies,
   }
   if (input.packageManager === 'pnpm') {
-    pkg.pnpm = { onlyBuiltDependencies: BUILD_SCRIPT_ALLOWED }
+    pkg.pnpm = { onlyBuiltDependencies: BUILD_SCRIPT_ALLOWED, ...(Object.keys(overrides).length ? { overrides } : {}) }
     if (input.pnpmVersion) pkg.packageManager = `pnpm@${input.pnpmVersion}`
+  }
+  else {
+    // npm reads a plain `name: version`; pnpm's `parent>child` and `name@range` selectors it does not.
+    const plain = Object.fromEntries(Object.entries(overrides).filter(([name]) => /^(@[^/@]+\/)?[^/@>]+$/.test(name)))
+    for (const name of Object.keys(overrides)) if (!(name in plain)) warnings.push(`override ${name}: npm cannot read this selector; build with pnpm to keep it.`)
+    if (Object.keys(plain).length) pkg.overrides = plain
   }
   return `${JSON.stringify(pkg, null, 2)}\n`
 }
@@ -826,7 +849,7 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
   const merged = mergeDesignOptions(inputs, { id: list.id, build: new Date().toISOString().replace(/\D/g, '').slice(0, 14) })
   warnings.push(...merged.warnings)
   const dependencies = mergeDependencies(inputs, { tinyzoo: tz.abs ? tz.spec : list.tinyzoo, ...designDeps }, warnings)
-  writeFileSync(join(out, 'package.json'), renderAppPackageJson({ id: list.id, dependencies, packageManager: pm, pnpmVersion: pm === 'pnpm' ? pnpmVersion() : undefined }))
+  writeFileSync(join(out, 'package.json'), renderAppPackageJson({ id: list.id, dependencies, packageManager: pm, pnpmVersion: pm === 'pnpm' ? pnpmVersion() : undefined, overrides: mergeOverrides(inputs, warnings) }, warnings))
   writeFileSync(join(out, 'nuxt.config.ts'), renderNuxtConfig(merged))
   writeFileSync(join(out, 'cms.config.ts'), renderCmsConfig(merged.designs.map((d) => ({ id: d.id, root: d.root }))))
   mkdirSync(join(out, 'app'), { recursive: true })

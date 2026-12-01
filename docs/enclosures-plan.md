@@ -1249,10 +1249,16 @@ compare it with `move-proof.mjs` as above.
 
 **Known gaps.**
 
-- **`design pack` drops pnpm `overrides`.** Three of the five pilot sites (C, D, E) get `@nuxt/fonts`
-  1.2 only from an override in their `pnpm-workspace.yaml`; packed alone, their one-site build installs
-  @nuxt/fonts 0.14 and stops at the typefaces check (10.14). A and B list it themselves and build. Fix
-  in `design pack` (carry the overrides) or in the sites (list the dependency); not done.
+- **Overrides (fixed).** Three of the five pilot sites (C, D, E) get `@nuxt/fonts` 1.2 only from an
+  override in their `pnpm-workspace.yaml`, which `design pack` used to drop, so their one-site build
+  installed @nuxt/fonts 0.14 and stopped at the typefaces check (10.14). Now `design pack` carries the
+  site's overrides (package.json `pnpm.overrides`, `overrides`, `resolutions` and `pnpm-workspace.yaml`;
+  a `$name` is resolved, local paths are left out and named) in the design's `tinyzoo.overrides`, and
+  `host build` writes the designs' overrides into the app's `pnpm.overrides` (npm: plain names only).
+  When two designs force different versions the first wins and the build names the other; one client
+  site forces @nuxt/fonts 0.14.0, so it cannot share an app with the others until it moves to 1.2.
+  Read from all six site folders; a full one-site build of C, D and E waits for a quiet machine, with
+  the image.
 - The `--site` build folder sits inside the site's folder, so Node could find a package in the site's
   own `node_modules` that the host forgot to install: a local build can pass where the image's build
   fails. The image is the honest check.

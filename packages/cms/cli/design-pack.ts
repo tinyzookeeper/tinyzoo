@@ -175,7 +175,42 @@ const isFramework = (name: string, modules: Set<string>) => FRAMEWORK.has(name) 
  * the framework packages as peers (the host installs them once), the rest as dependencies, and the
  * `tinyzoo` field.
  */
-export function designPackageJson(pkg: Record<string, any>, input: { id: string; modules: string[]; nuxt: Record<string, unknown>; version?: string; checkedWith?: Record<string, string> }): Record<string, any> {
+/** The `overrides:` block of a pnpm-workspace.yaml: one level of `name: version` lines, quotes and comments allowed. */
+export function workspaceOverrides(yaml: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  let inside = false
+  for (const raw of yaml.split(/\r?\n/)) {
+    const line = raw.replace(/\s+#.*$/, '').replace(/^\s*#.*$/, '')
+    if (!line.trim()) continue
+    if (!/^\s/.test(line)) { inside = /^overrides:\s*$/.test(line); continue }
+    if (!inside) continue
+    const m = /^\s+(['"]?)(.+?)\1\s*:\s*(['"]?)(.*?)\3\s*$/.exec(line)
+    if (m && m[4]) out[m[2]!] = m[4]
+  }
+  return out
+}
+
+/**
+ * The versions the site forces on packages deep in its tree (pnpm `overrides` in package.json or
+ * pnpm-workspace.yaml, npm `overrides`, yarn `resolutions`): the enclosure has to force them too, or
+ * it builds with other versions than the site did. A `$name` points at the site's own range for it;
+ * local paths cannot travel and are left out, each named in `dropped`.
+ */
+export function siteOverrides(pkg: Record<string, any>, workspaceYaml?: string): { overrides: Record<string, string>; dropped: string[] } {
+  const flat = (o: unknown) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([, v]) => typeof v === 'string')) as Record<string, string>
+  const all = { ...flat(pkg.resolutions), ...flat(pkg.overrides), ...flat(pkg.pnpm?.overrides), ...(workspaceYaml ? workspaceOverrides(workspaceYaml) : {}) }
+  const own: Record<string, string> = { ...(pkg.devDependencies ?? {}), ...(pkg.dependencies ?? {}) }
+  const overrides: Record<string, string> = {}
+  const dropped: string[] = []
+  for (const [name, value] of Object.entries(all)) {
+    const range = value.startsWith('$') ? own[value.slice(1)] : value
+    if (!range || /^(workspace:|link:|file:|portal:|\.{0,2}\/)/.test(range)) { dropped.push(`${name}: ${value}`); continue }
+    overrides[name] = range
+  }
+  return { overrides, dropped }
+}
+
+export function designPackageJson(pkg: Record<string, any>, input: { id: string; modules: string[]; nuxt: Record<string, unknown>; version?: string; checkedWith?: Record<string, string>; overrides?: Record<string, string> }): Record<string, any> {
   if (typeof pkg.name !== 'string' || !pkg.name) throw new DesignPackError('package.json needs a "name".')
   const version = input.version ?? pkg.version
   if (typeof version !== 'string' || !version) throw new DesignPackError('package.json needs a "version" (the host list names it), or pass --version.')
@@ -205,7 +240,7 @@ export function designPackageJson(pkg: Record<string, any>, input: { id: string;
   out.peerDependencies = peers
   // The exact versions the site was built and checked with (its node_modules): an enclosure installs these when its designs agree.
   const checkedWith = Object.fromEntries(Object.entries(input.checkedWith ?? {}).filter(([name]) => name in peers || name in deps))
-  out.tinyzoo = { design: input.id, format: DESIGN_FORMAT, version: 1, tinyzoo: tinyzooRange, modules: input.modules, nuxt: input.nuxt, ...(Object.keys(checkedWith).length ? { checkedWith } : {}) }
+  out.tinyzoo = { design: input.id, format: DESIGN_FORMAT, version: 1, tinyzoo: tinyzooRange, modules: input.modules, nuxt: input.nuxt, ...(Object.keys(checkedWith).length ? { checkedWith } : {}), ...(Object.keys(input.overrides ?? {}).length ? { overrides: input.overrides } : {}) }
   if (!Object.keys(deps).length) delete out.dependencies
   return out
 }
@@ -316,7 +351,10 @@ export async function packDesign(args: { id?: string; out?: string; version?: st
     io.log(`package.json has no "version": the package is ${version} (pass --version to choose one)`)
   }
   const checkedWith = installedVersions(root, [...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})])
-  const newPkg = designPackageJson(pkg, { id, ...carried, version, checkedWith })
+  const workspaceYaml = join(root, 'pnpm-workspace.yaml')
+  const { overrides, dropped } = siteOverrides(pkg, existsSync(workspaceYaml) ? readFileSync(workspaceYaml, 'utf8') : undefined)
+  for (const d of dropped) io.log(`override left out (a local path cannot travel with the design): ${d}`)
+  const newPkg = designPackageJson(pkg, { id, ...carried, version, checkedWith, overrides })
 
   const stage = mkdtempSync(join(tmpdir(), 'tinyzoo-design-'))
   try {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { DesignPackError, designIdOf, designPackageJson, extractCarried } from '../../packages/cms/cli/design-pack'
-import { HostError, gitignoreLists, lockResolution, mergeDependencies, mergeDesignOptions, npmrcFor, parseHostArgs, parseHostList, portableEntry, siteHostList, readDesignMeta, renderCmsConfig, renderNuxtConfig, tokenVariable, type DesignInput } from '../../packages/cms/cli/host'
+import { DesignPackError, designIdOf, designPackageJson, extractCarried, siteOverrides, workspaceOverrides } from '../../packages/cms/cli/design-pack'
+import { HostError, gitignoreLists, lockResolution, mergeDependencies, mergeDesignOptions, mergeOverrides, renderAppPackageJson, npmrcFor, parseHostArgs, parseHostList, portableEntry, siteHostList, readDesignMeta, renderCmsConfig, renderNuxtConfig, tokenVariable, type DesignInput } from '../../packages/cms/cli/host'
 
 const list = (over: Record<string, unknown> = {}) => ({
   format: 'tinyzoo-host', version: 1, id: 'clients', tinyzoo: '1.18.0',
@@ -444,5 +444,54 @@ describe('host build --site', () => {
     expect(gitignoreLists('.tinyzoo-host*')).toBe(true)
     expect(gitignoreLists('node_modules\n.output\n')).toBe(false)
     expect(gitignoreLists(undefined)).toBe(false)
+  })
+})
+
+describe('overrides travel with a design', () => {
+  it('reads the overrides block of pnpm-workspace.yaml', () => {
+    const yaml = "packages:\n  - '.'\n# a comment\noverrides:\n  # why\n  '@nuxt/fonts': 1.2.0\n  sharp: \"^0.35.5\" # pinned\nonlyBuiltDependencies:\n  - esbuild\n"
+    expect(workspaceOverrides(yaml)).toEqual({ '@nuxt/fonts': '1.2.0', sharp: '^0.35.5' })
+    expect(workspaceOverrides('packages:\n  - "."\n')).toEqual({})
+  })
+
+  it('collects the site\'s overrides from every place, resolves $refs, leaves out local paths', () => {
+    const { overrides, dropped } = siteOverrides({
+      dependencies: { dayjs: '^1.11.0' },
+      pnpm: { overrides: { '@nuxt/fonts': '^1.2.0', dayjs: '$dayjs', local: 'link:../x' } },
+      overrides: { moment: '2.29.1', nested: { a: '1' } },
+      resolutions: { typescript: '^5.9.3' },
+    }, "overrides:\n  '@nuxt/fonts': 1.2.0\n")
+    expect(overrides).toEqual({ '@nuxt/fonts': '1.2.0', dayjs: '^1.11.0', moment: '2.29.1', typescript: '^5.9.3' })
+    expect(dropped).toEqual(['local: link:../x'])
+  })
+
+  it('writes them into the design\'s tinyzoo field, and the host reads them back', () => {
+    const pkg = designPackageJson({ name: 'alpha-web', version: '1.0.0', dependencies: { tinyzoo: '^1.18.0' } }, { id: 'alpha', modules: [], nuxt: {}, overrides: { '@nuxt/fonts': '1.2.0' } })
+    expect(pkg.tinyzoo.overrides).toEqual({ '@nuxt/fonts': '1.2.0' })
+    expect(readDesignMeta(pkg, 'alpha').overrides).toEqual({ '@nuxt/fonts': '1.2.0' })
+    const none = designPackageJson({ name: 'beta-web', version: '1.0.0', dependencies: { tinyzoo: '^1.18.0' } }, { id: 'beta', modules: [], nuxt: {} })
+    expect(none.tinyzoo.overrides).toBeUndefined()
+  })
+
+  it('merges the designs\' overrides into the app; the first wins and a clash is named', () => {
+    const warnings: string[] = []
+    const merged = mergeOverrides([
+      { ...design('alpha', {}), overrides: { '@nuxt/fonts': '1.2.0', sharp: '^0.35.5' } },
+      { ...design('beta', {}), overrides: { '@nuxt/fonts': '0.14.0' } },
+      { ...design('gamma', {}) },
+    ], warnings)
+    expect(merged).toEqual({ '@nuxt/fonts': '1.2.0', sharp: '^0.35.5' })
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain('"beta"')
+  })
+
+  it('puts them where the package manager reads them', () => {
+    const pnpm = JSON.parse(renderAppPackageJson({ id: 'x', dependencies: {}, packageManager: 'pnpm', overrides: { '@nuxt/fonts': '1.2.0' } }))
+    expect(pnpm.pnpm.overrides).toEqual({ '@nuxt/fonts': '1.2.0' })
+    const warnings: string[] = []
+    const npm = JSON.parse(renderAppPackageJson({ id: 'x', dependencies: {}, packageManager: 'npm', overrides: { '@nuxt/fonts': '1.2.0', 'a>b': '1.0.0' } }, warnings))
+    expect(npm.overrides).toEqual({ '@nuxt/fonts': '1.2.0' })
+    expect(warnings).toHaveLength(1)
+    expect(JSON.parse(renderAppPackageJson({ id: 'x', dependencies: {}, packageManager: 'pnpm' })).pnpm.overrides).toBeUndefined()
   })
 })
