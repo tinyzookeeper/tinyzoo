@@ -83,6 +83,21 @@ describe('a session belongs to its site', () => {
     expect((await tenantGet(t.b.url, '/api/health/status', '', { 'x-api-key': t.b.statusToken })).status).toBe(200)
   })
 
+  it('each site\'s status is its own, and says which parts belong to the shared app', async () => {
+    const read = async (site: { url: string; statusToken: string }) => (await tenantGet(site.url, '/api/health/status', '', { 'x-api-key': site.statusToken })).body
+    const [a, b] = [await read(t.a), await read(t.b)]
+    // The app's: one process, one start, the number of sites it serves.
+    expect(a.instance.id).toMatch(/^[0-9a-f-]{36}$/)
+    expect(b.instance.id).toBe(a.instance.id)
+    expect(b.instance.startedAt).toBe(a.instance.startedAt)
+    expect(a.host).toMatchObject({ id: expect.any(String), sites: 2 })
+    expect(b.host).toMatchObject({ id: a.host.id, sites: 2 })
+    // The site's own: its address and its database.
+    expect(a.site.publicUrl).toBe(t.a.url)
+    expect(b.site.publicUrl).toBe(t.b.url)
+    expect(a.database.bytes).toBeGreaterThan(0)
+  })
+
   it('sign-in tries on A do not lock the same address out of B', async () => {
     for (let i = 0; i < 12; i++) await tenantPost(t.a.url, '/api/cms/_auth/login', { email: 'editor@test.local', password: 'wrong password' })
     const locked = await tenantPost(t.a.url, '/api/cms/_auth/login', { email: 'editor@test.local', password: 'wrong password' })

@@ -187,6 +187,35 @@ Keeper keeps watching sites as today (Watch). It gains:
   - Run actions need their own role and token right, and every action is logged with who did it.
   - This changes Keeper's rule "Keeper never changes a site"; it waits for his decision.
 
+### 6.2 Watching sites in a shared app
+
+Keeper still watches each site of an enclosure as its own site: its address, its own status token
+(another site's token gets 401), its own content, sign-ins, server errors, database and visits. What
+the sites share is the process, so what belongs to the process is shown once, for the app:
+
+- **What the status says.** In multi mode `host` is `{ id, design, build?, sites }`: the enclosure's
+  id, the site's design, the enclosure's build when it names one, and how many sites the process
+  serves. `instance.id` is a random id made when the process starts: every site of one process
+  reports the same one. `instance` (its start, its memory against the container's limit) and `node`
+  are the app's; everything else is the site's.
+- **Memory.** Every site of the app reports the same process, read at different moments. Keeper
+  shows the fullest reading once per app ("The shared app clients: memory at 85 % of its limit",
+  with its sites), never once per site. A site's page titles it *Memory and restarts of the shared
+  app* and says that every site in it shows the same. The Map's enclosure card shows the app's
+  memory and when it last started.
+- **Restarts.** A restart of the app is a restart of each of its sites (same start, same build).
+  Keeper writes a row per site (each site's history stays right) but e-mails once per app and
+  workspace, naming the sites, at most once a day per app; *Needs you* has one row for the app.
+- **Outages.** When the app stops answering, all its sites fail the same check. The incidents stay
+  per site, marked with the app; the sites of one app that go down (or come back) in the same round
+  of checks are one e-mail per workspace ("The shared app clients is down (5 sites)"), one row in
+  *Needs you*, and one banner. A site that goes down a round later joins without a new e-mail. One
+  site of the app down alone (its own database, say) is that site's incident, as before. A site's
+  incident says which other sites of the app were down with it (the ones the reader may see by name,
+  the others counted).
+- **The MCP tools** say `app` per site and incident; `fleet_summary` lists a restart or high memory
+  once per app with its sites, and `appsDown` for apps with several sites down together.
+
 ## 7. The platform (Pushbase), as it is today
 
 Survey of 2026-11-30: wildcard names on one environment (`*.tinyzoo.site`), many names per
