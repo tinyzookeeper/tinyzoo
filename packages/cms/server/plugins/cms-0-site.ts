@@ -87,14 +87,16 @@ export default defineNitroPlugin((nitroApp) => {
   // first request. One in a database is read in the background; requests wait for the first read.
   const ready = cmsDirectoryReady().then(() => {
     const count = cmsAllSites().length
-    console.info(`[cms] multi-tenant mode: ${count} site${count === 1 ? '' : 's'} in the directory`)
+    console.info(cmsSiteAnswersAnyHost()
+      ? '[cms] multi-tenant mode: one site, made from this process\'s environment (no site directory)'
+      : `[cms] multi-tenant mode: ${count} site${count === 1 ? '' : 's'} in the directory`)
   })
   if (cmsDirectoryLoaded()) cmsAllSites()
 
   // The sign-in cookie of one site must not be plantable by a script of another site under
   // the same parent domain: the `__Host-` prefix makes browsers refuse a cookie with a Domain.
   const cookie = sessionCookieName()
-  if (!cookie.startsWith('__Host-')) {
+  if (!cookie.startsWith('__Host-') && !cmsSiteAnswersAnyHost()) {
     console.warn(`[cms] multi-tenant mode: the session cookie is named "${cookie}". Name it with the __Host- prefix `
       + '(NUXT_SESSION_NAME=__Host-tinyzoo) when the sites share a parent domain, so one site cannot set a cookie for another.')
   }
@@ -118,7 +120,8 @@ export default defineNitroPlugin((nitroApp) => {
     }
     // The operator's route is the process's own whatever host it is asked on: it lists every site.
     if (path === '/api/health/sites') return handle(event)
-    const found = host ? cmsSiteForHost(host) : null
+    // (the site made from the environment has every host, an empty one too; the others find none for it)
+    const found = cmsSiteForHost(host)
     if (!found) {
       // The liveness probe answers for the process under any host. The readiness check only when
       // asked by IP or as localhost (the platform's check): a host name that is no site (one that

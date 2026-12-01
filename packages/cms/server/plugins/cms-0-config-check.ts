@@ -65,7 +65,7 @@ export default defineNitroPlugin(() => {
     throw new Error(message)
   }
 
-  if (cmsIsMultiTenant()) {
+  if (!cmsSiteMayUseRequestOrigin()) {
     // A request's host must never reach an e-mail link when hosts choose the site.
     if (process.env.CMS_ALLOW_REQUEST_ORIGIN === '1') throw new Error('[tinyzoo] the server cannot start:\n  - CMS_ALLOW_REQUEST_ORIGIN=1 is not allowed in multi-tenant mode (links use each site\'s own address)')
     return

@@ -485,7 +485,8 @@ describe('starting in multi-tenant mode', () => {
   const refusal = (extra: Record<string, string>) => startServer('', env(extra)).then(async (server) => { await server.stop(); return 'started' }, (err) => String(err.message))
 
   it('the server does not start without a usable site directory, and says why', async () => {
-    expect(await refusal({})).toContain('set NUXT_CMS_TENANCY_FILE to its JSON file')
+    // No file and no database named: one site made from the environment, which has no database address here (tenants-environment.spec.ts).
+    expect(await refusal({})).toContain('for one site, or NUXT_CMS_TENANCY_FILE / NUXT_CMS_TENANCY_DATABASE_URL for a directory of sites')
     expect(await refusal({ NUXT_CMS_TENANCY_FILE: 'sites.json' })).toContain('must be an absolute path')
     const dir = mkdtempSync(join(tmpdir(), 'cms-tenants-bad-'))
     try {

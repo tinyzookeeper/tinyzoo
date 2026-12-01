@@ -23,7 +23,7 @@ const REFRESH_PREFIX = 'tzpr_'
 /** The site's own address: `cms.publicUrl`, or the address the request came to (never in multi-tenant mode: a site always has its address). */
 export function cmsMcpBaseUrl(event: any): string {
   const configured = String(cmsSettings().publicUrl || '').trim().replace(/\/+$/, '')
-  if (configured || cmsIsMultiTenant()) return configured
+  if (configured || !cmsSiteMayUseRequestOrigin()) return configured
   return getRequestURL(event, { xForwardedHost: true, xForwardedProto: true }).origin
 }
 

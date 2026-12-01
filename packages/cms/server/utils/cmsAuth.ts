@@ -145,7 +145,7 @@ export function adminLink(event: any, path: string): string {
   const configured = String(cmsSettings().publicUrl || '').replace(/\/+$/, '')
   if (configured) return configured + path
   // Multi-tenant mode: a site always has its own address, the request's origin is never used.
-  if (!cmsIsMultiTenant() && (import.meta.dev || process.env.NODE_ENV !== 'production' || process.env.CMS_ALLOW_REQUEST_ORIGIN === '1')) {
+  if (cmsSiteMayUseRequestOrigin() && (import.meta.dev || process.env.NODE_ENV !== 'production' || process.env.CMS_ALLOW_REQUEST_ORIGIN === '1')) {
     return getRequestURL(event).origin + path
   }
   throw createError({ statusCode: 500, statusMessage: 'cms.publicUrl (NUXT_CMS_PUBLIC_URL) must be set to send links by email' })

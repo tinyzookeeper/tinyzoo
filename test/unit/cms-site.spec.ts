@@ -358,10 +358,11 @@ describe('multi mode: the site directory', () => {
     expect(() => s.cmsSiteForHost('site-a.example')).toThrow(message)
   })
 
-  it('refuses to work without the directory file, or with a relative path to it', async () => {
+  it('refuses a relative path to the directory file, and a process with neither a file nor a site of its own environment', async () => {
     const s = await load('multi', three())
     vi.stubEnv('NUXT_CMS_TENANCY_FILE', '')
-    expect(() => s.cmsAllSites()).toThrow(/set NUXT_CMS_TENANCY_FILE/)
+    // No file and no database named: the directory is the one site of the environment (test/unit/cms-site-environment.spec.ts), which here has no database address.
+    expect(() => s.cmsAllSites()).toThrow(/NUXT_CMS_TENANCY_FILE \/ NUXT_CMS_TENANCY_DATABASE_URL/)
     vi.stubEnv('NUXT_CMS_TENANCY_FILE', 'sites.json')
     expect(() => s.cmsAllSites()).toThrow(/must be an absolute path/)
     vi.stubEnv('NUXT_CMS_TENANCY_FILE', join(dir, 'missing.json'))

@@ -20,7 +20,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import { cmsDecryptDirectorySecret, cmsEncryptDirectorySecret, cmsNormalHost, cmsSiteSettingPaths } from '../server/utils/cmsSite'
+import { camelOf, cmsDecryptDirectorySecret, cmsEncryptDirectorySecret, cmsNormalHost, cmsPublicFromEnv, cmsSiteConfigFromEnv, envPart, envValue } from '../server/utils/cmsSite'
 
 export class HostSitesError extends Error {
   /** 2 when the command was used wrongly, 1 when a check stopped it. */
@@ -49,27 +49,8 @@ export interface DirectoryRow {
   public?: Record<string, unknown>
 }
 
-/** `storage.s3.accessKeyId` → `STORAGE_S3_ACCESS_KEY_ID` (how Nuxt maps runtime config to the environment). */
-export function envPart(path: string): string {
-  return path.split('.').map((part) => part.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()).join('_')
-}
-
-/** `SITE_URL` → `siteUrl`. */
-export function camelOf(snake: string): string {
-  return snake.toLowerCase().replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase())
-}
-
-/** A value from the environment as Nuxt reads it: JSON, a number or true/false when it is one, else the text. */
-export function envValue(text: string): unknown {
-  const t = text.trim()
-  if (t === 'true') return true
-  if (t === 'false') return false
-  if (/^-?\d+(\.\d+)?$/.test(t) && String(Number(t)) === t) return Number(t)
-  if ((t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']'))) {
-    try { return JSON.parse(t) } catch { /* text */ }
-  }
-  return text
-}
+// envPart, camelOf and envValue live in cmsSite.ts (the shared app reads a site's environment with them too).
+export { camelOf, envPart, envValue }
 
 /** Back into the environment: text as it is, anything else as JSON. */
 export function envText(value: unknown): string {
@@ -128,27 +109,14 @@ export function rowFromEnv(input: {
   if (!hosts.length && /^https?:\/\//.test(publicUrl)) hosts = [cmsNormalHost(new URL(publicUrl).host)]
   if (!hosts.length) problems.push('no host name: pass --host')
 
-  const config: Record<string, any> = {}
-  const used = new Set<string>(CARRIED)
-  for (const path of cmsSiteSettingPaths) {
-    if (path === 'publicUrl') continue
-    const name = `NUXT_CMS_${envPart(path)}`
-    if (env[name] === undefined || env[name] === '') continue
-    used.add(name)
-    let at = config
-    const parts = path.split('.')
-    for (const part of parts.slice(0, -1)) at = (at[part] ??= {})
-    at[parts.at(-1)!] = envValue(env[name]!)
-  }
+  const { config, used: usedConfig } = cmsSiteConfigFromEnv(env)
+  const used = new Set<string>([...CARRIED, ...usedConfig])
   if (!config.status?.token) problems.push('the env file has no NUXT_CMS_STATUS_TOKEN: without it the site has no status in the shared app (Keeper reads it)')
   if (config.storage?.driver !== 's3' && !config.storage?.local?.dir) problems.push('the env file names no place for the site\'s files: NUXT_CMS_STORAGE_LOCAL_DIR (or NUXT_CMS_STORAGE_DRIVER=s3 with its NUXT_CMS_STORAGE_S3_* settings). In a shared app a site has no default folder')
 
-  let publicSettings: Record<string, unknown> = {}
-  for (const [name, value] of Object.entries(env)) {
-    if (!name.startsWith('NUXT_PUBLIC_') || value === '') continue
-    used.add(name)
-    publicSettings[camelOf(name.slice('NUXT_PUBLIC_'.length))] = envValue(value)
-  }
+  const fromEnv = cmsPublicFromEnv(env)
+  for (const name of fromEnv.used) used.add(name)
+  let publicSettings: Record<string, unknown> = fromEnv.public
   if (input.publicSettings) publicSettings = { ...input.publicSettings }
 
   const notCarried: string[] = []

@@ -21,7 +21,7 @@ function configuredSiteUrl(): boolean {
 export default defineEventHandler((event) => {
   if (import.meta.dev || process.env.NODE_ENV !== 'production' || !SITEMAP_ROUTE.test(event.path || '')) return
   // A site of the directory always has an address (the directory requires it).
-  if (cmsIsMultiTenant()) return
+  if (!cmsSiteMayUseRequestOrigin()) return
   if (configured() === undefined) configured.set(configuredSiteUrl())
   if (!configured()) throw createError({ statusCode: 404, statusMessage: 'Not found' })
 })
