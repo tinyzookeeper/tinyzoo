@@ -28,7 +28,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@iconify-json/lucide": "^1.2.114",
+    "@iconify-json/lucide": "^1.2.155",
     "drizzle-kit": "^0.31.11",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
