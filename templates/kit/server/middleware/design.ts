@@ -1,16 +1,9 @@
-// The design a site is drawn in is its content model: a Photographer site is drawn with
-// Photographer's components. Put on the request for the app, which reads it while it draws the
-// page on the server (app/plugins/design.ts), and for the handlers a design brings, which answer
-// only on that design's sites (the kit's module wraps them). A template's own build has one
-// design and needs nothing; only the one app runs in multi-tenant mode.
-//
-// Beside it, the page prefixes of the site's own types (`/kurzy/<slug>` → `custom_course`), so the
+// The page prefixes of the site's own types (`/kurzy/<slug>` → `custom_course`), so the
 // app knows without another request that such an address is an entry of one of them
 // (useSitePage). Only for a page: a visible type with pages that the site's model holds; none
 // with the feature off.
 export default defineEventHandler(async (event) => {
   if (!cmsIsMultiTenant() || !event.context.cmsSite) return
-  event.context.siteDesign = cmsSiteModel().name
   const path = event.path || ''
   if (path.startsWith('/api/') || path.startsWith('/_')) return
   event.context.siteCustomPages = await customPagesOfSite()

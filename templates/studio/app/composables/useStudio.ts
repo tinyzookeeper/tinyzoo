@@ -61,6 +61,7 @@ export async function useStudio() {
   }
 }
 
+// tinyzoo: shared-ok the browser's only: changed in onMounted, which never runs on the server
 let ticking = false
 
 /**

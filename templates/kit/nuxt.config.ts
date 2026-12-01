@@ -14,9 +14,11 @@
 // and `ENTRY_PAGES` (app/utils/site.ts), one stylesheet and one folder of components per look.
 //
 // In the kit's own files `~` and `~~` are the kit's folders, so the template's files are named
-// `#site/…` (its root: `#site/looks`, `#site/app/lib/cms-content`). The kit's module (module.ts)
-// tells the website which design draws it: the template's own, or in the one app (templates/app)
-// the one the site's content model names.
+// `#site/…` (its root: `#site/looks`, `#site/app/lib/cms-content`). The template tells the kit which
+// design draws it in its app/plugins/design.ts (`defineTemplateDesign`).
+//
+// In an enclosure (tinyzoo's designs module, the one app templates/app) the kit's folder is not a
+// layer of the app: each template is a design that extends it (designs.ts, module.ts).
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 

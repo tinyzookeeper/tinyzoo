@@ -3,7 +3,7 @@
 // .prose-look, or a plain text (a value of the entry, several lines kept) with the words before and
 // after a number. One root element. A text that shows nothing (only while editing) is a placeholder.
 // A text with its own text is marked for the editor in the preview (cmsField).
-import type { CardText } from '../utils/card'
+import type { CardText } from '../../utils/card'
 
 defineProps<{ block: CardText; index?: number }>()
 </script>

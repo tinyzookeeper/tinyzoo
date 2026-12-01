@@ -60,11 +60,9 @@ describe('the kit\'s sections: the blocks', () => {
     expect(wrong).toEqual([])
   })
 
-  it('are drawn by components the kit\'s module registers for every design', () => {
-    const module = readFileSync(join(repoRoot, 'templates', 'kit', 'module.ts'), 'utf8')
+  it('are drawn by components in the kit\'s components/global/, which every design gets', () => {
     for (const name of ['BlockSectionTextPicture', 'BlockSectionCards', 'BlockSectionQuestions', 'BlockSectionLayout', 'BlockCustomEntries', 'BlockCustomChosen', 'KitLayoutHeading', 'KitLayoutText', 'KitLayoutPicture', 'KitLayoutButton', 'KitLayoutGroup']) {
-      expect(module).toContain(`'${name}'`)
-      expect(existsSync(join(repoRoot, 'templates', 'kit', 'app', 'components', `${name}.vue`))).toBe(true)
+      expect(existsSync(join(repoRoot, 'templates', 'kit', 'app', 'components', 'global', `${name}.vue`)), name).toBe(true)
     }
   })
 })
@@ -423,7 +421,7 @@ describe('the settings of the other sections', () => {
 })
 
 describe('layout: how it is drawn', () => {
-  const kit = (file: string) => readFileSync(join(repoRoot, 'templates', 'kit', 'app', 'components', file), 'utf8')
+  const kit = (file: string) => readFileSync(join(repoRoot, 'templates', 'kit', 'app', 'components', 'global', file), 'utf8')
 
   it('draws its lists with <CmsBlocks prefix="KitLayout">, in the section and in a group', () => {
     expect(kit('BlockSectionLayout.vue')).toContain('<CmsBlocks :blocks="plan.items" prefix="KitLayout" />')

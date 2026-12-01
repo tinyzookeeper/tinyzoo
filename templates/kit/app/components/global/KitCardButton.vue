@@ -4,7 +4,7 @@
 // nothing (only while editing) is a dashed outline of a button with its text or the words; in the sample
 // card, or with no link, the look's button drawn as a non-link. Its text is marked for the editor in
 // the preview (cmsField), so it is typed in the page.
-import type { CardButton } from '../utils/card'
+import type { CardButton } from '../../utils/card'
 
 defineProps<{ block: CardButton; index?: number }>()
 const typeName = useCmsEditingLabel('button')

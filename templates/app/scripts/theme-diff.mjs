@@ -150,7 +150,7 @@ const main = () => {
     process.exit(2)
   }
   const cssDir = join(templates, id, 'app/assets/css')
-  const appMain = join(templates, 'app/app/assets/css/main.css')
+  const appMain = join(templates, 'kit/styles/templates.css')
   const appText = readFileSync(appMain, 'utf8')
   // What a token is in the app: its @theme's value, or else Tailwind's own.
   const app = new Map([...tailwindDefaults(join(templates, 'app')), ...parseMainCss(appText).theme])

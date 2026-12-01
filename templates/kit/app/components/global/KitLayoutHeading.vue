@@ -5,7 +5,7 @@
 // editor in the preview can mark it. Empty (only while editing): its name in the admin's language
 // ("Nadpis"), quiet, in the look's heading type and size; a quiet bar when the admin gave no name.
 // Its text is marked for the editor in the preview (cmsField), so it is typed right in the page.
-import type { LayoutHeading } from '../utils/layout'
+import type { LayoutHeading } from '../../utils/layout'
 
 const props = defineProps<{ block: LayoutHeading; index?: number }>()
 const ghost = useCmsEditingLabel('heading')

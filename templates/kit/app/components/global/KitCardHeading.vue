@@ -3,7 +3,7 @@
 // the look's .prose-look, so it takes the look's heading type; its size is one of three steps. One
 // root element. A heading that shows nothing (only while editing) is a placeholder with its words.
 // A heading with its own text is marked for the editor in the preview (cmsField), so it is typed in the page.
-import type { CardHeading } from '../utils/card'
+import type { CardHeading } from '../../utils/card'
 
 defineProps<{ block: CardHeading; index?: number }>()
 </script>

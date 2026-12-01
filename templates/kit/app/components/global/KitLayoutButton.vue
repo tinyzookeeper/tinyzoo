@@ -3,7 +3,7 @@
 // look's main button (KitSectionButton). One root element. Without its text or its link (only while
 // editing): a dashed outline of a button with its text, or with its name in the admin's language
 // ("Tlačítko"), quiet. Its text is marked for the editor in the preview (cmsField), so it is typed in the page.
-import type { LayoutButton } from '../utils/layout'
+import type { LayoutButton } from '../../utils/layout'
 
 defineProps<{ block: LayoutButton; index?: number }>()
 const ghost = useCmsEditingLabel('button')

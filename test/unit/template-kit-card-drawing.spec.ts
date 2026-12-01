@@ -1,11 +1,13 @@
 // How a list with a card of its own (BlockSectionList, KitCard*) is drawn: read from the components' source,
 // as the layout section's drawing is in template-kit-sections.spec.ts. What is drawn from what is in template-kit-card.spec.ts.
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const repoRoot = join(__dirname, '..', '..')
-const kit = (file: string) => readFileSync(join(repoRoot, 'templates', 'kit', 'app', 'components', file), 'utf8')
+// The blocks are in components/global/ (named without the folder, which is how the designs module registers them); the rest in components/.
+const components = join(repoRoot, 'templates', 'kit', 'app', 'components')
+const kit = (file: string) => readFileSync(existsSync(join(components, 'global', file)) ? join(components, 'global', file) : join(components, file), 'utf8')
 const CARD_BLOCKS = ['KitCardHeading', 'KitCardText', 'KitCardPicture', 'KitCardButton', 'KitCardGroup']
 
 describe('card list: how it is drawn', () => {
@@ -46,12 +48,9 @@ describe('card list: how it is drawn', () => {
     expect(kit('BlockSectionList.vue')).toContain('cardListClasses(plan, cards)')
   })
 
-  it('registers the section and the five small blocks globally', () => {
-    const module = readFileSync(join(repoRoot, 'templates', 'kit', 'module.ts'), 'utf8')
-    expect(module).toMatch(/const KIT_BLOCKS = \[[^\]]*'BlockSectionList'/)
-    const cards = module.match(/const KIT_CARD_BLOCKS = \[([^\]]*)\]/)?.[1] ?? ''
-    for (const name of CARD_BLOCKS) expect(cards, name).toContain(`'${name}'`)
-    expect(module).toMatch(/\.\.\.KIT_CARD_BLOCKS\][\s\S]{0,200}global: true/)
+  it('keeps the section and the five small blocks in components/global/ (every design gets them by their names)', () => {
+    expect(existsSync(join(components, 'global', 'BlockSectionList.vue'))).toBe(true)
+    for (const name of CARD_BLOCKS) expect(existsSync(join(components, 'global', `${name}.vue`)), name).toBe(true)
   })
 
   it('writes the data-kit-card marks only while editing', () => {

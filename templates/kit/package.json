@@ -3,19 +3,22 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "What the hosted templates share: looks and colour presets, the headless website form, seed helpers.",
+  "description": "What the hosted templates share: the website's frame (a layer), looks and colour presets, the headless website form, seed helpers, and how a template is carried in an enclosure.",
   "exports": {
     "./looks": "./looks.ts",
     "./sections": "./sections.ts",
     "./seed": "./seed.ts",
     "./fonts": "./fonts.ts",
+    "./designs": "./designs.ts",
+    "./design": "./app/utils/design.ts",
+    "./module": "./module.ts",
     "./layer": "./nuxt.config.ts"
   },
   "dependencies": {
     "@nuxt/kit": "^4.6.4",
+    "@nuxt/ui": "^4.0.0",
     "@tailwindcss/node": "4.3.1",
-    "magic-string": "^0.30.21",
-    "scule": "^1.3.0",
+    "tailwindcss": "^4.3.1",
     "tinyzoo": "workspace:*",
     "unimport": "^7.0.3"
   },

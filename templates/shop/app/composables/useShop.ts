@@ -42,6 +42,7 @@ export async function useShop() {
   }
 }
 
+// tinyzoo: shared-ok the browser's only: changed in onMounted, which never runs on the server
 let ticking = false
 /**
  * What the hours say about now, from the visitor's clock. It is null until the page is drawn in

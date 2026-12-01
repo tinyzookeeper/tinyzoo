@@ -3,7 +3,7 @@
 // its shape (its own when original), with the look's corners. One root element. Empty (only while
 // editing): a frame of its shape with a picture icon. The picture is marked for the editor in the preview
 // (cmsField): a click brings its field into view in the admin's panel, a double click opens the chooser.
-import type { LayoutPicture } from '../utils/layout'
+import type { LayoutPicture } from '../../utils/layout'
 
 defineProps<{ block: LayoutPicture; index?: number }>()
 </script>

@@ -1,223 +1,154 @@
-import { createRequire } from 'node:module'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import {
-  checkDesigns, componentName, guardCode, handlerRoute, pascalId, rewriteComponents, scanDesign,
-  type DesignScan,
-} from '../../templates/kit/design-build'
-import { mergeFonts, ownFonts, unionWeights, type DesignFonts } from '../../templates/kit/fonts'
+import { checkDesigns, scanDesign, withLayers } from '../../packages/cms/designs/scan'
+import { mergeFontOptions } from '../../packages/cms/designs/fonts'
+import { enclosureFonts, kitDir, lookIds, templateDesign, TEMPLATES_STYLESHEET } from '../../templates/kit/designs'
+import { ownFonts, type DesignFonts } from '../../templates/kit/fonts'
+import { checkTemplates } from '../../templates/kit/module'
 import photographerFonts from '../../templates/photographer/fonts'
 import weddingFonts from '../../templates/wedding/fonts'
 import restaurantFonts from '../../templates/restaurant/fonts'
 // @ts-expect-error plain .mjs without types
 import { designCss, fontAdvice, parseMainCss, tailwindDefaults } from '../../templates/app/scripts/theme-diff.mjs'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
-// magic-string is a dependency of the kit, not of the repo root.
-const MagicString = createRequire(new URL('../../templates/kit/package.json', import.meta.url))('magic-string') as new (code: string) => Parameters<typeof rewriteComponents>[0]
-
-// How the one app reads a template's folder as a design (templates/kit/design-build.ts, fonts.ts)
-// and writes a design's own stylesheet (templates/app/scripts/theme-diff.mjs). No Nuxt, no database.
+// How the one app reads a template's folder as a design of tinyzoo's designs module (templates/kit/designs.ts,
+// module.ts, fonts.ts; the generic scan is tested in designs-scan.spec.ts) and writes a design's own
+// stylesheet (templates/app/scripts/theme-diff.mjs). No Nuxt, no database.
 
 const folder = (id: string) => fileURLToPath(new URL(`../../templates/${id}`, import.meta.url))
 
-describe('names of designs and components', () => {
-  it('turns a design id into Pascal case', () => {
-    expect(pascalId('sports-club')).toBe('SportsClub')
-    expect(pascalId('photographer')).toBe('Photographer')
-    expect(pascalId('car-service')).toBe('CarService')
+describe('a template as a design', () => {
+  const entry = templateDesign('photographer')
+
+  it('finds the looks of a template: the folders of its components but global', () => {
+    expect(lookIds(folder('photographer'))).toEqual(['atelier', 'negativ', 'zapisnik'])
+    expect(lookIds(join(tmpdir(), 'tz-no-such-template'))).toEqual([])
   })
 
-  it('names a component as Nuxt would, prefixed by its look', () => {
-    expect(componentName('atelier/Hero.vue')).toBe('AtelierHero')
-    expect(componentName('sports-club/Hero.vue')).toBe('SportsClubHero')
-    expect(componentName('atelier/index.vue')).toBe('Atelier')
+  it('has its own folder, the kit as its layer and the stylesheet every template shares', () => {
+    expect(entry.id).toBe('photographer')
+    expect(entry.root).toBe(folder('photographer'))
+    expect(entry.layers).toEqual([kitDir])
+    expect(entry.css).toEqual([TEMPLATES_STYLESHEET])
+    expect(existsSync(join(entry.root, 'looks.ts'))).toBe(true)
+    for (const dir of [...entry.layers, entry.root]) expect(existsSync(dir), dir).toBe(true)
+    for (const file of entry.css) expect(existsSync(file), file).toBe(true)
   })
 
-  it('does not prefix a name twice, and leaves global and root components bare', () => {
-    expect(componentName('atelier/AtelierHero.vue')).toBe('AtelierHero')
-    expect(componentName('global/BlockHero.vue')).toBe('BlockHero')
-    expect(componentName('LookEntry.vue')).toBe('LookEntry')
-  })
-})
-
-describe('server handler routes', () => {
-  it('reads the address and method the way Nitro does', () => {
-    expect(handlerRoute('gift/[id]/reserve.post.ts', 'api')).toEqual({ route: '/api/gift/:id/reserve', method: 'post' })
-    expect(handlerRoute('index.get.ts', 'api')).toEqual({ route: '/api', method: 'get' })
-    expect(handlerRoute('robots.txt.get.ts', 'routes')).toEqual({ route: '/robots.txt', method: 'get' })
-  })
-
-  it('turns a catch-all into a wildcard with no method', () => {
-    expect(handlerRoute('[...slug].ts', 'routes')).toEqual({ route: '/**:slug', method: undefined })
-  })
-})
-
-describe('reading a real template folder', () => {
-  const photographer = scanDesign('photographer', folder('photographer'))
-  const wedding = scanDesign('wedding', folder('wedding'))
-
-  it('finds the looks, blocks and parts of the photographer template', () => {
-    expect(photographer.looks).toEqual(['atelier', 'negativ', 'zapisnik'])
-    expect(photographer.components.filter((c) => c.kind === 'block')).toHaveLength(10)
-    expect(photographer.components.filter((c) => c.kind === 'part')).toHaveLength(45)
-    expect(photographer.components.filter((c) => c.kind === 'root').map((c) => c.name)).toContain('LookEntry')
-  })
-
-  it('has a stylesheet for each look, no handlers, nothing unsupported', () => {
-    for (const look of photographer.looks) expect(photographer.css[look]).toMatch(new RegExp(`${look}\\.css$`))
-    expect(photographer.handlers).toEqual([])
-    expect(photographer.unsupported).toEqual([])
-  })
-
-  it('knows the look and part of every part, and names blocks with Block', () => {
-    for (const c of photographer.components.filter((c) => c.kind === 'part')) {
-      expect(c.look).toBeTruthy()
-      expect(c.part).toBeTruthy()
+  it('names a stylesheet for each look, and each is a file', () => {
+    expect(Object.keys(entry.stylesheets)).toEqual(['atelier', 'negativ', 'zapisnik'])
+    for (const [look, file] of Object.entries(entry.stylesheets)) {
+      expect(file).toBe(join(folder('photographer'), 'app', 'assets', 'css', `${look}.css`))
+      expect(existsSync(file), file).toBe(true)
     }
-    for (const c of photographer.components.filter((c) => c.kind === 'block')) expect(c.name.startsWith('Block')).toBe(true)
+  })
+
+  it('names the typefaces only when it is given them, and reads templates from another folder', () => {
+    expect(entry).not.toHaveProperty('fonts')
+    const fonts = templateDesign('photographer', photographerFonts as DesignFonts).fonts!
+    expect(fonts).toEqual((photographerFonts as DesignFonts).families.map((f) => f.name))
+    const other = templateDesign('x', undefined, '/somewhere/templates')
+    expect(other.root).toBe('/somewhere/templates/x')
+    expect(other.stylesheets).toEqual({})
+    expect(other.layers).toEqual([kitDir])
+  })
+
+  it('scans with the kit as its layer: the kit\'s blocks and parts, its pages, no problems', () => {
+    const photographer = withLayers(scanDesign('photographer', entry.root), [scanDesign('kit', kitDir)])
+    expect(photographer.layers).toEqual([kitDir])
+    expect(photographer.problems).toEqual([])
+    const names = photographer.components.map((c) => c.name)
+    expect(names).toEqual(expect.arrayContaining(['BlockSectionList', 'KitCardText', 'LookEntry', 'LookPart', 'AtelierHero']))
+    expect(photographer.components.filter((c) => c.kind === 'block').map((c) => c.name)).toContain('BlockSectionLayout')
+    expect(photographer.pages.map((p) => p.path).sort()).toEqual(['/', '/:slug(.*)*'])
+    expect(photographer.handlers).toEqual([])
+    // The template's own plugin (the design the kit draws the site in) is there.
+    expect(photographer.plugins.map((p) => p.name)).toContain('design')
   })
 
   it('finds the wedding gift handler', () => {
+    const wedding = scanDesign('wedding', folder('wedding'))
     expect(wedding.handlers).toHaveLength(1)
     expect(wedding.handlers[0]).toMatchObject({ route: '/api/gift/:id/reserve', method: 'post' })
   })
 
-  it('finds no errors when photographer and wedding are built together', () => {
-    expect(checkDesigns([photographer, wedding]).errors).toEqual([])
+  it('finds no errors when the templates are built together, sharing the kit\'s files', () => {
+    const kit = scanDesign('kit', kitDir)
+    const scans = ['photographer', 'wedding', 'restaurant'].map((id) => withLayers(scanDesign(id, folder(id)), [kit]))
+    expect(checkDesigns(scans).errors).toEqual([])
   })
 })
 
-describe('checking designs before they are built together', () => {
-  const design = (over: Partial<DesignScan> & { id: string }): DesignScan => ({
-    root: `/x/${over.id}`,
-    components: [],
-    looks: ['one'],
-    css: { one: '/x/one.css' },
-    handlers: [],
-    unsupported: [],
-    ...over,
-  })
-  const part = (look: string, name: string) => ({ name: look + name, file: `/x/${look}/${name}.vue`, kind: 'part' as const, look, part: name })
+describe('checking the templates that are carried together', () => {
+  // A template folder made here: looks.ts, the design plugin, a look with its parts and stylesheet.
+  const base = mkdtempSync(join(tmpdir(), 'tz-templates-'))
+  afterAll(() => rmSync(base, { recursive: true, force: true }))
+  const write = (root: string, file: string, text = '') => { mkdirSync(dirname(join(root, file)), { recursive: true }); writeFileSync(join(root, file), text) }
+  let n = 0
+  function make(over: { looks?: Record<string, string[]>; noLooksTs?: boolean; noPlugin?: boolean; noCss?: string[] } = {}) {
+    const root = join(base, `t${++n}`)
+    if (!over.noLooksTs) write(root, 'looks.ts', 'export default {}')
+    if (!over.noPlugin) write(root, 'app/plugins/design.ts', 'export default () => {}')
+    const stylesheets: Record<string, string> = {}
+    write(root, 'app/components/global/BlockX.vue', '<template><div /></template>')
+    for (const [look, parts] of Object.entries(over.looks ?? { one: ['Hero'] })) {
+      for (const part of parts) write(root, `app/components/${look}/${part}.vue`, '<template><div /></template>')
+      stylesheets[look] = join(root, 'app/assets/css', `${look}.css`)
+      if (!over.noCss?.includes(look)) write(root, `app/assets/css/${look}.css`, '')
+    }
+    return { id: `t${n}`, root, stylesheets }
+  }
 
-  it('stops when a look is in two designs', () => {
-    const { errors } = checkDesigns([design({ id: 'a' }), design({ id: 'b' })])
-    expect(errors.join('\n')).toContain('the look "one" is in two designs')
-  })
-
-  it('stops when a look has no stylesheet', () => {
-    const { errors } = checkDesigns([design({ id: 'a', css: {} })])
-    expect(errors.join('\n')).toContain('no stylesheet')
-  })
-
-  it('stops when two designs answer the same method and route', () => {
-    const handlers = [{ file: '/x/h.ts', route: '/api/gift', method: 'post' }]
-    const { errors } = checkDesigns([
-      design({ id: 'a', handlers }),
-      design({ id: 'b', looks: ['two'], css: { two: '/x/two.css' }, handlers }),
-    ])
-    expect(errors.join('\n')).toContain('two designs answer post /api/gift')
+  it('accepts a template with looks, a design plugin and a stylesheet for each look', () => {
+    expect(checkTemplates([make()])).toEqual({ errors: [], warnings: [] })
   })
 
-  it('stops on an id with capitals or a leading digit', () => {
-    expect(checkDesigns([design({ id: 'Sports' })]).errors).toHaveLength(1)
-    expect(checkDesigns([design({ id: '1club' })]).errors).toHaveLength(1)
+  it('stops when looks.ts or the design plugin is missing, or there is no look', () => {
+    expect(checkTemplates([make({ noLooksTs: true })]).errors.join('\n')).toContain('looks.ts is missing')
+    expect(checkTemplates([make({ noPlugin: true })]).errors.join('\n')).toContain('app/plugins/design.ts is missing')
+    expect(checkTemplates([make({ looks: {} })]).errors.join('\n')).toContain('no look')
+  })
+
+  it('stops when a look has no stylesheet, named or on disk', () => {
+    expect(checkTemplates([make({ noCss: ['one'] })]).errors.join('\n')).toContain('the look "one" has no stylesheet')
+    const t = make()
+    expect(checkTemplates([{ ...t, stylesheets: {} }]).errors.join('\n')).toContain('the look "one" has no stylesheet')
+  })
+
+  it('stops when one look is in two templates', () => {
+    expect(checkTemplates([make(), make()]).errors.join('\n')).toContain('the look "one" is in two designs')
   })
 
   it('only warns when one look lacks a part another look has', () => {
-    const { errors, warnings } = checkDesigns([design({
-      id: 'a',
-      looks: ['one', 'two'],
-      css: { one: '/x/1.css', two: '/x/2.css' },
-      components: [part('one', 'Hero'), part('one', 'Footer'), part('two', 'Hero')],
-    })])
+    const { errors, warnings } = checkTemplates([make({ looks: { one: ['Hero', 'Footer'], two: ['Hero'] } })])
     expect(errors).toEqual([])
     expect(warnings.join('\n')).toContain('the look "two" has no Footer.vue')
   })
 
-  it('stops on a server folder the one app does not carry', () => {
-    const { errors } = checkDesigns([design({ id: 'a', unsupported: ['server/plugins'] })])
-    expect(errors.join('\n')).toContain('server/plugins')
+  it('accepts the real templates together', () => {
+    const ids = ['photographer', 'wedding', 'restaurant', 'sports-club', 'development']
+    const { errors } = checkTemplates(ids.map((id) => templateDesign(id)))
+    expect(errors).toEqual([])
   })
 })
 
-describe('turning a design\'s own components into imports', () => {
-  const own = new Map([['AtelierWordmark', '/x/atelier/Wordmark.vue']])
-
-  it('imports an own component and leaves Nuxt\'s alone', () => {
-    const code = 'const _component_AtelierWordmark = _resolveComponent("AtelierWordmark")\nconst _component_LookPart = _resolveComponent("LookPart")'
-    const s = new MagicString(code)
-    expect(rewriteComponents(s, code, own, 'a.vue')).toBe(true)
-    const out = s.toString()
-    expect(out.startsWith('import __tz_component_0 from "/x/atelier/Wordmark.vue";')).toBe(true)
-    expect(out).toContain('_component_AtelierWordmark = __tz_component_0')
-    expect(out).toContain('_resolveComponent("LookPart")')
-    expect(out).not.toContain('_resolveComponent("AtelierWordmark")')
-  })
-
-  it('imports a component used twice only once', () => {
-    const code = 'const a = _resolveComponent("AtelierWordmark")\nconst b = _resolveComponent("AtelierWordmark")'
-    const s = new MagicString(code)
-    rewriteComponents(s, code, own, 'a.vue')
-    expect(s.toString().match(/^import /gm)).toHaveLength(1)
-    expect(s.toString().match(/= __tz_component_0/g)).toHaveLength(2)
-  })
-
-  it('also rewrites a call with a second argument', () => {
-    const code = 'const a = resolveComponent("AtelierWordmark", true)'
-    const s = new MagicString(code)
-    expect(rewriteComponents(s, code, own, 'a.vue')).toBe(true)
-    expect(s.toString()).toContain('a = __tz_component_0')
-  })
-
-  it('changes nothing when the code uses none of them', () => {
-    const code = 'const a = _resolveComponent("LookPart")'
-    const s = new MagicString(code)
-    expect(rewriteComponents(s, code, own, 'a.vue')).toBe(false)
-    expect(s.toString()).toBe(code)
-  })
-
-  it('refuses a lazy name of an own component', () => {
-    for (const name of ['LazyAtelierWordmark', 'LazyIdleAtelierWordmark']) {
-      const code = `const a = _resolveComponent("${name}")`
-      expect(() => rewriteComponents(new MagicString(code), code, own, 'a.vue')).toThrow(/lazily/)
-    }
-  })
-})
-
-describe('the guard in front of a design\'s handler', () => {
-  const code = guardCode('wedding', '/abs/reserve.post.ts')
-
-  it('imports from #imports and the handler, and checks the site\'s design', () => {
-    expect(code).toContain("from '#imports'")
-    expect(code).toContain('import handler from "/abs/reserve.post.ts"')
-    expect(code).toContain('event.context.siteDesign !== "wedding"')
-  })
-
-  it('has no template literal (a "/" inside one breaks Nitro\'s auto-imports)', () => {
-    expect(code).not.toContain('`')
-  })
-})
-
-describe('merging typefaces', () => {
-  it('takes the union of weights, or one range over all', () => {
-    expect(unionWeights([400, 500], [400, 500, 700])).toEqual([400, 500, 700])
-    expect(unionWeights(['300 500'], ['300 500'])).toEqual(['300 500'])
-    expect(unionWeights([400], ['400 900'])).toEqual(['400 900'])
-    expect(unionWeights([700, 400], [500])).toEqual([400, 500, 700])
-  })
-
-  const merged = mergeFonts([photographerFonts, weddingFonts, restaurantFonts] as DesignFonts[])
+describe('merging the templates\' typefaces', () => {
+  const sources = [['photographer', photographerFonts], ['wedding', weddingFonts], ['restaurant', restaurantFonts]]
+    .map(([id, value]) => ({ id: id as string, value: enclosureFonts(value as DesignFonts) }))
+  const warnings: string[] = []
+  const merged = mergeFontOptions(sources, warnings) as { families: { name: string; weights: (number | string)[]; styles?: string[]; global?: boolean }[]; defaults: { preload: boolean }; google?: { experimental: { variableAxis: Record<string, Record<string, string[][]>> } } }
   const family = (name: string) => merged.families.find((f) => f.name === name)!
 
-  it('makes no family global and preloads nothing', () => {
+  it('makes a design\'s families not global and preloads nothing', () => {
+    expect(enclosureFonts(photographerFonts as DesignFonts).families.every((f) => f.global === false)).toBe(true)
     expect(merged.families.every((f) => f.global === false)).toBe(true)
     expect(merged.defaults.preload).toBe(false)
   })
 
-  it('lists each family once, with the weights of every design that uses it', () => {
+  it('lists each family once, with the weights of every template that uses it', () => {
     const names = merged.families.map((f) => f.name)
     expect(new Set(names).size).toBe(names.length)
     expect(family('Hanken Grotesk').weights).toEqual([400, 500, 700])
@@ -225,7 +156,7 @@ describe('merging typefaces', () => {
     expect(family('Newsreader').styles).toEqual(['normal', 'italic'])
   })
 
-  it('keeps the variable axes of every design', () => {
+  it('keeps the variable axes of every template', () => {
     const axes = merged.google!.experimental.variableAxis
     expect(axes.Archivo!.wdth).toEqual([['62', '125']])
     expect(axes.Newsreader!.opsz).toEqual([['6', '72']])
@@ -233,25 +164,11 @@ describe('merging typefaces', () => {
     expect(axes.Anybody!.wdth).toEqual([['50', '150']])
   })
 
-  it('spans the smallest to the largest value when designs differ on an axis', () => {
-    const f = (range: [string, string]): DesignFonts => ({
-      families: [{ name: 'Archivo', provider: 'google', weights: [400] }],
-      variableAxis: { Archivo: { wdth: [range] } },
-    })
-    const out = mergeFonts([f(['62', '100']), f(['75', '125'])])
-    expect(out.google!.experimental.variableAxis.Archivo!.wdth).toEqual([['62', '125']])
+  it('has nothing to warn about for the real templates', () => {
+    expect(warnings).toEqual([])
   })
 
-  // A family that names no styles is fetched in @nuxt/fonts' default ones; asking for only the
-  // normal style would fetch other files and draw the letters differently.
-  it('names no styles for a family no design names styles for, and adds the default ones where one design names none', () => {
-    const jost = (styles?: ('normal' | 'italic')[]): DesignFonts => ({ families: [{ name: 'Jost', provider: 'google', weights: [400, 500], ...(styles ? { styles } : {}) }] })
-    expect(mergeFonts([jost(), jost()]).families[0]).not.toHaveProperty('styles')
-    expect(mergeFonts([jost(['normal']), jost()]).families[0]!.styles).toEqual(['normal', 'italic'])
-    expect(mergeFonts([jost(['normal']), jost(['normal'])]).families[0]!.styles).toEqual(['normal'])
-  })
-
-  it('declares a design\'s own families global, with its axes', () => {
+  it('declares a template\'s own families global, with its axes, for its own build', () => {
     const own = ownFonts(photographerFonts as DesignFonts)
     expect(own.families.every((f) => f.global === true)).toBe(true)
     expect(own.google!.experimental.variableAxis).toEqual(photographerFonts.variableAxis)
@@ -299,7 +216,7 @@ describe('a design\'s own stylesheet', () => {
     expect(defaults.get('--color-red-500')).toBeTruthy()
     expect([...defaults.keys()].every((name) => name.startsWith('--'))).toBe(true)
     // Individual, Studio and Software give --font-mono a value of their own: in their design.css, not the app's theme.
-    const appTheme = new Map(parseMainCss(readFileSync(`${folder('app')}/app/assets/css/main.css`, 'utf8')).theme)
+    const appTheme = new Map(parseMainCss(readFileSync(`${folder('kit')}/styles/templates.css`, 'utf8')).theme)
     expect(appTheme.has('--font-mono')).toBe(false)
     expect(readFileSync(`${folder('studio')}/app/assets/css/design.css`, 'utf8')).toContain('--font-mono: ui-monospace, monospace;')
   })

@@ -3,7 +3,7 @@
 // own when original), with the look's corners. One root element. `side`: the card's first picture,
 // which stands at the side in rows. Without a picture (only while editing: a placeholder or the sample
 // card) a frame of its shape with a picture icon and, under it, the words or the field's name.
-import type { CardPicture } from '../utils/card'
+import type { CardPicture } from '../../utils/card'
 
 defineProps<{ block: CardPicture; index?: number }>()
 </script>
