@@ -342,9 +342,12 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
   // design's own `disallow` (below); the rest must be identical in every design, or the build stops.
   const all = (key: string, pickFrom: (nuxt: Record<string, any>) => unknown = (n) => n[key]): Source[] => designs.map((d) => ({ id: d.id, value: pickFrom(d.nuxt) }))
   const colors = union(designs.map((d) => asList(d.nuxt.ui?.theme?.colors)))
-  const ui = mergeSame('ui', all('ui', (n) => (isObject(n.ui) ? { ...n.ui, ...(isObject(n.ui.theme) ? { theme: Object.fromEntries(Object.entries(n.ui.theme).filter(([k]) => k !== 'colors')) } : {}) } : n.ui)))
+  // `ui.fonts` only says whether Nuxt UI installs @nuxt/fonts for the build; a design that turns it off
+  // brings its own font setup, which still works with it on. So it is off only when every design turns it off.
+  const ui = mergeSame('ui', all('ui', (n) => (isObject(n.ui) ? { ...Object.fromEntries(Object.entries(n.ui).filter(([k]) => k !== 'fonts')), ...(isObject(n.ui.theme) ? { theme: Object.fromEntries(Object.entries(n.ui.theme).filter(([k]) => k !== 'colors')) } : {}) } : n.ui)))
   const uiOut: Record<string, any> = isObject(ui) ? { ...ui } : {}
   if (colors.length) uiOut.theme = { ...(isObject(uiOut.theme) ? uiOut.theme : {}), colors }
+  if (designs.length && designs.every((d) => d.nuxt.ui?.fonts === false)) uiOut.fonts = false
   if (Object.keys(uiOut).length) options.ui = uiOut
   for (const key of ['sitemap', 'schemaOrg', 'seo', 'image']) {
     const v = mergeSame(key, all(key))
@@ -352,9 +355,19 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
   }
   // robots: each design's rules (`disallow`) are applied per request (the build holds them together); everything else the module is given (`header`, `sitemap`, …) is read once by the module, not per site, so it must be the same.
   const robotsOf = (n: Record<string, any>) => (isObject(n.robots) ? n.robots : {})
-  const robotsRest = mergeSame('robots', all('robots', (n) => (isObject(n.robots) ? Object.fromEntries(Object.entries(n.robots).filter(([k]) => k !== 'disallow')) : n.robots)))
+  // `sitemap` lists paths on the site's own address, so the build lists them all (an absolute address
+  // would name one site on every site's robots.txt: refused). `header` and `robotsDisabledValue` only say
+  // how a site that is not to be indexed is marked; an enclosure keeps the module's defaults for every
+  // site (whether a site is indexed comes from the site, not its design) and says so.
+  const PER_SITE_ROBOTS = ['disallow', 'sitemap', 'header', 'robotsDisabledValue']
+  const robotsRest = mergeSame('robots', all('robots', (n) => (isObject(n.robots) ? Object.fromEntries(Object.entries(n.robots).filter(([k]) => !PER_SITE_ROBOTS.includes(k))) : n.robots)))
   const disallow = union(designs.map((d) => asList(robotsOf(d.nuxt).disallow)))
-  if ((isObject(robotsRest) && Object.keys(robotsRest).length) || disallow.length) options.robots = { ...(isObject(robotsRest) ? robotsRest : {}), ...(disallow.length ? { disallow } : {}) }
+  const sitemaps = union(designs.map((d) => asList(robotsOf(d.nuxt).sitemap)))
+  for (const d of designs) {
+    for (const path of asList(robotsOf(d.nuxt).sitemap) ?? []) if (typeof path !== 'string' || !path.startsWith('/')) throw new HostError(`robots.sitemap of "${d.id}" names ${stable(path)}; in an enclosure it must be a path on the site's own address (like /sitemap.xml).`)
+    for (const key of ['header', 'robotsDisabledValue']) if (robotsOf(d.nuxt)[key] !== undefined) warnings.push(`robots.${key} of "${d.id}" is not used in an enclosure: every site gets the module's default.`)
+  }
+  if ((isObject(robotsRest) && Object.keys(robotsRest).length) || disallow.length || sitemaps.length) options.robots = { ...(isObject(robotsRest) ? robotsRest : {}), ...(sitemaps.length ? { sitemap: sitemaps } : {}), ...(disallow.length ? { disallow } : {}) }
 
   const cms = pick('cms')
   if (cms.length) {

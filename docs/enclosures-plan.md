@@ -291,15 +291,19 @@ leaves the key out counts as different from one that sets it):
 | `ui.theme.colors` | (b) | colour names; a union grants nothing site-specific |
 | `linkChecker`, `skewProtection` | (b) | build or development tools: off when any design turns one off (`false` or `{ enabled: false }`), else (c) |
 | `sitemap`, `seo`, `schemaOrg`, `image` | (c) | read once by the module, not per site (lists, identity, image providers would reach every site) |
-| `robots` (everything but `disallow`: `header`, `sitemap`, `robotsDisabledValue`, …) | (c) | the module reads them from the process's settings, not the request's |
-| `ui` (everything but `theme.colors`, e.g. `fonts`) | (c) | changes how the shared build draws every site |
+| `robots.sitemap` | (b) | paths on the site's own address (`/sitemap.xml`); an absolute address stops the build |
+| `robots.header`, `robots.robotsDisabledValue` | module default, with a warning | they only say how a site that is not indexed is marked; whether a site is indexed comes from the site, not its design |
+| `robots` (the rest, e.g. `blockNonSeoBots`) | (c) | the module reads them from the process's settings, not the request's |
+| `ui.fonts` | off only when every design turns it off | it only installs @nuxt/fonts; a design that turns it off brings its own font setup, which still works with it on |
+| `ui` (the rest, but `theme.colors`) | (c) | changes how the shared build draws every site |
 | `ogImage` (but `fontSubsets`, united, and `defaults`, per key) | (c) | as above |
 | `cms` | (c), key by key | tinyzoo's own options |
 | `colorMode` | preference per design; the rest first-wins with a warning | the one remaining first-wins |
 
-On the five local pilots this stops the build at `ui.fonts` (one design sets `false`, the others leave it
-out) and at `robots.sitemap`, `robots.header` and `robots.robotsDisabledValue` (one design sets them, the
-others leave them out): the sites would need to agree, or the setting to move into the code that needs it.
+On the five local pilots the strict first version stopped the build at `ui.fonts` (one design sets
+`false`, the others leave it out) and at `robots.sitemap`, `robots.header` and `robots.robotsDisabledValue`
+(one design sets them). None of these carries one site's data to another, so they got the rules above;
+the five build unchanged, with a warning for the robots marking options.
 
 Why the lockfile and the pinned versions: the first host build installed newer Vite, Rolldown and
 TypeScript than the sites run with, and the build broke (TypeScript 7 cannot be used by Vue's

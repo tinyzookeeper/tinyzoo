@@ -123,7 +123,9 @@ describe('mergeDesignOptions', () => {
       // The same in both is fine, and is carried once.
       expect(mergeDesignOptions([design('alpha', { [key]: { x: 1 } }), design('beta', { [key]: { x: 1 } })], host).options[key]).toEqual({ x: 1 })
     }
-    expect(() => mergeDesignOptions([design('alpha', { ui: { fonts: false } }), design('beta', {})], host)).toThrow(/ui\.fonts.*"alpha" has it false and "beta" has it not set/)
+    // ui.fonts only installs @nuxt/fonts: on unless every design turns it off.
+    expect(mergeDesignOptions([design('alpha', { ui: { fonts: false } }), design('beta', {})], host).options.ui).toBeUndefined()
+    expect(mergeDesignOptions([design('alpha', { ui: { fonts: false } }), design('beta', { ui: { fonts: false } })], host).options.ui).toEqual({ fonts: false })
     expect(() => mergeDesignOptions([design('alpha', { ogImage: { compatibility: { a: 1 } } }), design('beta', { ogImage: { compatibility: { a: 2 } } })], host)).toThrow(/ogImage\.compatibility\.a/)
     expect(() => mergeDesignOptions([design('alpha', { robots: { blockAiBots: true } }), design('beta', {})], host)).toThrow(/robots\.blockAiBots/)
   })
@@ -138,13 +140,16 @@ describe('mergeDesignOptions', () => {
 
   it('keeps each design\'s robots rules for its own sites; the module\'s other options must agree', () => {
     const m = mergeDesignOptions([
-      design('alpha', { robots: { disallow: ['/a'], header: false } }),
-      design('beta', { robots: { disallow: ['/b'], header: false } }),
-      design('gamma', { robots: { header: false } }),
+      design('alpha', { robots: { disallow: ['/a'], header: false, sitemap: ['/sitemap.xml'] } }),
+      design('beta', { robots: { disallow: ['/b'], robotsDisabledValue: 'noindex' } }),
+      design('gamma', { robots: {} }),
     ], host)
-    expect(m.options.robots).toEqual({ header: false, disallow: ['/a', '/b'] })
+    expect(m.options.robots).toEqual({ sitemap: ['/sitemap.xml'], disallow: ['/a', '/b'] })
     expect(m.designs.map((d) => d.robotsDisallow)).toEqual([['/a'], ['/b'], undefined])
-    expect(() => mergeDesignOptions([design('alpha', { robots: { header: false } }), design('beta', { robots: { sitemap: ['/sitemap.xml'] } })], host)).toThrow(/robots\.header.*"alpha" has it false and "beta" has it not set/)
+    expect(m.warnings.join('\n')).toMatch(/robots\.header of "alpha" is not used/)
+    expect(m.warnings.join('\n')).toMatch(/robots\.robotsDisabledValue of "beta" is not used/)
+    expect(() => mergeDesignOptions([design('alpha', { robots: { sitemap: ['https://a.example/sitemap.xml'] } })], host)).toThrow(/robots\.sitemap of "alpha"/)
+    expect(() => mergeDesignOptions([design('alpha', { robots: { blockNonSeoBots: true } }), design('beta', {})], host)).toThrow(/robots\.blockNonSeoBots/)
   })
 
   it('linkChecker and skewProtection must agree when no design turns them off', () => {
