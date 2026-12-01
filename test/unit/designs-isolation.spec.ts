@@ -4,13 +4,15 @@ import { designOver } from '../../packages/cms/designs/runtime/merge'
 // What keeps one design's code and settings from reaching another site's: the guarded Nitro app
 // of a design's server plugin, and the copy of a design's app config that every site gets.
 let site: { model: string } | null = null
-vi.mock('#imports', () => ({ currentCmsSite: () => site }))
-vi.mock('#tz-enclosure/server', () => ({ designs: { alpha: {}, beta: {} } }))
+vi.mock('#imports', () => ({ currentCmsSite: () => site, cmsSiteScoped: () => Object.assign(() => null, { set() {} }), useAppConfig: () => ({}), useRuntimeConfig: () => ({}) }))
+vi.mock('#tz-enclosure/server', () => ({ designs: { alpha: { public: { map: { zoom: 12 }, tags: ['a'] } }, beta: {} } }))
 
 // The file imports Nuxt's virtual modules, which only exist in a build: the root type check must not
 // follow it, so the path is not a literal (vitest resolves it with the mocks above).
 const statePath = '../../packages/cms/designs/runtime/server/state'
 const { designNitroApp } = (await import(/* @vite-ignore */ statePath)) as { designNitroApp: <T extends { hooks: any }>(app: T, design: string, file: string) => T }
+const configPath = '../../packages/cms/designs/runtime/server/config'
+const { siteRuntimeConfig } = (await import(/* @vite-ignore */ configPath)) as { siteRuntimeConfig: (base: Record<string, any>, site: { model: string; publicUrl: string; public?: Record<string, any> }) => Record<string, any> }
 
 /** A hookable-like app: records what the raw hooks were asked. */
 function fakeApp() {
@@ -101,5 +103,17 @@ describe('designOver', () => {
     expect(two).toEqual({ ui: { colors: { primary: 'red' }, icons: { a: 1 } }, nav: [{ label: 'Home' }], social: { links: ['x'] }, flags: { beta: false } })
     expect(defaults).toEqual({ ui: { colors: { primary: 'red' } }, nav: [{ label: 'Home' }], social: { links: ['x'] } })
     expect(shared).toEqual({ ui: { icons: { a: 1 } }, flags: { beta: false } })
+  })
+  it('gives every site its own copy of its design\'s public settings, and none of another design\'s', () => {
+    const base = { public: { shared: true } }
+    const one = siteRuntimeConfig(base, { model: 'alpha', publicUrl: 'https://one.example' })
+    const two = siteRuntimeConfig(base, { model: 'alpha', publicUrl: 'https://two.example', public: { tags: ['b'] } })
+    const other = siteRuntimeConfig(base, { model: 'beta', publicUrl: 'https://three.example' })
+    one.public.map.zoom = 3
+    one.public.tags.push('changed')
+    expect(two.public).toEqual({ shared: true, map: { zoom: 12 }, tags: ['b'] })
+    expect(siteRuntimeConfig(base, { model: 'alpha', publicUrl: 'https://four.example' }).public).toEqual({ shared: true, map: { zoom: 12 }, tags: ['a'] })
+    expect(other.public).toEqual({ shared: true })
+    expect(other.cms.publicUrl).toBe('https://three.example')
   })
 })

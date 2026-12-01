@@ -22,7 +22,9 @@ export function siteRuntimeConfig(base: Obj, site: { model: string; publicUrl: s
   const d = designs[site.model]
   return {
     ...base,
-    public: layOver(layOver(base.public ?? {}, d?.public ?? {}), site.public ?? {}),
+    // Copies of the design's and the row's values: a site's code that changes its settings must not
+    // change them for the other sites of the same design.
+    public: layOver(layOver(base.public ?? {}, structuredClone(d?.public ?? {})), structuredClone(site.public ?? {})),
     cms: { ...(base.cms ?? {}), publicUrl: site.publicUrl },
   }
 }
