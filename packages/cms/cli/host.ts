@@ -2,8 +2,9 @@
  * `tinyzoo host build <list.json> [--out <dir>] [--no-build] [--package-manager pnpm|npm]`
  * (experimental, docs/enclosures-plan.md 5.6).
  *
- * A host list names design packages (made with `tinyzoo design pack`); this writes a generic Nuxt
- * app around them (nuxt.config.ts with `tinyzoo/designs`, cms.config.ts with `defineModels`, a
+ * A host list names design packages (made with `tinyzoo design pack`) and, with `templates`, hosted
+ * templates from a tinyzoo checkout (each a design that extends the template kit, which says how a
+ * template is carried: templates/kit/designs.ts); this writes a generic Nuxt app around them (nuxt.config.ts with `tinyzoo/designs`, cms.config.ts with `defineModels`, a
  * Dockerfile), installs it, builds it, and records what went in (`host-build.json` and the
  * lockfile). Registry tokens are never written: `.npmrc` names environment variables.
  *
@@ -13,8 +14,10 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, copyFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { createJiti } from 'jiti'
 import type { DesignEntry } from '../designs/module'
-import { DESIGN_FORMAT, DESIGN_ID, packageNameOf } from './design-pack'
+import { mergeFontOptions } from '../designs/fonts'
+import { BUILD_TIME, DESIGN_FORMAT, DESIGN_ID, installedVersions, packageNameOf } from './design-pack'
 
 export class HostError extends Error {
   /** 2 when the command was used wrongly, 1 otherwise. */
@@ -31,12 +34,18 @@ export const HOST_USAGE = 'usage: tinyzoo host build <list.json> [--out <dir>] [
 // ── the list ─────────────────────────────────────────────────────────────────
 
 export interface HostDesign { id: string; package: string; version?: string }
+/**
+ * Hosted templates carried beside the design packages: `from` is the `templates` folder of a tinyzoo
+ * checkout (relative to the list), `designs` the template ids, or "all".
+ */
+export interface HostTemplates { from: string; designs: string[] | 'all' }
 export interface HostList {
   format: 'tinyzoo-host'
   version: 1
   id: string
   tinyzoo: string
   designs: HostDesign[]
+  templates?: HostTemplates
   registries?: Record<string, string>
 }
 
@@ -59,16 +68,30 @@ export function parseHostList(input: string | unknown): HostList {
   }
   if (!isObject(value)) throw new HostError('The host list must be a JSON object.')
   const problems: string[] = []
-  checkKeys('list', value, ['format', 'version', 'id', 'tinyzoo', 'designs', 'registries'], problems)
+  checkKeys('list', value, ['format', 'version', 'id', 'tinyzoo', 'designs', 'templates', 'registries'], problems)
   if (value.format !== 'tinyzoo-host') problems.push(`format: must be "tinyzoo-host" (got ${JSON.stringify(value.format)})`)
   if (value.version !== 1) problems.push(`version: must be 1 (got ${JSON.stringify(value.version)})`)
   if (typeof value.id !== 'string' || !DESIGN_ID.test(value.id)) problems.push('id: must be 1-40 characters of a-z, 0-9 and -, starting with a letter')
   if (typeof value.tinyzoo !== 'string' || !(VERSION.test(value.tinyzoo) || /^file:.+/.test(value.tinyzoo))) problems.push('tinyzoo: must be a version (1.18.0) or a file: spec (file:../packs/tinyzoo-1.18.0.tgz)')
 
+  let templates: HostTemplates | undefined
+  if (value.templates !== undefined) {
+    const t = value.templates
+    if (!isObject(t)) problems.push('templates: must be an object { from, designs }')
+    else {
+      checkKeys('templates', t, ['from', 'designs'], problems)
+      if (typeof t.from !== 'string' || !t.from) problems.push('templates.from: must be the path of a tinyzoo checkout\'s templates folder')
+      const ids = t.designs
+      if (ids !== 'all' && !(Array.isArray(ids) && ids.length && ids.every((x) => typeof x === 'string' && DESIGN_ID.test(x)))) problems.push('templates.designs: must be "all" or a list of template ids')
+      else if (Array.isArray(ids) && new Set(ids).size !== ids.length) problems.push('templates.designs: a template is listed twice')
+      if (typeof t.from === 'string' && t.from && (ids === 'all' || Array.isArray(ids))) templates = { from: t.from, designs: ids === 'all' ? 'all' : [...(ids as string[])] }
+    }
+  }
+
   const designs: HostDesign[] = []
-  if (!Array.isArray(value.designs) || !value.designs.length) problems.push('designs: must be a list with at least one design')
-  else {
-    const ids = new Set<string>()
+  if (!Array.isArray(value.designs) || (!value.designs.length && !templates)) problems.push('designs: must be a list with at least one design (or empty, with templates)')
+  const ids = new Set<string>()
+  if (Array.isArray(value.designs)) {
     const packages = new Set<string>()
     value.designs.forEach((d, i) => {
       const where = `designs[${i}]`
@@ -94,6 +117,7 @@ export function parseHostList(input: string | unknown): HostList {
       }
       if (typeof d.id === 'string' && typeof pkg === 'string') designs.push({ id: d.id, package: pkg, ...(typeof d.version === 'string' ? { version: d.version } : {}) })
     })
+    for (const id of Array.isArray(templates?.designs) ? templates.designs : []) if (ids.has(id)) problems.push(`templates.designs: "${id}" is also the id of a design package`)
   }
 
   let registries: Record<string, string> | undefined
@@ -116,7 +140,7 @@ export function parseHostList(input: string | unknown): HostList {
     }
   }
   if (problems.length) throw new HostError(`The host list is not valid:\n${problems.map((p) => `  - ${p}`).join('\n')}`)
-  return { format: 'tinyzoo-host', version: 1, id: value.id as string, tinyzoo: value.tinyzoo as string, designs, ...(registries && Object.keys(registries).length ? { registries } : {}) }
+  return { format: 'tinyzoo-host', version: 1, id: value.id as string, tinyzoo: value.tinyzoo as string, designs, ...(templates ? { templates } : {}), ...(registries && Object.keys(registries).length ? { registries } : {}) }
 }
 
 /** `@my-org` is `TINYZOO_TOKEN_MY_ORG`. */
@@ -150,6 +174,8 @@ export interface DesignInput {
   dependencies?: Record<string, string>
   /** The exact versions the design was built and checked with. */
   checkedWith?: Record<string, string>
+  /** What its entry of the designs module has besides what the options give (a template: its folder, the kit's layer, its stylesheets); paths relative to the app. */
+  entry?: Partial<DesignEntry>
 }
 
 /** The `tinyzoo` field of an installed design package, checked against the list. */
@@ -247,45 +273,12 @@ function mergeSame(path: string, all: Source[]): any {
   return first.value
 }
 
-const FONT_LISTS = ['weights', 'styles', 'subsets'] as const
-
-function mergeFonts(sources: Source[], warnings: string[]): Record<string, any> {
-  const families = new Map<string, { id: string; family: Record<string, any> }>()
-  const rest: Source[] = []
-  for (const { id, value } of sources) {
-    if (!isObject(value)) continue
-    const defaults = isObject(value.defaults) ? value.defaults : {}
-    for (const raw of asList(value.families) ?? []) {
-      const fam: Record<string, any> = typeof raw === 'string' ? { name: raw } : { ...(raw as Record<string, any>) }
-      if (typeof fam.name !== 'string') continue
-      // A preloaded face is preloaded on every page of the enclosure, every site's: left out when there are several designs.
-      if (fam.preload && sources.length > 1) {
-        delete fam.preload
-        warnings.push(`fonts: "${id}" preloads "${fam.name}"; an enclosure would preload it on every site's pages, so it is not preloaded.`)
-      }
-      for (const k of FONT_LISTS) if (fam[k] === undefined && defaults[k] !== undefined) fam[k] = defaults[k]
-      const have = families.get(fam.name)
-      if (!have) { families.set(fam.name, { id, family: fam }); continue }
-      for (const k of FONT_LISTS) if (fam[k] !== undefined || have.family[k] !== undefined) have.family[k] = union([asList(have.family[k]), asList(fam[k])])
-      if (fam.global || have.family.global) have.family.global = true
-      for (const k of Object.keys(fam)) {
-        if (k === 'name' || (FONT_LISTS as readonly string[]).includes(k) || k === 'global') continue
-        if (have.family[k] === undefined) have.family[k] = fam[k]
-        else if (!same(have.family[k], fam[k])) warnings.push(`fonts: the family "${fam.name}" has a different \`${k}\` in "${id}" and "${have.id}"; "${have.id}" is used.`)
-      }
-    }
-    const { families: _f, defaults: _d, ...others } = value
-    if (Object.keys(others).length) rest.push({ id, value: others })
-  }
-  return { ...(rest.length ? mergeLoose('fonts', rest, warnings) : {}), families: [...families.values()].map((f) => f.family) }
-}
-
 function fontNames(fonts: unknown): string[] {
   if (!isObject(fonts)) return []
   return (asList(fonts.families) ?? []).map((f) => (typeof f === 'string' ? f : isObject(f) ? f.name : undefined)).filter((n): n is string => typeof n === 'string')
 }
 
-function mergeIcon(sources: Source[], designIds: string[], warnings: string[]): Record<string, any> {
+function mergeIcon(sources: Source[], designRoots: string[], warnings: string[]): Record<string, any> {
   const clientBundles = setBy(sources, 'clientBundle')
   const serverBundles = setBy(sources, 'serverBundle')
   const rest = sources.map((s) => ({ id: s.id, value: Object.fromEntries(Object.entries(s.value ?? {}).filter(([k]) => k !== 'clientBundle' && k !== 'serverBundle')) })).filter((s) => Object.keys(s.value).length)
@@ -297,7 +290,7 @@ function mergeIcon(sources: Source[], designIds: string[], warnings: string[]): 
   if (icons.length) client.icons = icons
   const limits = clientBundles.map((s) => s.value.sizeLimitKb).filter((n): n is number => typeof n === 'number')
   if (limits.length) client.sizeLimitKb = Math.max(...limits)
-  client.scan = { globInclude: designIds.map((id) => `designs/${id}/**/*.{vue,jsx,tsx,md,mdc,mdx}`) }
+  client.scan = { globInclude: designRoots.map((root) => `${root}/**/*.{vue,jsx,tsx,md,mdc,mdx}`) }
   out.clientBundle = client
   if (serverBundles.some((s) => s.value === false)) out.serverBundle = false
   else if (serverBundles.length) out.serverBundle = serverBundles[0]!.value
@@ -322,9 +315,10 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
 
   const options: Record<string, any> = {}
   const fonts = pick('fonts')
-  if (fonts.length) options.fonts = mergeFonts(fonts, warnings)
+  if (fonts.length) options.fonts = mergeFontOptions(fonts, warnings)
+  const rootOf = (d: DesignInput) => d.entry?.root ?? `designs/${d.id}`
   const icon = pick('icon')
-  if (icon.length || has('@nuxt/icon') || has('@nuxt/ui')) options.icon = mergeIcon(icon, designs.map((d) => d.id), warnings)
+  if (icon.length || has('@nuxt/icon') || has('@nuxt/ui')) options.icon = mergeIcon(icon, [...new Set(designs.flatMap((d) => [rootOf(d), ...(d.entry?.layers ?? [])]))], warnings)
 
   const og = pick('ogImage')
   if (og.length) {
@@ -336,9 +330,10 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
 
   const color = pick('colorMode')
   if (color.length) {
-    options.colorMode = color[0]!.value
-    // The default mode (`preference`) is each design's own at run time; the rest must agree.
+    // The default mode (`preference`) is each design's own at run time (a design that sets none gets the
+    // module's default, as alone), so the build holds none; the rest must agree.
     const rest = (v: any) => Object.fromEntries(Object.entries(v ?? {}).filter(([k]) => k !== 'preference'))
+    if (Object.keys(rest(color[0]!.value)).length) options.colorMode = rest(color[0]!.value)
     const other = color.find((s) => !same(rest(s.value), rest(color[0]!.value)))
     if (other) warnings.push(`colorMode is set differently by "${color[0]!.id}" and "${other.id}" (beyond its preference, which each design keeps); "${color[0]!.id}" is used.`)
   }
@@ -396,7 +391,7 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
 
   const entries: DesignEntry[] = designs.map((d) => ({
     id: d.id,
-    root: `designs/${d.id}`,
+    root: rootOf(d),
     ...(d.nuxt.css !== undefined ? { css: asList(d.nuxt.css) as string[] } : {}),
     ...(d.nuxt.app?.head !== undefined ? { head: d.nuxt.app.head } : {}),
     ...(d.nuxt.site !== undefined ? { site: d.nuxt.site } : {}),
@@ -407,6 +402,7 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
     ...(asList(d.nuxt.robots?.disallow) ? { robotsDisallow: asList(d.nuxt.robots.disallow) as string[] } : {}),
     // The default colour mode is each design's own (the page's colour-mode script gets it per site).
     ...(typeof d.nuxt.colorMode?.preference === 'string' ? { colorMode: { preference: d.nuxt.colorMode.preference } } : {}),
+    ...d.entry,
   }))
   options.tinyzooDesigns = { host: { id: host.id, ...(host.build ? { build: host.build } : {}) }, designs: entries }
   return { modules, options, designs: entries, warnings }
@@ -421,14 +417,16 @@ export function renderNuxtConfig(merged: MergedOptions): string {
   return `// Written by \`tinyzoo host build\` (experimental). Change the host list, not this file.\nexport default defineNuxtConfig(${JSON.stringify(config, null, 2)})\n`
 }
 
-export function renderCmsConfig(designIds: string[]): string {
+/** The app's cms.config.ts: each design's content model under its id (`designs` ids, or `{ id, root }` with the design's folder relative to the app). */
+export function renderCmsConfig(designs: (string | { id: string; root: string })[]): string {
+  const all = designs.map((d) => (typeof d === 'string' ? { id: d, root: `designs/${d}` } : d))
   return [
     '// Written by `tinyzoo host build` (experimental). Change the host list, not this file.',
     "import { defineModels } from 'tinyzoo'",
-    ...designIds.map((id, i) => `import * as d_${i} from './designs/${id}/cms.config'`),
+    ...all.map((d, i) => `import * as d_${i} from './${d.root}/cms.config'`),
     '',
     'export const models = defineModels({',
-    ...designIds.map((id, i) => `  ${JSON.stringify(id)}: { config: d_${i}, migrations: 'designs/${id}/server/db/migrations' },`),
+    ...all.map((d, i) => `  ${JSON.stringify(d.id)}: { config: d_${i}, migrations: '${d.root}/server/db/migrations' },`),
     '})',
     '',
   ].join('\n')
@@ -622,6 +620,90 @@ function pnpmVersion(): string | undefined {
   return res.status === 0 ? res.stdout.trim() : undefined
 }
 
+// ── templates ────────────────────────────────────────────────────────────────
+
+/** What the template kit (templates/kit/designs.ts) says about carrying a template. */
+interface KitApi {
+  templateDesign: (id: string, fonts: unknown, templatesDir: string) => DesignEntry
+  enclosureFonts: (fonts: unknown) => Record<string, unknown>
+  TEMPLATE_MODULES: string[]
+  TEMPLATE_TRANSPILE: string[]
+}
+
+const COPY_SKIP = /(^|[\\/])(node_modules|\.nuxt|\.nuxt-types|\.output|\.data|dist)([\\/]|$)/
+
+/**
+ * A template's entry with its paths relative to the app (the app can be built on another machine,
+ * a Docker build): its folder and the kit's from the app's root, its stylesheets from its own folder.
+ */
+export function portableEntry(entry: DesignEntry, appDir: string): DesignEntry {
+  const root = resolve(appDir, entry.root)
+  const fromRoot = (file: string) => (file.startsWith(`${root}/`) && file.startsWith(`${join(root, 'app')}/`) ? `~/${relative(join(root, 'app'), file)}` : `~~/${relative(root, file)}`)
+  return {
+    ...entry,
+    root: relative(appDir, root),
+    ...(entry.layers ? { layers: entry.layers.map((l) => relative(appDir, resolve(appDir, l))) } : {}),
+    ...(entry.css ? { css: entry.css.map((c) => (c.startsWith('/') ? fromRoot(c) : c)) } : {}),
+    ...(entry.stylesheets ? { stylesheets: Object.fromEntries(Object.entries(entry.stylesheets).map(([k, c]) => [k, c.startsWith('/') ? fromRoot(c) : c])) } : {}),
+  }
+}
+
+/**
+ * The templates of a host list: the kit and every template of the checkout copied to `templates/`
+ * (the stylesheet the templates share names them all), `@tinyzoo/client` of the checkout to
+ * `packages/client`, and one design input per carried template, made by the kit.
+ */
+async function templateInputs(list: HostList, listDir: string, out: string): Promise<{ inputs: DesignInput[]; ids: string[]; from: string; commit?: string }> {
+  const from = resolve(listDir, list.templates!.from)
+  const kit = join(from, 'kit')
+  if (!existsSync(join(kit, 'designs.ts'))) throw new HostError(`${from} is not the templates folder of a tinyzoo checkout (it has no kit/designs.ts).`)
+  // (a template is a folder with looks and a content model; the kit has looks only)
+  const all = readdirSync(from).filter((n) => n !== 'kit' && existsSync(join(from, n, 'looks.ts')) && existsSync(join(from, n, 'cms.config.ts'))).sort()
+  const ids = list.templates!.designs === 'all' ? all : list.templates!.designs
+  for (const id of ids) if (!all.includes(id)) throw new HostError(`templates.designs: ${from} has no template "${id}" (it has: ${all.join(', ')}).`)
+  rmSync(join(out, 'templates'), { recursive: true, force: true })
+  // (not a template's own tsconfig.json: it names the .nuxt folder of the template's own build, which the copy does not have)
+  for (const name of ['kit', ...all]) cpSync(join(from, name), join(out, 'templates', name), { recursive: true, filter: (src) => !COPY_SKIP.test(relative(join(from, name), src)) && relative(join(from, name), src) !== 'tsconfig.json' })
+  const client = join(from, '..', 'packages', 'client')
+  rmSync(join(out, 'packages'), { recursive: true, force: true })
+  if (existsSync(join(client, 'package.json'))) cpSync(client, join(out, 'packages', 'client'), { recursive: true, filter: (src) => !COPY_SKIP.test(relative(client, src)) })
+
+  const jiti = createJiti(join(out, 'templates', 'kit', 'designs.ts'), { interopDefault: true, moduleCache: false, fsCache: false })
+  const api = await jiti.import<KitApi>(join(out, 'templates', 'kit', 'designs.ts'))
+  const kitPkg = readJson(join(kit, 'package.json'))
+  const workspace = (deps: Record<string, string>, root: string): Record<string, string> => Object.fromEntries(Object.entries(deps).flatMap(([name, range]) => {
+    if (!range.startsWith('workspace:')) return [[name, range]]
+    if (name === 'tinyzoo') return [[name, range]]
+    if (name === kitPkg.name) return [[name, 'link:./templates/kit']]
+    if (name === '@tinyzoo/client' && existsSync(join(out, 'packages', 'client'))) return [[name, 'link:./packages/client']]
+    throw new HostError(`${root}: "${name}" is a workspace package the host cannot install (${range}).`)
+  }))
+  const inputs: DesignInput[] = []
+  for (const id of ids) {
+    const root = join(from, id)
+    const pkg = readJson(join(root, 'package.json'))
+    const mod = await jiti.import<{ default?: unknown }>(join(out, 'templates', id, 'fonts.ts'))
+    const fonts = mod?.default ?? mod
+    const deps = {
+      ...workspace(kitPkg.dependencies ?? {}, kit),
+      ...workspace(pkg.dependencies ?? {}, root),
+      ...Object.fromEntries(Object.entries((pkg.devDependencies ?? {}) as Record<string, string>).filter(([name]) => BUILD_TIME.test(name) && name !== 'typescript')),
+    }
+    const checkedWith = { ...installedVersions(kit, Object.keys(kitPkg.dependencies ?? {})), ...installedVersions(root, Object.keys(deps)) }
+    for (const [name, range] of Object.entries(deps)) if (range.startsWith('link:') || name === 'tinyzoo') delete checkedWith[name]
+    inputs.push({
+      id,
+      modules: [...api.TEMPLATE_MODULES, `${kitPkg.name}/module`],
+      nuxt: { fonts: api.enclosureFonts(fonts), build: { transpile: api.TEMPLATE_TRANSPILE } },
+      dependencies: deps,
+      checkedWith,
+      entry: portableEntry(api.templateDesign(id, fonts, join(out, 'templates')), out),
+    })
+  }
+  const git = spawnSync('git', ['-C', from, 'rev-parse', 'HEAD'], { encoding: 'utf8' })
+  return { inputs, ids, from, ...(git.status === 0 ? { commit: git.stdout.trim() } : {}) }
+}
+
 export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> {
   const listFile = resolve(io.cwd, args.list!)
   if (!existsSync(listFile)) throw new HostError(`${listFile} does not exist.`)
@@ -630,7 +712,7 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
   const out = resolve(io.cwd, args.out ?? join(listDir, '.tinyzoo-host', list.id))
   const pm = args.packageManager
   const warnings: string[] = []
-  io.log(`host "${list.id}" (experimental): ${list.designs.length} design${list.designs.length === 1 ? '' : 's'} -> ${out}`)
+  io.log(`host "${list.id}" (experimental): ${list.designs.length} design${list.designs.length === 1 ? '' : 's'}${list.templates ? `, templates ${list.templates.designs === 'all' ? '(all)' : list.templates.designs.join(', ')}` : ''} -> ${out}`)
 
   const specOf = (spec: string) => {
     if (!spec.startsWith('file:')) return { spec, abs: undefined }
@@ -663,7 +745,7 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
     ? ['install', '--ignore-workspace', '--no-frozen-lockfile', '--ignore-scripts', '--config.auto-install-peers=false', '--config.strict-peer-dependencies=false']
     : ['install', '--no-audit', '--no-fund', '--ignore-scripts', '--legacy-peer-deps']
   writeFileSync(join(out, 'package.json'), `${JSON.stringify({ name: `tinyzoo-host-${list.id}`, private: true, dependencies: designDeps }, null, 2)}\n`)
-  run(io, pm, installArgs, out, 'Installing the designs')
+  if (list.designs.length) run(io, pm, installArgs, out, 'Installing the designs')
 
   const inputs: DesignInput[] = []
   for (const d of list.designs) {
@@ -675,6 +757,10 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
     cpSync(found.dir, join(out, 'designs', d.id), { recursive: true, dereference: true, filter: (from) => !/(^|[\\/])node_modules([\\/]|$)/.test(relative(found.dir, from)) })
   }
 
+  // 3b. the templates (from a tinyzoo checkout), each a design that extends the template kit
+  const templates = list.templates ? await templateInputs(list, listDir, out) : undefined
+  if (templates) inputs.push(...templates.inputs)
+
   // 4. the app
   const tz = specOf(list.tinyzoo)
   const merged = mergeDesignOptions(inputs, { id: list.id, build: new Date().toISOString().replace(/\D/g, '').slice(0, 14) })
@@ -682,7 +768,7 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
   const dependencies = mergeDependencies(inputs, { tinyzoo: tz.abs ? tz.spec : list.tinyzoo, ...designDeps }, warnings)
   writeFileSync(join(out, 'package.json'), renderAppPackageJson({ id: list.id, dependencies, packageManager: pm, pnpmVersion: pm === 'pnpm' ? pnpmVersion() : undefined }))
   writeFileSync(join(out, 'nuxt.config.ts'), renderNuxtConfig(merged))
-  writeFileSync(join(out, 'cms.config.ts'), renderCmsConfig(list.designs.map((d) => d.id)))
+  writeFileSync(join(out, 'cms.config.ts'), renderCmsConfig(merged.designs.map((d) => ({ id: d.id, root: d.root }))))
   mkdirSync(join(out, 'app'), { recursive: true })
   writeFileSync(join(out, 'app', '.gitkeep'), '')
   // nuxt-og-image bundles the renderers of the share-image components it finds in the app's own folders
@@ -735,6 +821,7 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
       const v = version(name) ?? d.version ?? null
       return { id: d.id, package: name, version: v, ...(v ? lockResolution(lockText, name, v) : {}) }
     }),
+    ...(templates ? { templates: { from: relative(listDir, templates.from) || '.', ...(templates.commit ? { commit: templates.commit } : {}), designs: templates.ids } } : {}),
     modules: Object.fromEntries(merged.modules.filter((m) => m !== 'tinyzoo/designs').map((m) => [packageNameOf(m), version(packageNameOf(m)) ?? null])),
     lockfile: recordName,
   }

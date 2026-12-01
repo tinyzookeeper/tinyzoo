@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DesignPackError, designIdOf, designPackageJson, extractCarried } from '../../packages/cms/cli/design-pack'
-import { HostError, lockResolution, mergeDependencies, mergeDesignOptions, npmrcFor, parseHostList, readDesignMeta, renderCmsConfig, renderNuxtConfig, tokenVariable, type DesignInput } from '../../packages/cms/cli/host'
+import { HostError, lockResolution, mergeDependencies, mergeDesignOptions, npmrcFor, parseHostList, portableEntry, readDesignMeta, renderCmsConfig, renderNuxtConfig, tokenVariable, type DesignInput } from '../../packages/cms/cli/host'
 
 const list = (over: Record<string, unknown> = {}) => ({
   format: 'tinyzoo-host', version: 1, id: 'clients', tinyzoo: '1.18.0',
@@ -31,6 +31,47 @@ describe('parseHostList', () => {
     expect(bad({ registries: { '@acme': 'https://user:secret@r.example.com/' } })).toContain('no credentials')
     expect(bad({ registries: { '@a-b': 'https://r.example.com/', '@a.b': 'https://q.example.com/' } })).toContain('TINYZOO_TOKEN_A_B')
     expect(() => parseHostList('{nope')).toThrow('not valid JSON')
+  })
+})
+
+describe('parseHostList with templates', () => {
+  const tpl = (templates: unknown, over: Record<string, unknown> = {}) => list({ templates, ...over })
+  const bad = (templates: unknown, over: Record<string, unknown> = {}) => { try { parseHostList(tpl(templates, over)) } catch (e) { return (e as HostError).message } return '' }
+
+  it('reads a list of template ids, or "all"', () => {
+    expect(parseHostList(tpl({ from: '../tinyzoo/templates', designs: ['photographer', 'wedding'] })).templates).toEqual({ from: '../tinyzoo/templates', designs: ['photographer', 'wedding'] })
+    expect(parseHostList(tpl({ from: 'templates', designs: 'all' })).templates).toEqual({ from: 'templates', designs: 'all' })
+    expect(parseHostList(list()).templates).toBeUndefined()
+  })
+
+  it('allows no design package only with templates', () => {
+    const only = parseHostList(tpl({ from: 'templates', designs: ['photographer'] }, { designs: [] }))
+    expect(only.designs).toEqual([])
+    expect(only.templates!.designs).toEqual(['photographer'])
+    expect(bad(undefined, { designs: [] })).toContain('at least one design')
+    expect(parseHostList(tpl({ from: 'templates', designs: 'all' }, { designs: [] })).templates!.designs).toBe('all')
+  })
+
+  it('refuses an unknown key, a missing or empty folder, and a list that is wrong', () => {
+    expect(bad({ from: 'templates', designs: 'all', extra: 1 })).toContain('templates: unknown key "extra"')
+    expect(bad({ designs: 'all' })).toContain('templates.from')
+    expect(bad({ from: '', designs: 'all' })).toContain('templates.from')
+    expect(bad('photographer')).toContain('templates: must be an object')
+    expect(bad({ from: 'templates' })).toContain('templates.designs')
+    expect(bad({ from: 'templates', designs: [] })).toContain('templates.designs')
+    expect(bad({ from: 'templates', designs: 'some' })).toContain('templates.designs')
+    expect(bad({ from: 'templates', designs: [1] })).toContain('templates.designs')
+  })
+
+  it('refuses a template id that is not an id, and one listed twice', () => {
+    expect(bad({ from: 'templates', designs: ['Photographer'] })).toContain('templates.designs')
+    expect(bad({ from: 'templates', designs: ['a b'] })).toContain('templates.designs')
+    expect(bad({ from: 'templates', designs: ['wedding', 'wedding'] })).toContain('a template is listed twice')
+  })
+
+  it('refuses a template id that is also the id of a design package', () => {
+    expect(bad({ from: 'templates', designs: ['alpha'] })).toContain('"alpha" is also the id of a design package')
+    expect(bad({ from: 'templates', designs: ['wedding'] })).toBe('')
   })
 })
 
@@ -118,11 +159,36 @@ describe('mergeDesignOptions', () => {
       design('alpha', { colorMode: { preference: 'light' }, linkChecker: {} }),
       design('beta', { colorMode: { preference: 'dark' }, linkChecker: { enabled: false } }),
     ], host)
-    expect(m.options.colorMode).toEqual({ preference: 'light' })
+    // The default mode is each design's own: the build holds none.
+    expect(m.options.colorMode).toBeUndefined()
     expect(m.options.linkChecker).toBe(false)
     // Each design keeps its own default mode (applied per site), so a different preference alone is no conflict.
     expect(m.warnings.join('\n')).not.toContain('colorMode')
     expect(m.designs.map((d) => d.colorMode)).toEqual([{ preference: 'light' }, { preference: 'dark' }])
+  })
+
+  it('keeps a colour mode option other than the default in the build, without the default', () => {
+    const m = mergeDesignOptions([
+      design('alpha', { colorMode: { preference: 'light', fallback: 'dark' } }),
+      design('beta', { colorMode: { preference: 'system', fallback: 'dark' } }),
+    ], host)
+    expect(m.options.colorMode).toEqual({ fallback: 'dark' })
+    expect(m.warnings.join('\n')).not.toContain('colorMode')
+  })
+
+  it('lets a design\'s entry override its root, layers, stylesheets and css, and scans icons from its root and layers', () => {
+    const m = mergeDesignOptions([
+      { ...design('alpha', { css: ['~/assets/css/main.css'], icon: { clientBundle: { icons: [] } } }), entry: { root: 'templates/alpha', layers: ['templates/kit'], css: ['~~/styles/shared.css'], stylesheets: { one: '~/assets/css/one.css' } } },
+      design('beta', {}),
+    ], host)
+    const [alpha, beta] = (m.options.tinyzooDesigns as { designs: Record<string, any>[] }).designs
+    expect(alpha).toMatchObject({ id: 'alpha', root: 'templates/alpha', layers: ['templates/kit'], css: ['~~/styles/shared.css'], stylesheets: { one: '~/assets/css/one.css' } })
+    expect(beta).toEqual({ id: 'beta', root: 'designs/beta' })
+    const globs: string[] = m.options.icon.clientBundle.scan.globInclude
+    expect(globs.some((g) => g.includes('templates/alpha/'))).toBe(true)
+    expect(globs.some((g) => g.includes('templates/kit/'))).toBe(true)
+    expect(globs.some((g) => g.includes('designs/beta/'))).toBe(true)
+    expect(globs.some((g) => g.includes('designs/alpha/'))).toBe(false)
   })
 
   it('stops the build when a setting held once differs between designs, naming the key and the designs', () => {
@@ -203,6 +269,13 @@ describe('mergeDesignOptions', () => {
     expect(cms).toContain(`"alpha": { config: d_0, migrations: 'designs/alpha/server/db/migrations' }`)
   })
 
+  it('renders the content models of a design with a folder of its own, beside plain ids', () => {
+    const cms = renderCmsConfig(['alpha', { id: 'photographer', root: 'templates/photographer' }])
+    expect(cms).toContain("import * as d_0 from './designs/alpha/cms.config'")
+    expect(cms).toContain("import * as d_1 from './templates/photographer/cms.config'")
+    expect(cms).toContain(`"photographer": { config: d_1, migrations: 'templates/photographer/server/db/migrations' }`)
+  })
+
   it('merges dependencies, the first range wins, tinyzoo is the list\'s', () => {
     const warnings: string[] = []
     const deps = mergeDependencies([
@@ -211,6 +284,36 @@ describe('mergeDesignOptions', () => {
     ], { tinyzoo: '1.18.0' }, warnings)
     expect(deps).toEqual({ dayjs: '1.0.0', nuxt: '^4.1.0', tinyzoo: '1.18.0' })
     expect(warnings).toHaveLength(1)
+  })
+})
+
+describe('portableEntry', () => {
+  const app = '/build/app'
+  const entry = {
+    id: 'photographer',
+    root: '/build/app/templates/photographer',
+    layers: ['/build/app/templates/kit'],
+    css: ['/build/app/templates/kit/styles/templates.css', '~/assets/css/main.css'],
+    stylesheets: { atelier: '/build/app/templates/photographer/app/assets/css/atelier.css', other: '~/assets/css/other.css' },
+    fonts: ['Inter'],
+  }
+
+  it('makes the folder and the layers relative to the app', () => {
+    const p = portableEntry(entry, app)
+    expect(p.root).toBe('templates/photographer')
+    expect(p.layers).toEqual(['templates/kit'])
+    expect(p.fonts).toEqual(['Inter'])
+  })
+
+  it('writes a stylesheet of the design as ~/ and one elsewhere as ~~/, and leaves a relative one alone', () => {
+    const p = portableEntry(entry, app)
+    expect(p.stylesheets).toEqual({ atelier: '~/assets/css/atelier.css', other: '~/assets/css/other.css' })
+    expect(p.css).toEqual(['~~/../kit/styles/templates.css', '~/assets/css/main.css'])
+  })
+
+  it('takes a root that is already relative to the app', () => {
+    expect(portableEntry({ id: 'x', root: 'templates/x' }, app)).toEqual({ id: 'x', root: 'templates/x' })
+    expect(portableEntry({ id: 'x', root: 'templates/x', layers: ['templates/kit'] }, app).layers).toEqual(['templates/kit'])
   })
 })
 

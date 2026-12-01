@@ -166,7 +166,7 @@ export function packageNameOf(spec: string): string {
 }
 
 /** Dev dependencies a design's build needs: icon sets, the share images' renderer, and TypeScript (Vue reads imported prop types with it). */
-const BUILD_TIME = /^(@iconify-json\/.+|satori|@resvg\/resvg-js|@resvg\/resvg-wasm|typescript)$/
+export const BUILD_TIME = /^(@iconify-json\/.+|satori|@resvg\/resvg-js|@resvg\/resvg-wasm|typescript)$/
 
 const isFramework = (name: string, modules: Set<string>) => FRAMEWORK.has(name) || modules.has(name) || FRAMEWORK_PATTERN.test(name)
 
