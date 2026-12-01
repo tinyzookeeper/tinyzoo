@@ -533,7 +533,7 @@ the owner to apply in its repository):
   family are still left out (the merge drops `preload` with several designs); per design they would
   now be possible.
 - Not tried: `nuxt dev` of an enclosure, a registry other than
-  tarballs, the Dockerfile, the type check of each design in the enclosure (5.6 "checks every
+  tarballs, the type check of each design in the enclosure (5.6 "checks every
   design (types…)": the carry checks run, the type check does not), Keeper reading `host`.
 - Not built: `.client.vue` components in a design, `server/tasks`, per-design `routeRules`, range
   requests for big public files (videos), a design's own colour-mode options beyond its default.
@@ -798,3 +798,174 @@ run the same version or newer: step 1's `--site` check says so.
 - The row's `secret` is the site's own `NUXT_APP_SECRET`, so the way back keeps it. A new secret per move
   would be safer if the old deployment's settings leak, and would sign editors out of the old side for
   good. Proposal: keep the site's own.
+
+### 10.13 In a container: the image, rollback, one site's trouble, and what Pushbase needs
+
+Tried 2026-12-01, local only (Docker Desktop on the same machine, nothing deployed): one host build of
+the five pilot designs (A to E as in 10.5), tinyzoo as committed on `feat/enclosures` at 25f49445, run
+as Pushbase runs an app: read-only file system, user 65532, one CPU, a memory limit (1 GiB here), a
+writable `/tmp`. Each site has its own database (copies, with a user each) and its own media: A, B and
+C on S3 (a local S3 server, one bucket, a folder per site), D and E on a local volume (a folder each).
+The site directory is a file mounted read-only.
+
+**The Dockerfile.** `tinyzoo host build` writes it into the build folder; the folder alone is the
+build context. As first written it could not build: the host list's `file:` tarballs (tinyzoo and the
+designs) sat outside the folder. The fix copies every `file:` tarball into the folder's `packs/` and
+names it `file:packs/<name>.tgz` (in `package.json` and so in the lockfile). With it the Dockerfile is:
+
+```dockerfile
+FROM node:24-slim AS build
+WORKDIR /app
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 CI=1 NODE_OPTIONS=--max-old-space-size=6144
+RUN corepack enable
+# ARG TINYZOO_TOKEN_<SCOPE> per registry of the list (build stage only)
+COPY package.json pnpm-lock.yaml .npmrc ./
+COPY packs ./packs
+RUN pnpm install --frozen-lockfile --ignore-workspace
+COPY . .
+RUN pnpm exec nuxt build
+
+FROM node:24-slim
+WORKDIR /app
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 NUXT_CMS_TENANCY_MODE=multi NUXT_SESSION_NAME=__Host-tinyzoo
+COPY --from=build /app/.output ./.output
+COPY --from=build /app/host-build.json ./host-build.json
+USER 65532:65532
+EXPOSE 3000
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+CMD ["node", ".output/server/index.mjs"]
+```
+
+The health check asks by IP, so it is the process's (`{ ok, sites }`), not a site's. `host-build.json`
+in the image says what went in. The image is 464 MB (`.output` 84 MB). The change to `cli/host.ts` and
+a spec for the Dockerfile are a patch waiting for the work on `cli/host.ts` to finish.
+
+The CLI that writes a host build must be the tinyzoo the list names: the CLI writes the designs'
+options in the shape its own `tinyzoo/designs` reads. A CLI ahead of the packed tinyzoo stopped the
+build at `designs/fonts.ts`.
+
+**What was checked in the container** (`scripts/enclosures/docker-check.mjs`, 71 checks, all pass,
+also after each switch below):
+
+- Every host serves its home page, up to three content pages from its sitemap and `/admin/login`,
+  each its own; an unknown host and `example.com` answer 404; an `X-Forwarded-Host` naming a site is
+  not believed.
+- `/api/health/live` and `/api/health/ready` by IP answer for the process (`{"ok":true,"sites":5}`);
+  `/api/health/ready` with a site's host answers for that site (`migrations: done`);
+  `/api/health/status` answers with the site's own token (`host: { id, design }` the site's) and 401
+  without one or with another site's.
+- Sign-in at each site with its own administrator's password works (cookie `__Host-tinyzoo`); another
+  site's password is refused; a session of one site gets 401 on the next.
+- An upload on each site lands in its own place (A, B, C under their folder of the bucket, D and E in
+  their own folder), comes back on its host and answers 404 on the next site's host.
+- Uploads are staged in `/tmp` first. With the whole file system read-only and no `/tmp`, uploads
+  answered 500 (the log says what to do); Pushbase gives every app a writable `/tmp`.
+
+**The numbers** (one CPU, 1 GiB limit, Node 24 in `node:24-slim`, two runs each; the machine was busy
+and short of memory, so times are slower than in 10.6, which had 16 cores and a quiet machine):
+
+| | |
+|---|---|
+| Image build, Docker Desktop on this machine | 14 min 41 s and 28 min 21 s, nearly all in `nuxt build` (the same build natively: 32 s). The Docker VM has 8 GB and the machine was swapping; the install step took 5 s |
+| Start: the process answers after `docker run` | 1.2–1.7 s (four starts) |
+| Start: all five sites ready | 1.3–2.1 s |
+| Resident memory 30 s after start | 107 and 109 MB (the container: 138 and 146 MB) |
+| After the warm-up of 10.6 | 278 and 290 MB (the container: 304 and 307 MB) |
+| 60 s later | 194 and 196 MB (the container: 218 and 210 MB) |
+| Home page, 200 in a row, median / 95th | A 37–38 / 84–88, B 71–74 / 134–143, C 35–39 / 61–75, D 83–86 / 150–160, E 183–200 / 268–313 ms |
+
+Linux counts less resident memory than macOS for the same process (10.6 measured about 600 MB there
+after the same warm-up).
+
+**Rollback.** Every build is an image of its own (`tinyzoo-host-<id>:<build>`), kept until deleted by
+hand; switching runs another image with the same settings, no build. Tried: v1, and v2 with one
+harmless visible change (a line in E's footer; v2's host build started from v1's lockfile, and only
+E's package moved in it). `scripts/enclosures/docker-switch.sh <state> v2`, then `… --back`:
+
+| | Stop the old | Ready | In all | No answer for a visitor |
+|---|---|---|---|---|
+| v1 → v2 | 307–363 ms | 0.8–1.1 s | 1.1–1.5 s | 1.6 s |
+| v2 → v1 | 339–667 ms | 1.1–1.4 s | 1.4–2.1 s | 2.0 s |
+
+The line was on E's pages only after the switch and gone after the switch back; the other sites were
+unchanged. The steps:
+
+1. Plain Docker: keep the image of the build that is live and of the one before (`docker images`).
+   `docker-switch.sh <state dir> <tag>` stops the container (10 s for requests under way), starts the
+   other image and waits for `/api/health/ready` of the process and of one site; `--back` goes to the
+   one before. The state dir holds the settings (`config`, an env file) and which tag is live.
+2. Pushbase: every deployment keeps its image. `deployments` lists them; the console or the MCP
+   `rollback` re-applies an earlier one without a build, as a rolling update (the new container takes
+   traffic before the old one stops: no gap). After it, `/api/health/status` of any site says the
+   build (`host.build`, since a479cf15).
+3. Before going back, compare the two builds' records (`host-build.json`): a newer build whose designs
+   or tinyzoo added a database migration has changed every database it reached at start
+   (`NUXT_CMS_MIGRATIONS_ON_START`). Going back over an additive migration is harmless; anything else
+   needs each such database restored first. Not tried: no pilot build had a migration.
+
+**One site's trouble** (`scripts/enclosures/blast-radius.mjs`: the other four sites' home pages one
+at a time for 15–30 s, then the same while 20 loops ask one site, E; times are median / 95th):
+
+| E has | E answers | The others, before → during |
+|---|---|---|
+| Many visitors (its home page) | 200, 12.5 s each (the one CPU is full) | 15–35 % slower (A 156 → 178, B 374 → 501 ms), all 200 |
+| A page that throws (a block with a field of the wrong type) | 500 on that page only | 60–90 % slower (A 133 → 235, B 365 → 585 ms; the error pages cost CPU), all 200 |
+| A database that refuses connections | 404 at once (see below); its ready check 503 `database: unreachable` | 20–30 % slower, all 200 |
+| A database that hangs | every page after about 50 s (each query waits 10 s to connect), then 404; ready check 503 after 10 s | unchanged (A 141/233 → 129/231 ms); E holds 3 of the 30 connections |
+| Its share image asked 4 000 times in 15 s (cached) | 200 in 67 ms | about 3 times slower (A 132 → 394, B 349 → 989 ms): one busy site takes the CPU |
+
+E came back by itself within a second of its database answering again. An error thrown outside a
+request (a timer, a promise nobody awaits) is caught by Nitro and logged; the process goes on.
+
+Fixed: the JSON log line of a server error said `"site": null` for an error inside a site's request
+(the hook runs after the request has left its site); it names the site now (`cms-errors.ts`, checked
+on a native build of the same host).
+
+Not fixed (listed):
+
+- **A database that cannot be reached answers 500**, not 503 with `Retry-After`, from the content
+  API: the driver's error reaches h3 wrapped by drizzle. A search engine reading 500s for a while is
+  better off with 503.
+- **E shows "not found" (404) when its database is unreachable**: its page loader rethrows a failed
+  load inside `useAsyncData`, which keeps the error to itself, and the page then finds "no page". C and
+  D load pages the same way; A reads `useAsyncData`'s error; B was not looked at. For the sites'
+  owners, beside 10.7: throw the loader's `error` when it is not a 404.
+- **A database that hangs keeps the site's visitors waiting** about 50 s a page (10 s per query). A
+  site whose connection just failed could fail its next queries at once for a few seconds.
+- **One busy site slows the others**: they share one event loop and the container's CPU. No per-site
+  limit exists. Give the container 2 CPUs for more than a handful of sites, or rate limit per site.
+- **What takes every site down**: a crash (none was found), running out of memory, and code of one
+  design that blocks the event loop (an endless loop). A restart takes about 1.5 s. A hung process is
+  only restarted by a liveness check over HTTP (`/api/health/live` by IP); Pushbase's readiness check
+  is the port only.
+
+**What Pushbase needs** (checklist; nothing was deployed):
+
+- [ ] Build: the host build folder uploaded as it is (`pushbase deploy --dir <build folder> --preset
+      dockerfile`): app, `designs/`, `packs/`, lockfile, Dockerfile. The build machine (8 GB) needs
+      most of it: `NODE_OPTIONS=--max-old-space-size=6144` is in the Dockerfile.
+- [ ] Registry tokens, if the list names a private registry: `TINYZOO_TOKEN_<SCOPE>` as build
+      arguments. Pushbase passes no variables to a build today: a blocker for private registries,
+      not for tarballs.
+- [ ] Environment: `NUXT_APP_SECRET`; the directory in Postgres, as there are no files
+      (`NUXT_CMS_TENANCY_DATABASE_URL`, `NUXT_CMS_TENANCY_TEMPLATE` = the enclosure's id,
+      `NUXT_CMS_TENANCY_KEY`; only the file was tried here); `NUXT_CMS_MIGRATIONS_ON_START=true`;
+      `NUXT_CMS_TENANCY_OPERATOR_TOKEN` (for `/api/health/sites`); `NUXT_CMS_TENANCY_MAX_CONNECTIONS`
+      below what the Postgres server allows (default 30). `NUXT_CMS_TENANCY_MODE=multi` and
+      `NUXT_SESSION_NAME=__Host-tinyzoo` are in the image. `NUXT_CMS_TENANCY_FORWARDED_HOST=true`
+      only if Pushbase's router does not keep `Host` (to check).
+- [ ] Media: no volumes, so every site's row names S3 (`config.storage.s3`: endpoint, bucket,
+      `prefix: '<site>/'`, its own key from `services keys files create <site>`). The local driver
+      cannot work there. Uploads are staged in `/tmp`, which Pushbase provides; leave `TMPDIR` unset.
+- [ ] Memory: the default 256 MiB is too little; five sites need about 310 MiB after the warm-up.
+      Start at 512 MiB and watch `settings` (capacity) as sites move in.
+- [ ] CPU: 1 to start; 2 when several sites are busy (above).
+- [ ] Health: readiness stays "port open" (the process reads a file directory before it listens; a
+      directory in Postgres is read after, and requests wait for it). Ask for a liveness check on
+      `/api/health/live` by IP. Keeper watches each site as today: its host, its status token.
+- [ ] Domains: each site's names attached to the one environment (`domains add`, certificates per
+      domain, about 56 own domains per cluster: §7).
+- [ ] Databases: each site's database reachable from the environment, a user each (9.2).
+- [ ] Rollback: Pushbase's own (above). Keep each build's folder or at least its `host-build.json`
+      and lockfile, to build an older one again.
