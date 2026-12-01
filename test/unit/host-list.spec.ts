@@ -123,15 +123,15 @@ describe('mergeDesignOptions', () => {
   it('hands each design the typefaces it declares itself, as it declares them, for its own stylesheets', () => {
     const fonts = { defaults: { subsets: ['latin'] }, families: [{ name: 'Lora', global: true, weights: [400, 600] }, 'Inter'] }
     const m = mergeDesignOptions([
-      design('alpha', { fonts: { families: [{ name: 'Lora', global: true }, 'Inter'] } }),
+      design('alpha', { fonts }),
       design('beta', {}),
     ], host)
-    const entries = (m.options.tinyzooDesigns as { designs: { id: string; fonts?: string[] }[] }).designs
-    expect(entries.find((e) => e.id === 'alpha')!.fonts).toEqual(['Lora', 'Inter'])
+    const entries = (m.options.tinyzooDesigns as { designs: { id: string; fonts?: unknown }[] }).designs
+    expect(entries.find((e) => e.id === 'alpha')!.fonts).toEqual(fonts)
     expect(entries.find((e) => e.id === 'beta')!.fonts).toBeUndefined()
   })
 
-  it('merges icons: union, the larger limit, a scan of every design folder, serverBundle false wins', () => {
+  it('merges icons: union, the larger limit, a scan of every design folder, the server bundle on unless every design turns it off', () => {
     const m = mergeDesignOptions([
       design('alpha', { icon: { clientBundle: { icons: ['lucide:a'], sizeLimitKb: 50 }, serverBundle: 'local' } }),
       design('beta', { icon: { clientBundle: { icons: ['lucide:a', 'lucide:b'], sizeLimitKb: 150 }, serverBundle: false } }),
@@ -140,7 +140,11 @@ describe('mergeDesignOptions', () => {
     expect(m.options.icon.clientBundle.sizeLimitKb).toBe(150)
     expect(m.options.icon.clientBundle.scan.globInclude).toHaveLength(2)
     expect(m.options.icon.clientBundle.scan.globInclude[1]).toContain('designs/beta/')
-    expect(m.options.icon.serverBundle).toBe(false)
+    expect(m.options.icon.serverBundle).toBe('local')
+    const without = mergeDesignOptions([design('alpha', {}), design('beta', { icon: { serverBundle: false } })], host)
+    expect(without.options.icon).not.toHaveProperty('serverBundle')
+    const off = mergeDesignOptions([design('alpha', { icon: { serverBundle: false } }), design('beta', { icon: { serverBundle: false } })], host)
+    expect(off.options.icon.serverBundle).toBe(false)
   })
 
   it('unions ogImage font subsets and refuses different defaults', () => {
@@ -190,7 +194,7 @@ describe('mergeDesignOptions', () => {
     ], host)
     const [alpha, beta] = (m.options.tinyzooDesigns as { designs: Record<string, any>[] }).designs
     expect(alpha).toMatchObject({ id: 'alpha', root: 'templates/alpha', layers: ['templates/kit'], css: ['~~/styles/shared.css'], stylesheets: { one: '~/assets/css/one.css' } })
-    expect(beta).toEqual({ id: 'beta', root: 'designs/beta' })
+    expect(beta).toEqual({ id: 'beta', root: 'designs/beta', modules: [] })
     const globs: string[] = m.options.icon.clientBundle.scan.globInclude
     expect(globs.some((g) => g.includes('templates/alpha/'))).toBe(true)
     expect(globs.some((g) => g.includes('templates/kit/'))).toBe(true)
@@ -259,8 +263,8 @@ describe('mergeDesignOptions', () => {
     expect(m.options.tinyzooDesigns).toEqual({
       host: { id: 'clients', build: 'b1' },
       designs: [
-        { id: 'alpha', root: 'designs/alpha', css: ['~/assets/css/main.css'], head: { htmlAttrs: { lang: 'cs' } }, site: { name: 'A' }, public: { gtm: 'G-1' } },
-        { id: 'beta', root: 'designs/beta', public: { gtm: 'G-2', chat: 'on' } },
+        { id: 'alpha', root: 'designs/alpha', css: ['~/assets/css/main.css'], head: { htmlAttrs: { lang: 'cs' } }, site: { name: 'A' }, public: { gtm: 'G-1' }, modules: [] },
+        { id: 'beta', root: 'designs/beta', public: { gtm: 'G-2', chat: 'on' }, modules: [] },
       ],
     })
   })

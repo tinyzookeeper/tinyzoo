@@ -3,6 +3,7 @@
 // (tinyzoo's server/plugins/cms-0-site.ts), and so do the site's background runs.
 import { currentCmsSite } from '#imports'
 import { designs } from '#tz-enclosure/server'
+import { pluginNitroApp } from '../../../shared/plugin-sites'
 
 /** The design of the current site, or '' (no site, or a site of a model that is not one of the designs). */
 export function currentDesignOfSite(): string {
@@ -70,4 +71,13 @@ export function designNitroApp<T extends { hooks: any }>(nitroApp: T, designs: s
       throw refuse(`nitroApp.${String(prop)} = …`, 'it would replace what every site uses')
     },
   })
+}
+
+/**
+ * The Nitro app as a Nitro plugin of a Nuxt module that only some designs list sees it (designs/modules.ts):
+ * the hooks it registers run only in the work of those designs' sites. Unlike a design's own plugin, a
+ * module's may use the rest of the app as it does in any build.
+ */
+export function designsNitroApp<T extends { hooks: any }>(nitroApp: T, ids: readonly string[]): T {
+  return pluginNitroApp(nitroApp, () => ids.includes(currentDesignOfSite()))
 }

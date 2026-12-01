@@ -278,7 +278,7 @@ function fontNames(fonts: unknown): string[] {
   return (asList(fonts.families) ?? []).map((f) => (typeof f === 'string' ? f : isObject(f) ? f.name : undefined)).filter((n): n is string => typeof n === 'string')
 }
 
-function mergeIcon(sources: Source[], designRoots: string[], warnings: string[]): Record<string, any> {
+function mergeIcon(sources: Source[], designRoots: string[], designCount: number, warnings: string[]): Record<string, any> {
   const clientBundles = setBy(sources, 'clientBundle')
   const serverBundles = setBy(sources, 'serverBundle')
   const rest = sources.map((s) => ({ id: s.id, value: Object.fromEntries(Object.entries(s.value ?? {}).filter(([k]) => k !== 'clientBundle' && k !== 'serverBundle')) })).filter((s) => Object.keys(s.value).length)
@@ -292,8 +292,15 @@ function mergeIcon(sources: Source[], designRoots: string[], warnings: string[])
   if (limits.length) client.sizeLimitKb = Math.max(...limits)
   client.scan = { globInclude: designRoots.map((root) => `${root}/**/*.{vue,jsx,tsx,md,mdc,mdx}`) }
   out.clientBundle = client
-  if (serverBundles.some((s) => s.value === false)) out.serverBundle = false
-  else if (serverBundles.length) out.serverBundle = serverBundles[0]!.value
+  // The server's bundle answers for icons a page names that no client bundle holds (a template's come
+  // from its content). A design that turns it off brings its icons in its client bundle and still works
+  // with it on (its icons are then served by the site, never by the icon API); turning it off for the
+  // build would send another design's icons to the icon API. So it is off only when every design turns it off.
+  if (serverBundles.length === designCount && serverBundles.every((s) => s.value === false)) out.serverBundle = false
+  else {
+    const on = serverBundles.filter((s) => s.value !== false)
+    if (on.length) out.serverBundle = mergeLoose('icon.serverBundle', on, warnings)
+  }
   return out
 }
 
@@ -318,7 +325,7 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
   if (fonts.length) options.fonts = mergeFontOptions(fonts, warnings)
   const rootOf = (d: DesignInput) => d.entry?.root ?? `designs/${d.id}`
   const icon = pick('icon')
-  if (icon.length || has('@nuxt/icon') || has('@nuxt/ui')) options.icon = mergeIcon(icon, [...new Set(designs.flatMap((d) => [rootOf(d), ...(d.entry?.layers ?? [])]))], warnings)
+  if (icon.length || has('@nuxt/icon') || has('@nuxt/ui')) options.icon = mergeIcon(icon, [...new Set(designs.flatMap((d) => [rootOf(d), ...(d.entry?.layers ?? [])]))], designs.length, warnings)
 
   const og = pick('ogImage')
   if (og.length) {
@@ -403,6 +410,8 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
     ...(asList(d.nuxt.robots?.disallow) ? { robotsDisallow: asList(d.nuxt.robots.disallow) as string[] } : {}),
     // The default colour mode is each design's own (the page's colour-mode script gets it per site).
     ...(typeof d.nuxt.colorMode?.preference === 'string' ? { colorMode: { preference: d.nuxt.colorMode.preference } } : {}),
+    // The modules its own build lists: what some add to every page reaches only its sites (designs/modules.ts).
+    modules: d.modules,
     ...d.entry,
   }))
   options.tinyzooDesigns = { host: { id: host.id, ...(host.build ? { build: host.build } : {}) }, designs: entries }

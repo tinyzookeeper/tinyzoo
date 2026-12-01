@@ -6,6 +6,7 @@
 import { defineNuxtPlugin, useAppConfig, useHead } from '#imports'
 import { designOver, replaceInPlace } from '../merge'
 import { loadDesign } from './load'
+import { designModulesOn } from './modules'
 import { currentDesignId, rememberDesign } from './state'
 
 export default defineNuxtPlugin({
@@ -13,6 +14,8 @@ export default defineNuxtPlugin({
   enforce: 'pre',
   async setup(nuxtApp) {
     const id = currentDesignId(nuxtApp)
+    // The page says which of the modules only some designs list are on (runtime/app/modules.ts).
+    if (import.meta.server) designModulesOn(nuxtApp)
     const design = await loadDesign(nuxtApp)
     if (!id || !design) {
       rememberDesign(nuxtApp, null, null)

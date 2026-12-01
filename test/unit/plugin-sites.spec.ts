@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fieldsOn, pluginIsOn, pluginNitroApp, piecesOn } from '../../packages/cms/shared/plugin-sites'
+import { fieldsOn, pluginIsOn, pluginNitroApp, piecesOn, pluginsConfigOn } from '../../packages/cms/shared/plugin-sites'
 
 function fakeApp() {
   const calls: string[] = []
@@ -60,5 +60,33 @@ describe('pluginNitroApp', () => {
     guarded.hooks.callHook('later')
     expect(calls).toEqual(['later'])
     expect((guarded as any).other).toBe(7)
+  })
+})
+
+describe('pluginsConfigOn', () => {
+  const config = {
+    plugins: [{ name: 'consent', version: '1' }, { name: 'stats', version: '1' }],
+    navItems: [{ plugin: 'consent', to: '/admin/consent' }, { plugin: 'stats', to: '/admin/stats' }],
+    fields: { color: { plugin: 'consent', edit: 'X' }, chart: { plugin: 'stats', edit: 'Y' } },
+    dashboardWidgets: [{ plugin: 'stats', component: 'W' }],
+    entityPanels: [{ plugin: 'consent', component: 'P' }],
+    messages: { consent: { cs: { a: 'b' } }, stats: { cs: { c: 'd' } } },
+  }
+
+  it('leaves out the pieces and texts of the plugins a site does not have', () => {
+    const mine = pluginsConfigOn(config, ['stats'])
+    expect(mine.plugins!.map((p) => p.name)).toEqual(['stats'])
+    expect(mine.navItems!.map((i) => i.plugin)).toEqual(['stats'])
+    expect(Object.keys(mine.fields!)).toEqual(['chart'])
+    expect(mine.dashboardWidgets).toHaveLength(1)
+    expect(mine.entityPanels).toEqual([])
+    expect(Object.keys(mine.messages!)).toEqual(['stats'])
+    expect(pluginsConfigOn(config, []).messages).toEqual({})
+  })
+
+  it('is the same object when every plugin is on, and does not change the build\'s', () => {
+    expect(pluginsConfigOn(config, ['consent', 'stats'])).toBe(config)
+    pluginsConfigOn(config, [])
+    expect(Object.keys(config.messages)).toEqual(['consent', 'stats'])
   })
 })

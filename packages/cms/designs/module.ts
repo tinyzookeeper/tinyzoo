@@ -31,6 +31,7 @@ import { CUSTOM_PREFIX } from '../src/model-doc'
 import { ASSET_OWNERS, assetOwners, listFiles, mergeRefs, scanRefs } from './assets'
 import { fontsPerDesign, releaseDesignFonts, type DesignFontOptions } from './fonts'
 import { designOver } from './runtime/merge'
+import { designsOnlyNitroPluginCode, designsOnlyPluginCode, packageOfFile, scopedPackages } from './modules'
 
 export { mergeFontOptions } from './fonts'
 
@@ -65,6 +66,12 @@ export interface DesignEntry {
   robotsDisallow?: string[]
   /** The site's default colour mode (`colorMode.preference` of its nuxt.config.ts), when it has one. */
   colorMode?: { preference?: string }
+  /**
+   * The Nuxt modules the design's own build lists. The page output of some modules (the SEO module's
+   * structured data and tags: designs/modules.ts) reaches only the sites of designs that list them.
+   * Without it the design is taken to have every module of the build.
+   */
+  modules?: string[]
 }
 
 export interface DesignsOptions {
@@ -216,13 +223,6 @@ export default defineNuxtModule<DesignsOptions>({
     ]
     const scopeOf = (file: string) => scopes.find((s) => inFolder(file, s.root))
 
-    // ── what is built of a design's client part, filled in once the browser's build is done ──
-    // (the design's chunk, the files only it needs, what every page loads: see the manifest hook below)
-    const built: { chunk: Record<string, { file: string; preload: string[] }>; refs: Record<string, string[]>; roots: Record<string, string[]>; shared: string[] } = { chunk: {}, refs: {}, roots: {}, shared: [] }
-    let cssNames: Map<string, string> = new Map()
-
-    // ── the design's client part is ONE chunk the shared entry knows nothing about ──
-    // Its routes (the site's own addresses and names), layouts, app plugins, route middleware, global
     // ── each design's stylesheets get the typefaces it declares (designs/fonts.ts) ──
     // A stylesheet's designs: those that list it (one several share), the one whose folder it is in,
     // those that extend the layer it is in; none for the app's own and tinyzoo's.
@@ -237,6 +237,13 @@ export default defineNuxtModule<DesignsOptions>({
       return layer ? extending.get(layer) ?? [] : []
     })
 
+    // ── what is built of a design's client part, filled in once the browser's build is done ──
+    // (the design's chunk, the files only it needs, what every page loads: see the manifest hook below)
+    const built: { chunk: Record<string, { file: string; preload: string[] }>; refs: Record<string, string[]>; roots: Record<string, string[]>; shared: string[] } = { chunk: {}, refs: {}, roots: {}, shared: [] }
+    let cssNames: Map<string, string> = new Map()
+
+    // ── the design's client part is ONE chunk the shared entry knows nothing about ──
+    // Its routes (the site's own addresses and names), layouts, app plugins, route middleware, global
     // components, app.vue, error.vue, app.config, head and stylesheets. The server puts the address of
     // the request's design's chunk in the page; app/load.ts imports it before the router is made.
     // The shared entry holds no design's id, name, route or code (a visitor of one site must not learn
@@ -348,6 +355,9 @@ export default defineNuxtModule<DesignsOptions>({
         "declare module '#tz-enclosure/designs' {",
         `  import type { EnclosureDesign } from ${JSON.stringify(join(runtime, 'app/state'))}`,
         '  export const registry: Record<string, () => Promise<EnclosureDesign>>',
+        '}',
+        "declare module '#tz-enclosure/modules' {",
+        '  export const scoped: Record<string, string[]>',
         '}',
         "declare module '#tz-enclosure/server' {",
         '  export const designs: Record<string, { public: Record<string, unknown>; robotsDisallow: string[]; colorMode?: { preference?: string }; site: Record<string, unknown>; appConfig: Record<string, unknown>; publicFiles: string[]; publicDir: string; chunk: { file: string; preload: string[] } | null; css: string[] }>',
@@ -574,6 +584,68 @@ export default defineNuxtModule<DesignsOptions>({
 
     // ── a stylesheet file per design, linked on its pages only ──
     cssNames = cssPlugin(designs, nuxt)
+
+    // ── modules only some designs list: what they add to every page reaches those designs' sites only ──
+    const scoped = scopedPackages(designs.map((d) => ({ id: d.scan.id, ...(d.entry.modules ? { modules: d.entry.modules } : {}) })))
+    // Which designs have which: the server's bundle (and `nuxt dev`) only, as the registry of designs.
+    const MODULES = '\0virtual:tz-enclosure/modules'
+    nuxt.options.alias['#tz-enclosure/modules'] = 'virtual:tz-enclosure/modules'
+    addBuildPlugin({
+      vite: () => ({
+        name: 'tinyzoo:design-modules-table',
+        enforce: 'pre',
+        resolveId(id: string) {
+          if (id === 'virtual:tz-enclosure/modules') return MODULES
+        },
+        load(id: string) {
+          if (id !== MODULES) return
+          if ((this as any).environment?.name === 'client' && !nuxt.options.dev) return 'export const scoped = {}\n'
+          return `export const scoped = ${JSON.stringify(Object.fromEntries(scoped))}\n`
+        },
+      }),
+    })
+    if (scoped.size) {
+      const idsOfFile = (file: string) => { const pkg = packageOfFile(file); return pkg ? scoped.get(pkg) : undefined }
+      const pluginFiles = new Map<string, string>()
+      nuxt.hook('app:resolve', (app) => {
+        for (const p of app.plugins) {
+          const pkg = idsOfFile(p.src) && packageOfFile(p.src)
+          if (pkg) pluginFiles.set(p.src.replace(/\?.*$/, ''), pkg)
+        }
+      })
+      addBuildPlugin({
+        vite: () => ({
+          name: 'tinyzoo:design-modules',
+          // After Nuxt's own pass over plugins (it reads their metadata from the plain `export default`).
+          enforce: 'post',
+          transform(code: string, id: string) {
+            const file = id.replace(/\?.*$/, '')
+            const pkg = pluginFiles.get(file)
+            if (!pkg) return
+            return { code: designsOnlyPluginCode(code, pkg, runtime, file), map: null }
+          },
+        }),
+      })
+      nuxt.hook('nitro:config', (nitro) => {
+        nitro.virtual ||= {}
+        const virtual = nitro.virtual
+        nitro.plugins = (nitro.plugins ?? []).map((file, i) => {
+          const ids = idsOfFile(file)
+          if (!ids) return file
+          const name = `#tz-enclosure/module-plugin-${i}`
+          virtual[name] = () => designsOnlyNitroPluginCode(file, ids, runtime)
+          return name
+        })
+        nitro.handlers = (nitro.handlers ?? []).map((h, i) => {
+          const ids = typeof h.handler === 'string' ? idsOfFile(h.handler) : undefined
+          if (!ids) return h
+          const name = `#tz-enclosure/module-handler-${i}`
+          virtual[name] = () => guardCode(ids, h.handler, h.middleware || !h.route ? 'middleware' : 'handler', runtime)
+          return { ...h, handler: name }
+        })
+      })
+      for (const [pkg, ids] of scoped) logger.info(`${pkg}: on the pages of ${ids.join(', ')} only`)
+    }
 
     // ── the server ──
     nuxt.options.runtimeConfig.cmsHost = { id: options.host?.id ?? '', build: options.host?.build ?? '' }

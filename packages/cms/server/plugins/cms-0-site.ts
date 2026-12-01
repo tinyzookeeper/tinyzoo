@@ -13,6 +13,8 @@
 //
 // Routes that need no site: the two health checks (the platform's probes arrive by IP) and
 // the operator's list of sites, which asks for the operator's token.
+import { pluginsConfigOn } from '../../shared/plugin-sites'
+
 const SITELESS = new Set(['/api/health/live', '/api/health/ready', '/api/health/sites'])
 
 function answer(event: any, status: number, text: string, headers: Record<string, string> = {}): void {
@@ -163,6 +165,15 @@ export default defineNitroPlugin((nitroApp) => {
     }, Math.max(250, Math.min(60_000, Math.floor(idleMs / 4))))
     idleTimer.unref?.()
   }
+
+  // A page carries the build's plugin settings for the admin (public runtime config): of a plugin only
+  // some models have, only the sites that have it get its pieces and texts (shared/plugin-sites.ts).
+  nitroApp.hooks.hook('request', (event: any) => {
+    const names = event.context.cmsPlugins
+    if (!Array.isArray(names)) return
+    const pub = useRuntimeConfig(event).public as Record<string, any>
+    if (pub.cmsPlugins) pub.cmsPlugins = pluginsConfigOn(pub.cmsPlugins, names)
+  })
 
   nitroApp.hooks.hook('close', async () => {
     if (idleTimer) clearInterval(idleTimer)
