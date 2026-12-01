@@ -320,6 +320,16 @@ describe('multi mode: the site directory', () => {
     expect(s.cmsSiteById('nobody')).toBeNull()
   })
 
+  it('the process\'s own address (an IP, localhost, none) is told apart from a host name that is no site', async () => {
+    const s = await load('multi', three())
+    for (const host of ['127.0.0.1:3000', '10.1.2.3', '[::1]:3000', '[fd00::5]', 'localhost:3000', 'LOCALHOST', '', undefined]) {
+      expect(s.cmsProcessHost(host), String(host)).toBe(true)
+    }
+    for (const host of ['removed-site.example', 'nobody.localhost:3000', 'site-a.example', '127.0.0.1.nip.io']) {
+      expect(s.cmsProcessHost(host), host).toBe(false)
+    }
+  })
+
   it('the host a request names is its Host header; a forwarded host counts only when the deployment says a proxy sets it', async () => {
     const s = await load('multi', three())
     expect(s.cmsRequestHost({ host: 'Site-A.example:443', forwarded: 'site-b.example' })).toBe('site-a.example')

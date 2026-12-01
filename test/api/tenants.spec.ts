@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Client } from '../helpers/api'
-import { expectNoSiteErrors, siteQuery, startTenants, tenantGet, tenantPost, type Tenants } from '../helpers/tenants'
+import { expectNoSiteErrors, siteQuery, startTenants, tenantGet, tenantPost, type Tenants, until } from '../helpers/tenants'
 
 // Two sites in one process (multi-tenant mode): the basics. The areas each have a file of their own (tenants-*.spec.ts).
 let t: Tenants
-beforeAll(async () => { t = await startTenants('basics') }, 120_000)
+// The warm start asks every site once after the start (its ready check and its status; no pages here).
+beforeAll(async () => { t = await startTenants('basics', { NUXT_CMS_TENANCY_WARM: 'data' }) }, 120_000)
 afterAll(async () => {
   // Nothing ran without a site (a timer, a task, a hook) while the tests did.
   try { expectNoSiteErrors(t) }
@@ -25,7 +26,13 @@ describe('a request finds its site by its host name', () => {
 
   it('by IP the process answers its health checks, and nothing else', async () => {
     expect((await tenantGet(t.ipUrl, '/api/health/live')).body).toEqual({ ok: true })
-    expect((await tenantGet(t.ipUrl, '/api/health/ready')).body).toEqual({ ok: true, sites: 2 })
+    // The warm start has asked both sites once by now (it runs right after the start).
+    const warmed = await until('the warm start to finish', () => tenantGet(t.ipUrl, '/api/health/ready'), (r) => r.body?.warm === 'done', 20_000)
+    expect(warmed.body).toEqual({ ok: true, sites: 2, warm: 'done' })
+    expect((await tenantGet(`http://localhost:${t.port}`, '/api/health/ready')).status).toBe(200)
+    // A host name that is no site (a site that was removed) is not ready: a watcher must not show it up.
+    const unknown = await tenantGet(t.unknownUrl, '/api/health/ready')
+    expect([unknown.status, unknown.text]).toEqual([404, 'No website at this address'])
     const ready = await tenantGet(t.a.url, '/api/health/ready')
     expect(ready.body).toMatchObject({ ok: true, migrations: 'done' })
   })

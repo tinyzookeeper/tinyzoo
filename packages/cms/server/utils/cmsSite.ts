@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
+import { isIP } from 'node:net'
 import { isAbsolute } from 'node:path'
 
 /**
@@ -558,6 +559,17 @@ export function cmsRequestHost(headers: { host?: unknown; forwarded?: unknown })
     return cmsNormalHost(String(headers.forwarded).split(',')[0])
   }
   return cmsNormalHost(headers.host)
+}
+
+/**
+ * Is `host` the process's own address rather than a website's: an IP address, `localhost`, or
+ * none at all? The platform's health checks ask that way (multi mode): they get the process's
+ * answer, while a host name that is no site (a site that was removed) gets 404.
+ */
+export function cmsProcessHost(host: unknown): boolean {
+  const name = cmsNormalHost(host)
+  if (!name || name === 'localhost') return true
+  return isIP(name.replace(/^\[|\]$/g, '')) !== 0
 }
 
 /** Is `host` one the site is reached at (its own, a redirecting one, or one it is also served at)? */

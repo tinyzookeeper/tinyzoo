@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest'
+import { cmsAsksForFile } from '../../packages/cms/shared/missing-files'
+
+// A missing file answers a plain 404 at once; a missing page keeps the site's "not found" page
+// (packages/cms/server/plugins/cms-0-files.ts). Only addresses no server route took are asked.
+describe('which addresses ask for a file, not a page', () => {
+  it('files a site serves or a scanner probes for', () => {
+    for (const path of ['/_nuxt/entry.abc123.js', '/old-logo.png', '/favicon.ico', '/wp-login.php', '/.env', '/backup.sql',
+      '/assets/site.css', '/fonts/inter.woff2', '/x.JPG', '/a/b/c.map', '/admin/config.yml', '/%77p-login.php']) {
+      expect(cmsAsksForFile(path), path).toBe(true)
+    }
+  })
+
+  it('pages, including ones whose last part has a dot, and Nuxt payloads', () => {
+    for (const path of ['/', '/about', '/blog/release-1.2', '/news/2026.12', '/contact/', '/page.html', '/cs/o-nas',
+      '/blog/_payload.json', '/_payload.js', '/feed.xml', '/llms.txt', '/data.json']) {
+      expect(cmsAsksForFile(path), path).toBe(false)
+    }
+  })
+
+  it('the query and the hash do not count', () => {
+    expect(cmsAsksForFile('/about?x=a.png')).toBe(false)
+    expect(cmsAsksForFile('/logo.png?v=2')).toBe(true)
+  })
+})
