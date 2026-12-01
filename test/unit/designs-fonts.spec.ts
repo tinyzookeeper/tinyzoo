@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { designOwnedFamilies, mergeFontOptions, releaseDesignFonts, unionWeights } from '../../packages/cms/designs/fonts'
+import { designFamilies, designOwnedFamilies, effectiveFamilies, familiesFor, fontNamesOf, fontsPerDesign, FONTS_PLUGIN, mergeFontOptions, releaseDesignFonts, unionWeights } from '../../packages/cms/designs/fonts'
 
 describe('designOwnedFamilies', () => {
   it('names what the designs declare, without what the layers beneath the app declare', () => {
@@ -113,7 +113,9 @@ describe('mergeFontOptions', () => {
     const axes = (range: [string, string], family = 'Archivo') => ({ families: [{ name: family, weights: [400] }], google: { experimental: { variableAxis: { [family]: { wdth: [range] } } } } })
     const { out } = merge([src('a', axes(['62', '100'])), src('b', axes(['75', '125'])), src('c', axes(['6', '72'], 'Newsreader'))])
     expect(out.google.experimental.variableAxis).toEqual({ Archivo: { wdth: [['62', '125']] }, Newsreader: { wdth: [['6', '72']] } })
+    expect(fam(out, 'Archivo')).not.toHaveProperty('providerOptions')
   })
+
 
   it('preloads nothing with several designs, and says which design asked for it', () => {
     const { out, warnings } = merge([
@@ -153,5 +155,129 @@ describe('mergeFontOptions', () => {
 
   it('ignores a design that has no fonts', () => {
     expect(merge([src('a', undefined), src('b', { families: [{ name: 'Inter', weights: [400] }] })]).out.families).toHaveLength(1)
+  })
+})
+
+describe('designFamilies', () => {
+  it('is one design\'s families as it declares them: its defaults on each, its axes on the family, not global, not preloaded', () => {
+    const out = designFamilies({
+      defaults: { styles: ['normal'], subsets: ['latin', 'latin-ext'] },
+      families: [
+        { name: 'Schibsted Grotesk', provider: 'google', weights: [400, 500, 600], global: true, preload: true },
+        { name: 'Bricolage Grotesque', weights: ['400 800'], subsets: ['latin'] },
+        'Plain',
+      ],
+      google: { experimental: { variableAxis: { 'Bricolage Grotesque': { wdth: [['75', '100']] } } } },
+    })
+    expect(out).toEqual([
+      { name: 'Schibsted Grotesk', provider: 'google', weights: [400, 500, 600], styles: ['normal'], subsets: ['latin', 'latin-ext'], global: false },
+      { name: 'Bricolage Grotesque', weights: ['400 800'], styles: ['normal'], subsets: ['latin'], global: false, providerOptions: { google: { experimental: { variableAxis: { wdth: [['75', '100']] } } } } },
+      { name: 'Plain', styles: ['normal'], subsets: ['latin', 'latin-ext'], global: false },
+    ])
+  })
+
+  it('has nothing for names only, or for no fonts', () => {
+    expect(designFamilies(['Lora'])).toEqual([])
+    expect(designFamilies(undefined)).toEqual([])
+    expect(fontNamesOf(['Lora'])).toEqual(['Lora'])
+    expect(fontNamesOf({ families: ['Lora', { name: 'Inter' }, { weights: [400] }] })).toEqual(['Lora', 'Inter'])
+  })
+})
+
+describe('effectiveFamilies', () => {
+  const axes = (v: unknown) => ({ google: { experimental: { variableAxis: v } } })
+  const provider = { Bricolage: { wdth: [['75', '125']] }, Archivo: { wdth: [['62', '125']] } }
+
+  it('keeps the provider\'s request where the design wants the provider\'s axes, or none and the provider has none', () => {
+    const out = effectiveFamilies([{ name: 'Archivo', providerOptions: axes({ wdth: [['62', '125']] }) }, { name: 'Lora', weights: [400] }], provider)
+    expect(out).toEqual([{ name: 'Archivo' }, { name: 'Lora', weights: [400] }])
+  })
+
+  it('gives a family its own axes where they differ, and none where the provider has some and the design none', () => {
+    const out = effectiveFamilies([{ name: 'Archivo', providerOptions: axes({ wdth: [['62', '100']] }) }, { name: 'Bricolage', weights: [600, 800] }], provider)
+    expect(out[0]!.providerOptions).toEqual(axes({ wdth: [['62', '100']] }))
+    expect(out[1]).toEqual({ name: 'Bricolage', weights: [600, 800], providerOptions: axes({}) })
+  })
+})
+
+describe('familiesFor', () => {
+  const a = { name: 'Hanken Grotesk', weights: [400, 500], global: false }
+  const b = { name: 'Hanken Grotesk', weights: ['400 700'], global: false }
+  const merged = [{ name: 'Hanken Grotesk', weights: ['400 700'] }, { name: 'Inter', weights: [400], global: true }, { name: 'Lora', weights: [400] }]
+  const own = new Map([
+    ['a', new Map([['Hanken Grotesk', [a]]])],
+    ['b', new Map([['Hanken Grotesk', [b]], ['Lora', [{ name: 'Lora', weights: [400], global: false }]]])],
+  ])
+  const names = (list: unknown[]) => list.map((f: any) => `${f.name}:${JSON.stringify(f.weights)}`)
+
+  it('gives a design\'s stylesheet its own entries, and none for a family only others declare', () => {
+    const view = familiesFor(merged, own, ['a'])
+    expect(names(view.list).sort()).toEqual(['Hanken Grotesk:[400,500]', 'Inter:[400]'])
+    expect(view.ambiguous.size).toBe(0)
+    expect(names(familiesFor(merged, own, ['b']).list).sort()).toEqual(['Hanken Grotesk:["400 700"]', 'Inter:[400]', 'Lora:[400]'])
+  })
+
+  it('marks a family that a shared stylesheet\'s designs declare differently, and is fine where they agree', () => {
+    const view = familiesFor(merged, own, ['a', 'b'])
+    expect([...view.ambiguous]).toEqual([['Hanken Grotesk', ['a', 'b']]])
+    expect(names(view.list)).toContain('Lora:[400]')
+    expect([...familiesFor(merged, own, []).ambiguous.keys()]).toEqual(['Hanken Grotesk'])
+    const same = new Map([['a', new Map([['Lora', [{ name: 'Lora', weights: [400], global: false }]]])], ['b', own.get('b')!]])
+    expect(familiesFor(merged, same, ['a', 'b']).ambiguous.has('Lora')).toBe(false)
+  })
+})
+
+describe('fontsPerDesign', () => {
+  const setup = (designFonts: Record<string, any>, designsOfFile: (file: string) => string[], blind = false) => {
+    const hooks: Record<string, ((...args: any[]) => any)[]> = {}
+    const families: any[] = mergeFontOptions(Object.entries(designFonts).map(([id, value]) => ({ id, value })), []).families
+    const nuxt = {
+      options: { fonts: { families }, _layers: [{ config: {} }, { config: { fonts: { families: [{ name: 'Inter', global: true }] } } }], _installedModules: [{ meta: { name: '@nuxt/fonts' } }] },
+      hook: (name: string, fn: (...args: any[]) => any) => { (hooks[name] ??= []).push(fn) },
+    }
+    fontsPerDesign(nuxt as any, designFonts, designsOfFile)
+    for (const fn of hooks['modules:done'] ?? []) fn()
+    // @nuxt/fonts' plugin as unplugin hands it to Vite: it looks a family up in its list while it works on a stylesheet.
+    const seen: any[] = []
+    const plugin: any = {
+      name: FONTS_PLUGIN,
+      transform: { filter: {}, handler: async (_code: string, _id: string) => { if (!blind) seen.push(families.filter((f: any) => f.name === 'Hanken Grotesk')) } },
+      generateBundle: { handler: async () => { seen.push(families.filter((f: any) => f.name === 'Hanken Grotesk')) } },
+    }
+    for (const fn of hooks['vite:extend'] ?? []) fn({ config: { plugins: [[plugin]] } })
+    return { plugin, seen, families, done: () => { for (const fn of hooks['build:done'] ?? []) fn() } }
+  }
+  const fonts = {
+    a: { families: [{ name: 'Hanken Grotesk', weights: [400, 500] }] },
+    b: { families: [{ name: 'Hanken Grotesk', weights: ['400 700'] }] },
+  }
+  const owner = (file: string) => (file.startsWith('/a/') ? ['a'] : file.startsWith('/b/') ? ['b'] : file === '/shared.css' ? ['a', 'b'] : [])
+
+  it('looks a family up in the settings of the design whose stylesheet it is', async () => {
+    const { plugin, seen, families, done } = setup(fonts, owner)
+    await plugin.transform.handler('h1 { font-family: "Hanken Grotesk" }', '/a/app/assets/css/main.css?transform-only')
+    await plugin.transform.handler('h1 { font-family: "Hanken Grotesk" }', '\0/b/app/components/X.vue?vue&type=style&index=0&lang.css')
+    expect(seen.map((l) => l.map((f: any) => f.weights))).toEqual([[[400, 500]], [['400 700']]])
+    // Outside @nuxt/fonts' pass the list is the build's.
+    expect(families.filter((f: any) => f.name === 'Hanken Grotesk').map((f: any) => f.weights)).toEqual([['400 700']])
+    expect(() => done()).not.toThrow()
+  })
+
+  it('stops the build when a stylesheet no single design owns uses a family its designs declare differently', async () => {
+    const { plugin } = setup(fonts, owner)
+    await expect(plugin.transform.handler('h1 { font-family: "Hanken Grotesk" }', '/shared.css')).rejects.toThrow(/"Hanken Grotesk" is declared differently by "a", "b", and \/shared.css uses it/)
+    await expect(plugin.generateBundle.handler({}, {})).rejects.toThrow(/output/)
+  })
+
+  it('stops the build when @nuxt/fonts did not look anything up in the list it was given, or has no stylesheet pass', async () => {
+    const { plugin, done } = setup(fonts, owner, true)
+    await plugin.transform.handler('h1 { font-family: "Hanken Grotesk" }', '/a/main.css')
+    expect(() => done()).toThrow(/does not read the list/)
+    const hooks: Record<string, ((...args: any[]) => any)[]> = {}
+    const nuxt = { options: { fonts: { families: [] }, _layers: [], _installedModules: [{ meta: { name: '@nuxt/fonts' } }] }, hook: (n: string, fn: any) => { (hooks[n] ??= []).push(fn) } }
+    fontsPerDesign(nuxt as any, fonts, owner)
+    for (const fn of hooks['modules:done']!) fn()
+    for (const fn of hooks['vite:extend']!) fn({ config: { plugins: [] } })
+    expect(() => hooks['build:done']![0]!()).toThrow(/is not in the build/)
   })
 })

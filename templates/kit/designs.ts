@@ -8,7 +8,8 @@
 //  - a stylesheet per look (app/assets/css/<look>.css), a named stylesheet of the design that the
 //    kit links itself on that look's pages (useLookHead);
 //  - its typefaces (fonts.ts), not global: @nuxt/fonts writes a family's faces into the look's
-//    stylesheet that names it.
+//    stylesheet that names it, as the template declares them (another template may name the same
+//    family with other weights).
 //
 // Used by the one app (templates/app/nuxt.config.ts) and by `tinyzoo host build` for a host list
 // that names templates. Paths are absolute, from wherever the kit's folder is.
@@ -40,7 +41,7 @@ export function templateDesign(id: string, fonts?: DesignFonts, templatesDir = d
     layers: [kitDir],
     css: [TEMPLATES_STYLESHEET],
     stylesheets: Object.fromEntries(lookIds(root).map((look) => [look, join(root, 'app', 'assets', 'css', `${look}.css`)])),
-    ...(fonts ? { fonts: fonts.families.map((f) => f.name) } : {}),
+    ...(fonts ? { fonts: enclosureFonts(fonts) } : {}),
   }
 }
 

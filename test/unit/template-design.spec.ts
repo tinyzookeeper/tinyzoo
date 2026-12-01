@@ -46,10 +46,11 @@ describe('a template as a design', () => {
     }
   })
 
-  it('names the typefaces only when it is given them, and reads templates from another folder', () => {
+  it('hands over the typefaces as the template declares them, only when it is given them, and reads templates from another folder', () => {
     expect(entry).not.toHaveProperty('fonts')
-    const fonts = templateDesign('photographer', photographerFonts as DesignFonts).fonts!
-    expect(fonts).toEqual((photographerFonts as DesignFonts).families.map((f) => f.name))
+    const fonts = templateDesign('photographer', photographerFonts as DesignFonts).fonts as { families: { name: string; global: boolean }[] }
+    expect(fonts.families.map((f) => f.name)).toEqual((photographerFonts as DesignFonts).families.map((f) => f.name))
+    expect(fonts.families.every((f) => f.global === false)).toBe(true)
     const other = templateDesign('x', undefined, '/somewhere/templates')
     expect(other.root).toBe('/somewhere/templates/x')
     expect(other.stylesheets).toEqual({})

@@ -29,7 +29,7 @@ import { createJiti } from 'jiti'
 import { checkDesigns, customPrefixProblems, exportedTypeNames, guardCode, pascalId, rewriteAliases, rewriteComponents, scanDesign, serverPluginCode, filesUnder, withLayers, type DesignPage, type DesignScan } from './scan'
 import { CUSTOM_PREFIX } from '../src/model-doc'
 import { ASSET_OWNERS, assetOwners, listFiles, mergeRefs, scanRefs } from './assets'
-import { releaseDesignFonts } from './fonts'
+import { fontsPerDesign, releaseDesignFonts, type DesignFontOptions } from './fonts'
 import { designOver } from './runtime/merge'
 
 export { mergeFontOptions } from './fonts'
@@ -51,8 +51,12 @@ export interface DesignEntry {
   layers?: string[]
   /** What the site's nuxt.config.ts sets in `app.head` (the language, icons, meta). */
   head?: Record<string, unknown>
-  /** The typefaces the design's own `fonts.families` names: they are drawn from the design's stylesheet, not every page's. */
-  fonts?: string[]
+  /**
+   * The design's own `fonts` options (as its nuxt.config.ts sets them), or only the names of its
+   * families: they are drawn from the design's stylesheets, not every page's, and with the options
+   * given here each design's stylesheets get the faces the design declares (designs/fonts.ts).
+   */
+  fonts?: DesignFontOptions
   /** What the site's nuxt.config.ts sets in `site` (nuxt-site-config). The address is the site's own, from the directory. */
   site?: Record<string, unknown>
   /** The site's `runtimeConfig.public` defaults; a site's row can set its own (`public`). */
@@ -219,6 +223,20 @@ export default defineNuxtModule<DesignsOptions>({
 
     // ── the design's client part is ONE chunk the shared entry knows nothing about ──
     // Its routes (the site's own addresses and names), layouts, app plugins, route middleware, global
+    // ── each design's stylesheets get the typefaces it declares (designs/fonts.ts) ──
+    // A stylesheet's designs: those that list it (one several share), the one whose folder it is in,
+    // those that extend the layer it is in; none for the app's own and tinyzoo's.
+    const listedBy = new Map<string, string[]>()
+    for (const d of designs) for (const file of [...d.css, ...Object.values(d.stylesheets)]) listedBy.set(file, [...(listedBy.get(file) ?? []), d.scan.id])
+    fontsPerDesign(nuxt, Object.fromEntries(designs.map((d) => [d.scan.id, d.entry.fonts])), (file) => {
+      const listed = listedBy.get(file)
+      if (listed) return listed
+      const d = byRoot(file)
+      if (d) return [d.scan.id]
+      const layer = [...layerScans.keys()].find((root) => inFolder(file, root))
+      return layer ? extending.get(layer) ?? [] : []
+    })
+
     // components, app.vue, error.vue, app.config, head and stylesheets. The server puts the address of
     // the request's design's chunk in the page; app/load.ts imports it before the router is made.
     // The shared entry holds no design's id, name, route or code (a visitor of one site must not learn

@@ -114,7 +114,14 @@ describe('mergeDesignOptions', () => {
     ])
   })
 
-  it('hands each design the names of the typefaces it declares itself, for its own stylesheet', () => {
+  it('hands each design the modules its own build lists', () => {
+    const m = mergeDesignOptions([design('alpha', {}, ['@nuxt/ui', '@nuxtjs/seo']), design('beta', {}, ['@nuxt/ui'])], host)
+    const entries = (m.options.tinyzooDesigns as { designs: { id: string; modules?: string[] }[] }).designs
+    expect(entries.map((e) => e.modules)).toEqual([['@nuxt/ui', '@nuxtjs/seo'], ['@nuxt/ui']])
+  })
+
+  it('hands each design the typefaces it declares itself, as it declares them, for its own stylesheets', () => {
+    const fonts = { defaults: { subsets: ['latin'] }, families: [{ name: 'Lora', global: true, weights: [400, 600] }, 'Inter'] }
     const m = mergeDesignOptions([
       design('alpha', { fonts: { families: [{ name: 'Lora', global: true }, 'Inter'] } }),
       design('beta', {}),

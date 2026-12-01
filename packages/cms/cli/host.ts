@@ -395,8 +395,9 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
     ...(d.nuxt.css !== undefined ? { css: asList(d.nuxt.css) as string[] } : {}),
     ...(d.nuxt.app?.head !== undefined ? { head: d.nuxt.app.head } : {}),
     ...(d.nuxt.site !== undefined ? { site: d.nuxt.site } : {}),
-    // The typefaces the design itself declares: drawn from its own stylesheet, not every page's (designs/fonts.ts).
-    ...(fontNames(d.nuxt.fonts).length ? { fonts: fontNames(d.nuxt.fonts) } : {}),
+    // The typefaces the design itself declares, as it declares them: drawn from its own stylesheets, with
+    // its own weights, styles and source even where another design names the same family (designs/fonts.ts).
+    ...(fontNames(d.nuxt.fonts).length ? { fonts: d.nuxt.fonts } : {}),
     ...(d.nuxt.runtimeConfig?.public !== undefined ? { public: d.nuxt.runtimeConfig.public } : {}),
     // robots.txt is made per request, so each design keeps its own list (the merged one above is only the build's).
     ...(asList(d.nuxt.robots?.disallow) ? { robotsDisallow: asList(d.nuxt.robots.disallow) as string[] } : {}),
