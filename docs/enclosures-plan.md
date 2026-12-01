@@ -157,6 +157,10 @@ A host list is a small JSON document:
   carry checks of 5.4), builds it, and writes a record of what went in (`host-build.json`: the list,
   the exact versions resolved, the lockfile). A failing design stops the build; nothing is deployed.
 - The next build starts from the last record's lockfile, so only what the list changed moves.
+- **A site alone is a host list of one** (10.15). `tinyzoo host build --site [<site folder>]` packs the
+  site as a design, writes the list of that one design (`<site>/.tinyzoo-host/<id>.host.json`) and builds
+  it into `<site>/.tinyzoo-host/<id>/`. Run with only the site's own environment, the app serves that
+  one site (no directory). The plain `nuxt build` of a site's repository stays as it is, for self-hosters.
 - **Templates** are listed beside the design packages, by id, from a tinyzoo checkout:
 
   ```json
@@ -204,8 +208,8 @@ the sites share is the process, so what belongs to the process is shown once, fo
   app* and says that every site in it shows the same. The Map's enclosure card shows the app's
   memory and when it last started.
 - **Restarts.** A restart of the app is a restart of each of its sites (same start, same build).
-  Keeper writes a row per site (each site's history stays right) but e-mails once per app and
-  workspace, naming the sites, at most once a day per app; *Needs you* has one row for the app.
+  Keeper writes a row per site (each site's history stays right) but e-mails at most once a day per
+  app and workspace, naming only that workspace's sites; *Needs you* has one row for the app.
 - **Outages.** When the app stops answering, all its sites fail the same check. The incidents stay
   per site, marked with the app; the sites of one app that go down (or come back) in the same round
   of checks are one e-mail per workspace ("The shared app clients is down (5 sites)"), one row in
@@ -749,7 +753,7 @@ clients).
 | Memory after the warm-up | 1 293 MB | 1 135 MB | 1 251 MB | 1 089 MB |
 | Memory 60 s later | 1 156 MB | 770 MB | 100 MB | 684 MB |
 | First answer of a site (median, max) | 176, 405 ms | 209, 416 ms | 178, 383 ms | 206, 683 ms |
-| Template home page, 200 in a row (median of the sites' median / 95th) | 83.0 / 95.8 ms | 114.7 / 127.5 ms | 86.8 / 98.2 ms | 114.4 / 131.1 ms |
+| Template home page, 200 in a row (median of the sites' median / 95th; before the fix below) | 83.0 / 95.8 ms | 114.7 / 127.5 ms | 86.8 / 98.2 ms | 114.4 / 131.1 ms |
 | Template home page (HTML, median) | 153 KB | 189 KB | 158 KB | 160 KB |
 
 The clients in the mixed host answer as before (A 24.7, B 50.7, C 28.2, D 60.3, E 133.7 ms, median of
@@ -762,15 +766,30 @@ The clients in the mixed host answer as before (A 24.7, B 50.7, C 28.2, D 60.3, 
   prefetch links to the consent and analytics admin chunks (their components are global), and an
   `og:type` tag and an absolute `og:image` address, which come from a module every design has (not the two
   scoped packages; not traced yet).
-- **Speed: not met.** A template page answers in a median 114 ms in the mixed host and 87 ms in the one
-  app, the same gap as before the changes (114.7 against 83.0). So the texts and the SEO output were not
-  what made it slower. Not traced yet; candidates are the clients' modules' per-request server work that
-  every site goes through (robots and site config, link checker, the client plugins' guarded hooks) and the
-  larger server bundle.
+- **Speed: met, after a fix found later** (commit 48589f7a, `server/plugins/cms-0-runtime-config.ts`).
+  At first a template page answered in a median 114 ms in the mixed host and 87 ms in the one app, the
+  same gap as before the changes, so the texts and the SEO output were not the cause. The cause: Nitro
+  made each request its own copy of the whole runtime config by reading the environment again for every
+  key, and a page drawn on the server makes about 66 internal API requests, each with its own copy. The
+  mixed host's config is about three times bigger (the clients' plugins' admin texts), so it paid more.
+  Now the environment is read once, at start, and a request's copy is made only when something asks for
+  it. Medians of 200 requests:
+
+  | Page | Before | After |
+  |---|---|---|
+  | One app, Wedding | 82.5 ms | 38.8 ms |
+  | One app, Individual | 62 ms | 30 ms |
+  | One app, Photographer | 69 ms | 38 ms |
+  | Mixed host, Wedding | 118 ms | 44 ms |
+  | Mixed host, Individual | 90 ms | 34 ms |
+  | Mixed host, Photographer | 93 ms | 40 ms |
+
+  The mixed-host figures are from a patched copy of its build. The 3–5 ms left between the two come from
+  copying the bigger config and from the designs plugin doing its merges again on internal requests.
 
 **Open.**
 
-- A template page is still slower in the mixed host (above).
+- A template page is 3–5 ms slower in the mixed host after the fix (above).
 - Vite and Nitro versions differ between the workspace and a host (above).
 - Share images of a family two designs declare differently (above).
 - The client picture script has no clock of its own; it got one for this run (`page.clock`), the
@@ -830,7 +849,23 @@ the same step in reverse, and it is as quick as the way in.
 - Both print what they would do with `--dry-run` and never print a password or secret.
 
 They write the JSON directory (`NUXT_CMS_TENANCY_FILE`). The directory in Postgres is written by the
-account app only (6); a move there is a row the account app writes, with the same checks.
+account app only (6); a move there is a row the account app writes, with the same checks (built:
+commits 4ef61e51, 45149378):
+
+- The account app's operator routes (`/api/operator/enclosures/:id`, bearer `NUXT_OPERATOR_TOKEN`;
+  404 when it is unset) run the checks of the CLI (`tinyzoo/host-move`, `checkMoveIn`), plus one more:
+  the site's database user may CREATE in its database. Every write is a dry run unless the request
+  says `dryRun: false`; a failed check answers 422 with the reasons.
+- The database check needs the enclosure's build (its tinyzoo and the design's migrations). Decided:
+  it runs as a one-off job of the enclosure's image (locally, for the very first move).
+- Each enclosure's rows are encrypted with a key of its own, made from the directory key. A reader of
+  the table still sees every row's id and hosts; row-level security is the planned fix.
+- Proof, the Postgres directory against the file directory (the same build, the same rows): 39 of 39
+  warm pages byte for byte the same (the only difference was the sitemap's time); 404 for an unknown
+  host and by IP in both; sign-in on all five sites in both, another site's cookie 401.
+- A site that is added is listed within 60–450 ms and served about 70 ms later; one that is removed
+  answers 404 within about 0.95 s (the directory is polled every second).
+- A comparison takes two passes: the first page of a cold site can differ from the next.
 
 **Sessions and secrets.** An editor signed in alone **signs in again** in the shared app, and the same on
 the way out. Alone, the sign-in cookie is sealed with the site's `NUXT_APP_SECRET`; in a shared app it is
@@ -881,8 +916,11 @@ directory file, the checks), the CLI's usage contract, `docs/api-surface.md`.
    name, SMTP, `NUXT_CMS_MIGRATIONS_ON_START`. `add-site` names the variables it did not carry; go through
    them one by one.
 5. The shared app can reach the site's database (the network, the user's rights) and its files (the same
-   bucket and prefix, or the folder).
-6. `tinyzoo host add-site … --dry-run`: every check passes; read the row.
+   bucket and prefix, or the folder). The site's database user owns its database or has CREATE on it:
+   the migration step at start needs that right even when nothing is pending.
+6. A dry run: `tinyzoo host add-site … --dry-run` for a file directory, or the account app's operator
+   route (the default is a dry run) for the directory in Postgres. Every check passes; read the row. Then
+   the real run (`add-site` without `--dry-run`, or the route with `dryRun: false`) is step 8.
 7. Tell the editors they will sign in once more.
 8. `tinyzoo host add-site …` without `--dry-run`. The shared app reads the directory within a second; the
    site now answers from both processes, on one database.
@@ -908,8 +946,10 @@ run the same version or newer: step 1's `--site` check says so.
 **Open (his decisions).**
 
 - Editors sign in again on each move (above). Proposal: accept it.
-- Hosted enclosures read the directory from Postgres: the move there is the account app's. Proposal: the
-  account app gets the same checks when the first enclosure goes live (8, step 6).
+- Hosted enclosures read the directory from Postgres: the move there is the account app's. Built (above):
+  the account app runs the same checks, a dry run by default.
+- Readers of the directory table see every enclosure's ids and hosts. Proposal: row-level security
+  before a second enclosure shares the table.
 - `--allow-migrate` exists for new sites and for a site that is behind on purpose. Proposal: keep it,
   never use it for a move of a running site.
 - The row's `secret` is the site's own `NUXT_APP_SECRET`, so the way back keeps it. A new secret per move
@@ -956,7 +996,7 @@ CMD ["node", ".output/server/index.mjs"]
 
 The health check asks by IP, so it is the process's (`{ ok, sites }`), not a site's. `host-build.json`
 in the image says what went in. The image is 464 MB (`.output` 84 MB). The change to `cli/host.ts` and
-a spec for the Dockerfile are a patch waiting for the work on `cli/host.ts` to finish.
+a spec for the Dockerfile are in (ff99ece3); the image of a one-site build is in 10.15.
 
 The CLI that writes a host build must be the tinyzoo the list names: the CLI writes the designs'
 options in the shape its own `tinyzoo/designs` reads. A CLI ahead of the packed tinyzoo stopped the
@@ -1039,17 +1079,37 @@ Fixed: the JSON log line of a server error said `"site": null` for an error insi
 (the hook runs after the request has left its site); it names the site now (`cms-errors.ts`, checked
 on a native build of the same host).
 
+Fixed since (commits 697bc36d, c1c79f96; the same checks again):
+
+| E's database | Before | Now |
+|---|---|---|
+| Refuses connections | pages 404, the content API 500, the ready check 503 | pages, API and ready check all 503 with `Retry-After`, within 0–30 ms |
+| Hangs | every page after about 50 s, then 404 | the first page 503 in 6.5 s, the next ones 503 in 0–2 ms |
+| The others meanwhile | | within 3–6 % of before |
+| Answers again | | E serves again about 5 s later |
+
+How: a site's pool gives a connection 3 s (`NUXT_CMS_TENANCY_CONNECT_SECONDS`, default 3) and a
+statement 30 s (`NUXT_CMS_TENANCY_STATEMENT_SECONDS`, default 30; 0 turns it off); after a failure the
+site's queries fail at once for 5 s, then one request tries again; a fresh check connection tells a
+slow query from a database that is gone and cuts the stuck ones. The start-up migrations run without
+the statement limit (10.15). E's own page loader still hides a failed load as "no page" (10.7); the
+server now answers 503 before the page is drawn, so it no longer matters for a database that is away.
+
+Also fixed:
+
+- **Missing files** get a plain 404 without the error page (under `/_nuxt/`, and any address no route
+  takes that asks for a file): 420–490 answers/s instead of 12–20 on one CPU. The other sites stay
+  within 3–8 % under 50 missing files/s. An all-out flood still slows them, so the advice stays a
+  per-site rate limit or 2 CPUs.
+- **Warm start** (`NUXT_CMS_TENANCY_WARM`: `data`, the default, asks each site's ready check and status
+  once after the start-up sweep; `pages` draws each home page too; `off`). The first status after a
+  start takes 80–125 ms on one CPU; the ~6 s first check seen before could not be reproduced.
+- **`/api/health/ready`** answers 404 for a host name that is no site (a removed site no longer looks
+  up to a watcher); asked by IP, as `localhost` or `[::1]` it answers for the process.
+  `/api/health/live` answers under any host.
+
 Not fixed (listed):
 
-- **A database that cannot be reached answers 500**, not 503 with `Retry-After`, from the content
-  API: the driver's error reaches h3 wrapped by drizzle. A search engine reading 500s for a while is
-  better off with 503.
-- **E shows "not found" (404) when its database is unreachable**: its page loader rethrows a failed
-  load inside `useAsyncData`, which keeps the error to itself, and the page then finds "no page". C and
-  D load pages the same way; A reads `useAsyncData`'s error; B was not looked at. For the sites'
-  owners, beside 10.7: throw the loader's `error` when it is not a 404.
-- **A database that hangs keeps the site's visitors waiting** about 50 s a page (10 s per query). A
-  site whose connection just failed could fail its next queries at once for a few seconds.
 - **One busy site slows the others**: they share one event loop and the container's CPU. No per-site
   limit exists. Give the container 2 CPUs for more than a handful of sites, or rate limit per site.
 - **What takes every site down**: a crash (none was found), running out of memory, and code of one
@@ -1069,7 +1129,9 @@ Not fixed (listed):
       (`NUXT_CMS_TENANCY_DATABASE_URL`, `NUXT_CMS_TENANCY_TEMPLATE` = the enclosure's id,
       `NUXT_CMS_TENANCY_KEY`; only the file was tried here); `NUXT_CMS_MIGRATIONS_ON_START=true`;
       `NUXT_CMS_TENANCY_OPERATOR_TOKEN` (for `/api/health/sites`); `NUXT_CMS_TENANCY_MAX_CONNECTIONS`
-      below what the Postgres server allows (default 30). `NUXT_CMS_TENANCY_MODE=multi` and
+      below what the Postgres server allows (default 30). Left at their defaults unless there is a reason:
+      `NUXT_CMS_TENANCY_CONNECT_SECONDS` (3), `NUXT_CMS_TENANCY_STATEMENT_SECONDS` (30),
+      `NUXT_CMS_TENANCY_WARM` (`data`). `NUXT_CMS_TENANCY_MODE=multi` and
       `NUXT_SESSION_NAME=__Host-tinyzoo` are in the image. `NUXT_CMS_TENANCY_FORWARDED_HOST=true`
       only if Pushbase's router does not keep `Host` (to check).
 - [ ] Media: no volumes, so every site's row names S3 (`config.storage.s3`: endpoint, bucket,
@@ -1086,3 +1148,121 @@ Not fixed (listed):
 - [ ] Databases: each site's database reachable from the environment, a user each (9.2).
 - [ ] Rollback: Pushbase's own (above). Keep each build's folder or at least its `host-build.json`
       and lockfile, to build an older one again.
+
+### 10.15 A site alone is a shared app with one site (step 2 of one platform)
+
+Built 2026-12-01 on `feat/enclosures`, local only. Decided by him: in production a site that runs
+alone becomes a shared app with ONE site (a host list of one), so production runs one code path:
+multi mode. Self-hosters keep the plain `nuxt build` of the site's repository, unchanged.
+
+**Building it.** `tinyzoo host build --site [<site folder>] [--tinyzoo <version | file:spec>]`
+(ebb2ad95) packs the site as a design (`design pack`), writes the host list of that one design to
+`<site>/.tinyzoo-host/<id>.host.json` and builds it into `<site>/.tinyzoo-host/<id>/`. The list names
+the tinyzoo installed in the site (the CLI that runs is that one, as 10.13 asks); `--tinyzoo` names
+another (a tarball before a release). The plain `tinyzoo host build <that list>` builds into the same
+folder again. The command says so when the site's `.gitignore` does not list `.tinyzoo-host`. The build
+folder is a complete Docker build context (the patch of 10.13, ff99ece3): every `file:` tarball is
+copied into its `packs/`, and the Dockerfile is the one tried in 10.13.
+
+**Its settings: a directory of one, made from the environment** (85762d64, 9b7d1f3b). In multi mode
+with neither `NUXT_CMS_TENANCY_FILE` nor `NUXT_CMS_TENANCY_DATABASE_URL`, the app serves one site made
+from its own environment, read as the site reads it alone:
+
+- the database from `DATABASE_URL` (or `NUXT_CMS_DATABASE_URL`), the secret from `NUXT_APP_SECRET`,
+  the address from `NUXT_CMS_PUBLIC_URL` (optional, as alone), every per-site setting from the runtime
+  config (the site's nuxt.config `cms` options with `NUXT_CMS_*` over them, exactly what alone reads),
+  its public values from `NUXT_PUBLIC_*`, the files' folder `.cms-uploads` in the working directory when
+  none is named;
+- the content model is the build's only one (or `default`);
+- it answers under every host name, IP and `localhost` included, as a site alone does (there is no
+  other site to keep apart), and its ready check by IP is the site's;
+- it is never unloaded when idle (`NUXT_CMS_TENANCY_IDLE_MINUTES` can ask for it);
+- its id is `default`, the id single mode gives its one site.
+
+So a self-hoster's environment stays what it is today; the image adds `NUXT_CMS_TENANCY_MODE=multi`.
+Without a database address or with a short secret the start fails with a message that names both ways
+(one site from the environment, or a directory). A directory file of one row (10.12's `add-site`) is
+still the way when more sites are to join, or to move the site into another shared app.
+
+What changes for the site against alone:
+
+- **Editors sign in once more** at the switch: a session of a shared app carries the site's proof
+  (10.12), a session made alone has none. The image also names the cookie `__Host-tinyzoo`.
+- **The canonical address is `NUXT_CMS_PUBLIC_URL`**, never the design's `site.url` (a design's
+  `site.url` is left out of a shared app on purpose: it would put one site's address on every site's
+  pages). A site whose nuxt.config `site.url` differs from its public address gets its public address
+  in canonicals, robots.txt and the sitemap. For the sites we run the two are the same address.
+- The status says `host: { id, design, build, sites: 1 }`. The per-site limits of multi mode apply
+  (connect 3 s, statement 30 s, warm start); the start-up migrations run without the statement limit
+  (3dc832b4: on a connection of their own without `statement_timeout` or node-postgres'
+  `query_timeout`, closed afterwards; normal requests keep the limit; unit test against Postgres).
+
+**The same as alone?** One client site, A (10.5), built twice from the same tinyzoo tarball (at
+48589f7a, with the speed fix of 10.14): alone with `nuxt build`, and with `host build --site`. Both run
+one after the other on the same port with the same env file and the same copy of its database; the
+one-site app gets only `NUXT_CMS_TENANCY_MODE=multi` more. Compared with `move-proof.mjs` (two passes
+each), the fixed-clock pictures of 10.14 (one shared font folder) and the health routes:
+
+| | Result |
+|---|---|
+| Alone against alone (two runs) | identical in everything below: the comparison is stable |
+| Pages (8: the sitemap's, a missing one, `/admin/login`) | the same status, title, description, robots, language, text, links and images; the canonical address differs (below) |
+| Files the pages use | 132 of 132 the same, byte for byte |
+| Content (every row the admin API lists) | 23 of 23 the same; signing in works in both |
+| Pictures (home at 1440, 390 and dark; two content pages at 1440 and 390) | 7 of 7 identical to the pixel (alone against alone: 7 of 7) |
+| robots.txt, sitemap | the same but for the address (below) |
+| `/api/health/live`, `/ready` by host and by IP | the same |
+| `/api/health/status` | 401 the same without and with a wrong token; with the token the one-site app adds the `host` block |
+| Response headers | the same (no cookie on either, the same cache headers) but the home page's `Link:` (the address) |
+
+The one difference, in 8 places (7 canonicals and the `Sitemap:` line of robots.txt): A's nuxt.config
+sets `site.url` to its public domain, and the test ran at a local address. Alone started with
+`NUXT_SITE_URL` set to the same local address is identical to the one-site app in everything. The
+one-site app's home page is 15 KB bigger (two more stylesheet links, the design's attributes on
+`<html>`) and draws the same.
+
+**Numbers** (same machine, one server or build at a time; the one-site app's two runs, then alone's):
+
+| | A alone | A as a one-site app |
+|---|---|---|
+| `nuxt build`, warm font folder, quiet machine | 22.3 s | 23.4 s |
+| Peak memory of the build | 4.95 GB | 4.95 GB |
+| `.output` | 69 MB | 69 MB |
+| `host build --site --no-build` (pack, install, write) | | about 7 s |
+| Start to the first answer | 601–616 ms | 569–605 ms |
+| Memory 30 s after start | 323–324 MB | 320–324 MB |
+| After the warm-up of 10.6 | 477–482 MB | 483–546 MB |
+| 60 s later | 479–482 MB | 485–546 MB |
+| Home page, 200 in a row, median / 95th | 10.0–10.5 / 12.9–13.3 ms | 12.2–12.6 / 14.9–18.3 ms |
+
+The 546 MB is one run (the other gave 483 MB). The one-site app's home page costs about 2 ms more (the
+designs plugin's work per request, 10.14). On a busy machine the builds took 43 and 61 s.
+
+**The image of a one-site build: not built yet.** The Dockerfile `host build --site` writes is the
+tested one of 10.13, with nothing specific to many designs (unit spec `host-docker.spec.ts`); the build
+folder of A holds both tarballs in `packs/` and is a complete context. One `docker build` was tried:
+the install step went through, and the server bundling inside Docker Desktop's VM was still running
+after an hour, while the machine was swapping (27 GB of swap, load about 40). It was stopped. Native,
+the same build takes 23 s; in 10.13 the five-site image took 15 to 28 minutes in the same VM on a busy
+machine. To do on a quiet machine: build it, run it read-only as user 65532 with only A's env file, and
+compare it with `move-proof.mjs` as above.
+
+**Known gaps.**
+
+- **`design pack` drops pnpm `overrides`.** Three of the five pilot sites (C, D, E) get `@nuxt/fonts`
+  1.2 only from an override in their `pnpm-workspace.yaml`; packed alone, their one-site build installs
+  @nuxt/fonts 0.14 and stops at the typefaces check (10.14). A and B list it themselves and build. Fix
+  in `design pack` (carry the overrides) or in the sites (list the dependency); not done.
+- The `--site` build folder sits inside the site's folder, so Node could find a package in the site's
+  own `node_modules` that the host forgot to install: a local build can pass where the image's build
+  fails. The image is the honest check.
+- A design package packed without `--version` is `0.0.0-<time>`: each pack is a new file name.
+
+**Open (his decisions).**
+
+- Editors sign in once more at the switch (as on every move, 10.12). Proposal: accept it. The one site
+  made from the environment could accept sessions made alone (no other site to keep apart); not built.
+- The canonical address comes from `NUXT_CMS_PUBLIC_URL` only. Proposal: keep, and check each site's
+  `site.url` against its public address before its switch.
+- Keep `.tinyzoo-host/` inside the site's folder (one place, gitignored) or build elsewhere (above).
+  Proposal: keep; the image's build is the check that counts.
