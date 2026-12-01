@@ -115,11 +115,10 @@ describe('modelPluginsProblem', () => {
     expect(union.problem).toBeNull()
     expect(union.plugins.map((p) => p.name)).toEqual(['consent', 'forms'])
   })
-  it('refuses a plugin that is not in every model when it brings admin pages', () => {
-    const message = modelPluginsProblem([named('shop', consentPlugin()), named('blog', analyticsPlugin(), consentPlugin())])!
-    expect(message).toContain('"analytics"')
-    expect(message).toContain('"shop"')
-    expect(message).toMatch(/brings admin pages/)
+  it('allows a plugin only some models have whatever it brings (pages, nav items, widgets, app and server plugins)', () => {
+    const union = modelPluginsUnion([named('shop', consentPlugin()), named('blog', analyticsPlugin(), consentPlugin())])
+    expect(union.problem).toBeNull()
+    expect([...union.partial]).toEqual([['analytics', ['shop']]])
   })
   it('refuses a shared plugin whose plan differs, naming the plugin and the two models', () => {
     const message = modelPluginsProblem([named('shop', optioned('one')), named('blog', formsPlugin(), optioned('two'))])!

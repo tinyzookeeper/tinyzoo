@@ -124,7 +124,12 @@ export default defineNitroPlugin((nitroApp) => {
       // the health routes' to report; content types that could not be read answer 503, and the
       // next request tries again.
       if (path.startsWith('/api/')) return handle(event)
-      return cmsSiteReady().then(() => handle(event), (err) => (cmsIsModelLoadError(err)
+      return cmsSiteReady().then(() => {
+        // The site's plugins, for the pages: the app plugins of a plugin only some models have ask the page's request.
+        try { event.context.cmsPlugins = cmsSitePluginNames() }
+        catch { /* the registry is not there: the page is drawn without the list */ }
+        return handle(event)
+      }, (err) => (cmsIsModelLoadError(err)
         ? answer(event, 503, 'This website cannot be shown for a moment; try again shortly', { 'retry-after': '5' })
         : handle(event)))
     })

@@ -91,9 +91,11 @@ export function modelMigrationsAsset(name: string): string {
  * One model: its plugins, as always. Several models (experimental): the union of their plugins,
  * in order of first appearance. A plugin in several models must have the same plan in each (the
  * same version and what it makes the build register); two plugins that are in the same models
- * keep their relative order. A plugin that is not in every model may only bring what can be
- * switched off per site at run time: components, texts, hooks, the graph, server handlers.
- * `partial` lists the models that lack each such plugin. Throws when one model's plugins
+ * keep their relative order. A plugin that is not in every model is allowed whatever it brings:
+ * its server handlers, Nitro plugins, app plugins, admin pages, nav items, dashboard widgets,
+ * entry panels and field renderers act only on the sites of the models that have it (the build
+ * wraps them; components and texts are inert where nothing uses them). `partial` lists the
+ * models that lack each such plugin. Throws when one model's plugins
  * cannot be collected or planned (the error names the model).
  *
  * @internal
@@ -146,17 +148,6 @@ export function modelPluginsUnion(models: Iterable<{ name: string; config: Recor
     const lacking = each.filter((m) => !m.plugins.some((q) => q.name === p.name)).map((m) => m.name)
     if (!lacking.length) continue
     partial.set(p.name, lacking)
-    const plan = planPlugins([p])
-    const brings = [
-      plan.pages.length && 'admin pages', plan.navItems.length && 'nav items', plan.serverPlugins.length && 'Nitro server plugins',
-      plan.appPlugins.length && 'app plugins', plan.dashboardWidgets.length && 'dashboard widgets', plan.entityPanels.length && 'entry panels',
-      Object.keys(plan.fields).length && 'field renderers',
-    ].filter(Boolean)
-    if (brings.length) {
-      return { plugins: union, partial, problem: `the plugin "${p.name}" is not in every content model (missing from ${lacking.map((n) => `"${n}"`).join(', ')}) but brings ${brings.join(', ')}: `
-        + 'a plugin that only some models have may bring components, texts, hooks, the graph and server handlers only, because the other things cannot be switched off per site yet. '
-        + 'Add the plugin to every model, or leave it out.' }
-    }
   }
 
   try { planPlugins(union) }

@@ -496,7 +496,8 @@ export {}
     const plan = planPlugins(plugins, { exists: existsSync })
     if (plan.pages.length) {
       extendPages((pages) => {
-        for (const page of plan.pages) pages.push({ name: page.name, path: page.path, file: page.file })
+        // A page of a plugin that not every model has says whose it is: it answers 404 on a site whose model lacks the plugin.
+        for (const page of plan.pages) pages.push({ name: page.name, path: page.path, file: page.file, ...(partial.has(page.plugin) ? { meta: { cmsPlugin: page.plugin } } : {}) })
       })
     }
     // A handler of a plugin that not every model has answers 404 on a site whose model lacks it
@@ -518,9 +519,49 @@ export {}
       })
       addServerHandler({ method: h.method, route: h.route, handler: wrapper.dst })
     })
-    for (const file of plan.serverPlugins) addServerPlugin(file)
+    // A Nitro plugin of a plugin that not every model has: its hooks run only in the work of sites whose model has it.
+    plan.serverPlugins.forEach((file, i) => {
+      const owner = plan.serverPluginOwners[i]!
+      if (!partial.has(owner)) return addServerPlugin(file)
+      const wrapper = addTemplate({
+        filename: `tinyzoo-plugin-server/${i}-${owner}.mjs`,
+        write: true,
+        getContents: () => [
+          `import { cmsPluginOn, defineNitroPlugin } from '#imports'`,
+          `import { pluginNitroApp } from ${JSON.stringify(join(layerDir, 'shared/plugin-sites'))}`,
+          `import plugin from ${JSON.stringify(file)}`,
+          `export default defineNitroPlugin((nitroApp) => plugin(pluginNitroApp(nitroApp, () => cmsPluginOn(${JSON.stringify(owner)}))))`,
+          ``,
+        ].join('\n'),
+      })
+      addServerPlugin(wrapper.dst)
+    })
     // After the site's and tinyzoo's own, so a plugin's app plugin can use what they provide.
-    for (const app of plan.appPlugins) addPlugin({ src: app.src, mode: app.mode }, { append: true })
+    // One of a plugin that not every model has runs only on pages of sites whose model has it (the
+    // server's answer is in the payload: app/plugins/cms-0-site-plugins.ts).
+    plan.appPlugins.forEach((app, i) => {
+      if (!partial.has(app.plugin)) return addPlugin({ src: app.src, mode: app.mode }, { append: true })
+      const wrapper = addTemplate({
+        filename: `tinyzoo-plugin-app/${i}-${app.plugin}.mjs`,
+        write: true,
+        getContents: () => [
+          `import { defineNuxtPlugin, useState } from '#imports'`,
+          `import { applyPlugin } from '#app/nuxt'`,
+          `import original from ${JSON.stringify(app.src)}`,
+          `export default defineNuxtPlugin({`,
+          `  name: ${JSON.stringify(`tinyzoo:plugin:${app.plugin}:${i}`)},`,
+          `  async setup(nuxtApp) {`,
+          `    const on = useState('cms-plugins-on')`,
+          `    if (on.value && !on.value.includes(${JSON.stringify(app.plugin)})) return`,
+          `    if (original.hooks) nuxtApp.hooks.addHooks(original.hooks)`,
+          `    await applyPlugin(nuxtApp, original)`,
+          `  },`,
+          `})`,
+          ``,
+        ].join('\n'),
+      })
+      addPlugin({ src: wrapper.dst, mode: app.mode }, { append: true })
+    })
     for (const path of plan.componentDirs) addComponentsDir({ path, pathPrefix: false, global: true })
     for (const path of plan.composableDirs) addImportsDir(path)
     // What the admin needs to know about plugins: the sidebar entries, the field renderers, the

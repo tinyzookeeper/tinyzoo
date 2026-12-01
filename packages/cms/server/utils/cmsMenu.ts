@@ -1,12 +1,14 @@
 import { z } from 'zod'
+import { piecesOn } from '../../shared/plugin-sites'
 import { eq, menuSources, resolveMenu } from 'tinyzoo'
 import type { CmsAdminMenuLayout, CmsAdminMenuSaved } from 'tinyzoo'
 
 /** Where an administrator's arrangement of the admin's menu is kept (cms_state): one for the whole site. */
 export const CMS_MENU_STATE_KEY = 'admin-menu'
 
-type PluginPage = { to: string; group: 'content' | 'settings'; adminOnly: boolean }
-const pluginPages = (): PluginPage[] => ((useRuntimeConfig().public.cmsPlugins as any)?.navItems ?? []) as PluginPage[]
+type PluginPage = { plugin: string; to: string; group: 'content' | 'settings'; adminOnly: boolean }
+// Only the pages of the plugins this site's content model has (a plugin may be in only some models).
+const pluginPages = (): PluginPage[] => piecesOn(((useRuntimeConfig().public.cmsPlugins as any)?.navItems ?? []) as PluginPage[], cmsSitePluginNames())
 
 /** The row of the site's own content types (experimental, cmsCustomTypes.ts): behind Settings, before the team. */
 const MODEL_ROW = { key: '@model', place: 'settings' } as const
