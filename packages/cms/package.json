@@ -28,6 +28,7 @@
     "./analytics": "./analytics/index.ts",
     "./consent": "./consent/index.ts",
     "./designs": "./designs/module.ts",
+    "./designs/state": "./designs/runtime/app/state.ts",
     "./forms": "./forms/index.ts",
     "./layer": "./nuxt.config.ts",
     "./module": "./module.ts",

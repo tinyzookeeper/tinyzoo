@@ -5,7 +5,7 @@ import MagicString from '../../packages/cms/node_modules/magic-string'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   checkDesigns, codeProblems, componentName, guardCode, handlerRoute, pascalId, rewriteAliases,
-  rewriteComponents, scanDesign, scanPages, serverPluginCode,
+  rewriteComponents, scanDesign, scanPages, serverPluginCode, withLayers, layerName,
 } from '../../packages/cms/designs/scan'
 
 // The designs module's build-time reading of a design's folder (packages/cms/designs/scan.ts):
@@ -439,5 +439,154 @@ describe('the generated code', () => {
     expect(code).toContain('from "/pkg/designs/runtime/server/state"')
     expect(code).toContain('import plugin from "/d/server/plugins/p.ts"')
     expect(code).toContain('designNitroApp(nitroApp, "alpha", "/d/server/plugins/p.ts")')
+  })
+})
+
+describe('withLayers', () => {
+  const scans = (design: Record<string, string>, ...layers: Record<string, string>[]) => {
+    const d = scanDesign('alpha', make(design))
+    const ls = layers.map((l, i) => scanDesign(`layer${i}`, make(l)))
+    return { d, ls, w: withLayers(d, ls) }
+  }
+
+  it('is the design itself without layers', () => {
+    const d = scanDesign('alpha', make({ 'app/pages/index.vue': VUE }))
+    expect(withLayers(d, [])).toBe(d)
+    expect(d.layers).toBeUndefined()
+  })
+
+  it('names the roots of the layers, nearest first', () => {
+    const { ls, w } = scans({ 'app/pages/index.vue': VUE }, { 'app/pages/a.vue': VUE }, { 'app/pages/b.vue': VUE })
+    expect(w.layers).toEqual(ls.map((l) => l.root))
+  })
+
+  it('has the components of the layers, the design\'s own replacing one of the same name', () => {
+    const { d, ls, w } = scans(
+      { 'app/components/Own.vue': VUE, 'app/components/Same.vue': VUE },
+      { 'app/components/Same.vue': VUE, 'app/components/Near.vue': VUE, 'app/components/global/BlockHero.vue': VUE },
+      { 'app/components/Near.vue': VUE, 'app/components/Far.vue': VUE },
+    )
+    const file = (name: string) => w.components.find((c) => c.name === name)?.file
+    expect(w.components.map((c) => c.name).sort()).toEqual(['BlockHero', 'Far', 'Near', 'Own', 'Same'])
+    expect(file('Same')).toBe(join(d.root, 'app/components/Same.vue'))
+    expect(file('Near')).toBe(join(ls[0]!.root, 'app/components/Near.vue'))
+    expect(file('BlockHero')).toBe(join(ls[0]!.root, 'app/components/global/BlockHero.vue'))
+    expect(w.components.find((c) => c.name === 'BlockHero')!.kind).toBe('block')
+  })
+
+  it('keeps a share-image component of a layer apart from a component of the same name', () => {
+    const { w } = scans({ 'app/components/OgImage/Card.satori.vue': VUE }, { 'app/components/OgImage/Card.satori.vue': VUE, 'app/components/OgImage/Other.satori.vue': VUE })
+    expect(w.components.filter((c) => c.kind === 'og').map((c) => c.name).sort()).toEqual(['Card.satori', 'Other.satori'])
+  })
+
+  it('has the pages of the layers, a page of the same address replaced by the nearer', () => {
+    const { d, w } = scans({ 'app/pages/index.vue': VUE }, { 'app/pages/index.vue': VUE, 'app/pages/[...slug].vue': VUE })
+    expect(w.pages.map((p) => p.path).sort()).toEqual(['/', '/:slug(.*)*'])
+    expect(w.pages.find((p) => p.path === '/')!.file ?? '').toContain(d.root)
+  })
+
+  it('has the layouts of the layers, the design\'s replacing the same name', () => {
+    const { d, ls, w } = scans({ 'app/layouts/default.vue': VUE }, { 'app/layouts/default.vue': VUE, 'app/layouts/wide.vue': VUE })
+    expect(w.layouts.default).toBe(d.layouts.default)
+    expect(w.layouts.wide).toBe(ls[0]!.layouts.wide)
+  })
+
+  it('takes app.vue, error.vue and router.options from the nearest that has one', () => {
+    const { d, ls, w } = scans(
+      { 'app/app.vue': VUE },
+      { 'app/error.vue': VUE, 'app/router.options.ts': 'export default {}' },
+      { 'app/app.vue': VUE, 'app/error.vue': VUE },
+    )
+    expect(w.app).toBe(d.app)
+    expect(w.error).toBe(ls[0]!.error)
+    expect(w.routerOptions).toBe(ls[0]!.routerOptions)
+  })
+
+  it('runs a layer\'s plugins before the design\'s, the farthest layer first, a plugin of the same name replaced', () => {
+    const plugin = 'export default () => {}'
+    const { d, ls, w } = scans(
+      { 'app/plugins/b.ts': plugin, 'app/plugins/shared.ts': plugin },
+      { 'app/plugins/a.ts': plugin, 'app/plugins/shared.ts': plugin },
+      { 'app/plugins/z.ts': plugin },
+    )
+    expect(w.plugins.map((p) => p.name)).toEqual(['z', 'a', 'b', 'shared'])
+    expect(w.plugins.find((p) => p.name === 'shared')!.file).toBe(join(d.root, 'app/plugins/shared.ts'))
+    expect(w.plugins[0]!.file.startsWith(ls[1]!.root)).toBe(true)
+    expect(w.plugins[1]!.file.startsWith(ls[0]!.root)).toBe(true)
+  })
+
+  it('has the route middleware of the layers, the design\'s of the same name replacing it', () => {
+    const mw = 'export default () => {}'
+    const { d, w } = scans({ 'app/middleware/auth.ts': mw }, { 'app/middleware/auth.ts': mw, 'app/middleware/log.global.ts': mw })
+    expect(w.middleware.map((m) => m.name).sort()).toEqual(['auth', 'log'])
+    expect(w.middleware.find((m) => m.name === 'auth')!.file).toBe(join(d.root, 'app/middleware/auth.ts'))
+  })
+
+  it('does not merge the layers\' server pieces, and reports a layer\'s public/ as a problem', () => {
+    const { d, w } = scans(
+      { 'app/pages/index.vue': VUE, 'server/api/own.get.ts': 'export default () => 1' },
+      { 'server/api/layer.get.ts': 'export default () => 1', 'server/plugins/p.ts': 'export default () => {}', 'public/favicon.ico': 'x' },
+    )
+    expect(w.handlers).toEqual(d.handlers)
+    expect(w.serverPlugins).toEqual([])
+    expect(w.problems.join('\n')).toContain('has a public/ folder')
+    expect(w.problems.join('\n')).toContain('design "alpha"')
+    expect(d.problems).toEqual([])
+  })
+
+  it('names a layer by its folder', () => {
+    expect(layerName('/some/where/kit')).toBe('kit')
+  })
+})
+
+describe('checkDesigns with a layer two designs share', () => {
+  const OG = { 'app/components/OgImage/Card.satori.vue': VUE }
+  const MW = { 'app/middleware/auth.ts': 'export default () => {}' }
+  let shared = ''
+  beforeAll(() => { shared = make({ 'app/pages/index.vue': VUE, ...OG, ...MW }) })
+  const withShared = (id: string, files: Record<string, string> = {}) => withLayers(scanDesign(id, make({ 'app/pages/index.vue': VUE, ...files })), [scanDesign('shared', shared)])
+
+  it('is no clash that two designs get one share-image component or named middleware from the layer', () => {
+    expect(checkDesigns([withShared('one'), withShared('two')]).errors).toEqual([])
+  })
+
+  it('is a clash when two designs have different files of one name (the layer\'s and a design\'s own)', () => {
+    const r = checkDesigns([withShared('one'), withShared('two', { ...OG, ...MW })])
+    expect(r.errors.join('\n')).toContain('share-image component named Card.satori (one and two)')
+    expect(r.errors.join('\n')).toContain('route middleware named auth (one and two)')
+  })
+
+  it('is a clash when two designs have different files of one name of their own', () => {
+    const r = checkDesigns([withShared('one', OG), withShared('two', OG)])
+    expect(r.errors.join('\n')).toContain('share-image component named Card.satori')
+  })
+})
+
+describe('the generated code for several designs', () => {
+  const runtime = '/pkg/designs/runtime'
+
+  it('a guard for several designs checks that the work\'s design is one of them', () => {
+    const code = guardCode(['one', 'two'], '/l/server/api/a.ts', 'handler', runtime)
+    expect(code).toContain('if (!["one","two"].includes(enclosureDesignOf(event))) throw createError({ statusCode: 404')
+    expect(code).toContain('import handler from "/l/server/api/a.ts"')
+    expect(code).toContain('one, two')
+    expect(guardCode(['one', 'two'], '/l/m.ts', 'middleware', runtime)).toContain('if (!["one","two"].includes(enclosureDesignOf(event))) return\n')
+  })
+
+  it('a guard for a list of one is the guard of that design', () => {
+    const code = guardCode(['one'], '/l/a.ts', 'handler', runtime)
+    expect(code).toBe(guardCode('one', '/l/a.ts', 'handler', runtime))
+    expect(code).toContain('enclosureDesignOf(event) !== "one"')
+  })
+
+  it('a server plugin of several designs hands the list to designNitroApp', () => {
+    const code = serverPluginCode(['one', 'two'], '/l/server/plugins/p.ts', runtime)
+    expect(code).toContain('designNitroApp(nitroApp, ["one","two"], "/l/server/plugins/p.ts")')
+    expect(serverPluginCode(['one'], '/l/p.ts', runtime)).toContain('designNitroApp(nitroApp, "one", "/l/p.ts")')
+  })
+
+  it('has no template literal (a "/" inside one breaks Nitro\'s auto-imports)', () => {
+    expect(guardCode(['one', 'two'], '/l/a.ts', 'handler', runtime)).not.toContain('`')
+    expect(serverPluginCode(['one', 'two'], '/l/p.ts', runtime)).not.toContain('`')
   })
 })

@@ -19,24 +19,36 @@
 // It runs in multi-tenant mode: the design of a request is its site's content model.
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { addComponentsDir, addPlugin, addServerHandler, addServerPlugin, addTemplate, addTypeTemplate, addBuildPlugin, defineNuxtModule, hasNuxtModule, useLogger } from '@nuxt/kit'
 import type { NuxtPage } from 'nuxt/schema'
 import MagicString from 'magic-string'
 import { createUnimport, scanDirExports, type Unimport } from 'unimport'
 import { createJiti } from 'jiti'
-import { checkDesigns, guardCode, pascalId, rewriteAliases, rewriteComponents, scanDesign, serverPluginCode, filesUnder, type DesignPage, type DesignScan } from './scan'
+import { checkDesigns, customPrefixProblems, exportedTypeNames, guardCode, pascalId, rewriteAliases, rewriteComponents, scanDesign, serverPluginCode, filesUnder, withLayers, type DesignPage, type DesignScan } from './scan'
+import { CUSTOM_PREFIX } from '../src/model-doc'
 import { ASSET_OWNERS, assetOwners, listFiles, mergeRefs, scanRefs } from './assets'
 import { releaseDesignFonts } from './fonts'
+import { designOver } from './runtime/merge'
+
+export { mergeFontOptions } from './fonts'
 
 export interface DesignEntry {
   /** The design's id: the name of its content model, and what a site's row names. */
   id: string
   /** Its folder (a site's root folder: app/, server/, public/, cms.config.ts), relative to the app's root. */
   root: string
-  /** Its stylesheets, as the site's nuxt.config.ts lists them (`~/assets/css/main.css`). Default: app/assets/css/main.css when it exists. */
+  /** Its stylesheets, as the site's nuxt.config.ts lists them (`~/assets/css/main.css`), or absolute paths (a stylesheet several designs share is one file for all of them). Default: app/assets/css/main.css when it exists. */
   css?: string[]
+  /**
+   * Stylesheets the design links itself, by name (the template kit: one per look): each is a file
+   * of its own, linked by nobody else; the design's code reads their addresses from its chunk
+   * (`designStylesheets()` of `tinyzoo/designs/state`).
+   */
+  stylesheets?: Record<string, string>
+  /** The folders it extends (its nuxt.config's `extends` but tinyzoo's layer), nearest first, relative to the app's root or absolute. */
+  layers?: string[]
   /** What the site's nuxt.config.ts sets in `app.head` (the language, icons, meta). */
   head?: Record<string, unknown>
   /** The typefaces the design's own `fonts.families` names: they are drawn from the design's stylesheet, not every page's. */
@@ -64,7 +76,23 @@ const SEP = '__tzd__'
 const HELPER_DIRS = ['app/composables', 'app/utils']
 const HELPER_FILES = ['*.{ts,js,mjs,mts}', '*/index.{ts,js,mjs,mts}']
 
-interface Design { entry: DesignEntry; scan: DesignScan; css: string[]; appConfig: Record<string, unknown>; publicFiles: string[] }
+interface Design { entry: DesignEntry; scan: DesignScan; css: string[]; stylesheets: Record<string, string>; appConfig: Record<string, unknown>; publicFiles: string[] }
+
+/** Where the names inside a file come from: a design's folder or a layer's (designs/module.ts). */
+interface Scope { key: string; root: string; components: Map<string, string>; helperDirs: string[]; serverUtilDirs: string[] }
+
+/** A design's app.config.ts over its layers' (each read as data). */
+async function appConfigOf(files: (string | undefined)[], id: string): Promise<Record<string, unknown>> {
+  let out: Record<string, unknown> = {}
+  for (const file of [...files].reverse()) out = designOver(await readAppConfig(file, id), out)
+  return out
+}
+
+/** The names of the content types of a design's cms.config.ts (read as tinyzoo reads an app's). */
+async function typeNamesOf(file: string): Promise<string[]> {
+  const jiti = createJiti(file, { interopDefault: true, moduleCache: false, fsCache: false })
+  return exportedTypeNames(await jiti.import<Record<string, unknown>>(file))
+}
 
 /** A design's app.config.ts, read as plain data (it is laid over the shared one for the design's pages, in the browser and on the server). */
 async function readAppConfig(file: string | undefined, id: string): Promise<Record<string, unknown>> {
@@ -129,20 +157,60 @@ export default defineNuxtModule<DesignsOptions>({
     releaseDesignFonts(nuxt, options.designs.map((e) => e.fonts))
     const rootOf = (e: DesignEntry) => resolve(nuxt.options.rootDir, e.root)
 
+    // ── the layers the designs extend: each read once, its files shared by the designs that extend it ──
+    const layerScans = new Map<string, DesignScan>()
+    const layerOf = (dir: string) => {
+      const root = resolve(nuxt.options.rootDir, dir)
+      let scan = layerScans.get(root)
+      if (!scan) {
+        scan = scanDesign(`layer ${relative(nuxt.options.rootDir, root) || root}`, root)
+        layerScans.set(root, scan)
+      }
+      return scan
+    }
+
     // ── what the designs are, and whether they can be built together ──
     const designs: Design[] = []
     for (const entry of options.designs) {
-      const scan = scanDesign(entry.id, rootOf(entry))
+      const layers = (entry.layers ?? []).map(layerOf)
+      const scan = withLayers(scanDesign(entry.id, rootOf(entry)), layers)
       const app = join(scan.root, 'app')
-      const css = (entry.css ?? (existsSync(join(app, 'assets/css/main.css')) ? ['~/assets/css/main.css'] : []))
-        .map((c) => resolve(c.startsWith('~~/') || c.startsWith('@@/') ? scan.root : app, c.replace(/^(~~|@@|~|@)\//, '')))
-      for (const c of css) if (!existsSync(c)) scan.problems.push(`design "${entry.id}": its stylesheet ${c} does not exist`)
-      designs.push({ entry, scan, css, appConfig: await readAppConfig(scan.appConfig, entry.id), publicFiles: scan.publicDir ? filesUnder(scan.publicDir, () => true) : [] })
+      const path = (c: string) => (isAbsolute(c) ? c : resolve(c.startsWith('~~/') || c.startsWith('@@/') ? scan.root : app, c.replace(/^(~~|@@|~|@)\//, '')))
+      const css = (entry.css ?? (existsSync(join(app, 'assets/css/main.css')) ? ['~/assets/css/main.css'] : [])).map(path)
+      const stylesheets = Object.fromEntries(Object.entries(entry.stylesheets ?? {}).map(([name, c]) => [name, path(c)]))
+      for (const c of [...css, ...Object.values(stylesheets)]) if (!existsSync(c)) scan.problems.push(`design "${entry.id}": its stylesheet ${c} does not exist`)
+      // A design keeps the prefix of a site's own types free (tinyzoo's CUSTOM_PREFIX).
+      const config = join(scan.root, 'cms.config.ts')
+      if (existsSync(config)) scan.problems.push(...customPrefixProblems(entry.id, await typeNamesOf(config), CUSTOM_PREFIX))
+      const appConfig = await appConfigOf([scan.appConfig, ...layers.map((l) => l.appConfig)], entry.id)
+      designs.push({ entry, scan, css, stylesheets, appConfig, publicFiles: scan.publicDir ? filesUnder(scan.publicDir, () => true) : [] })
     }
+    const layerProblems = [...layerScans.values()].flatMap((l) => l.problems)
     const { errors, warnings } = checkDesigns(designs.map((d) => d.scan))
     for (const w of warnings) logger.warn(w)
-    if (errors.length) throw new Error(`[tinyzoo] the designs cannot be built together:\n  ${errors.join('\n  ')}`)
-    const byRoot = (file: string) => designs.find((d) => file.startsWith(`${d.scan.root}/`) && !/[\\/](node_modules|\.nuxt|\.output)[\\/]/.test(file.slice(d.scan.root.length)))
+    if (errors.length || layerProblems.length) throw new Error(`[tinyzoo] the designs cannot be built together:\n  ${[...layerProblems, ...errors].join('\n  ')}`)
+    const inFolder = (file: string, root: string) => file.startsWith(`${root}/`) && !/[\\/](node_modules|\.nuxt|\.output)[\\/]/.test(file.slice(root.length))
+    const byRoot = (file: string) => designs.find((d) => inFolder(file, d.scan.root))
+    // The designs that extend each layer (its server pieces are carried once, for them).
+    const extending = new Map([...layerScans.keys()].map((root) => [root, designs.filter((d) => d.scan.layers?.includes(root)).map((d) => d.scan.id)]))
+    // Where the names inside a file come from: the design's own folder (its names, then its layers'), or a layer's (its own).
+    const scopes: Scope[] = [
+      ...designs.map((d) => ({
+        key: d.scan.id,
+        root: d.scan.root,
+        components: new Map(d.scan.components.filter((c) => c.kind !== 'og').map((c) => [c.name, c.file])),
+        helperDirs: [d.scan.root, ...(d.scan.layers ?? [])].flatMap((r) => HELPER_DIRS.map((dir) => join(r, dir))),
+        serverUtilDirs: [d.scan.root, ...(d.scan.layers ?? [])].map((r) => join(r, 'server', 'utils')),
+      })),
+      ...[...layerScans.values()].map((l) => ({
+        key: `layer:${l.root}`,
+        root: l.root,
+        components: new Map(l.components.filter((c) => c.kind !== 'og').map((c) => [c.name, c.file])),
+        helperDirs: HELPER_DIRS.map((dir) => join(l.root, dir)),
+        serverUtilDirs: [join(l.root, 'server', 'utils')],
+      })),
+    ]
+    const scopeOf = (file: string) => scopes.find((s) => inFolder(file, s.root))
 
     // ── what is built of a design's client part, filled in once the browser's build is done ──
     // (the design's chunk, the files only it needs, what every page loads: see the manifest hook below)
@@ -161,7 +229,7 @@ export default defineNuxtModule<DesignsOptions>({
       addTemplate({
         filename: `tz-enclosure/design-${s.id}.mjs`,
         getContents: () => [
-          `import css from ${q(`${CSS_ID}${s.id}`)}`,
+          `import css, { named as stylesheets } from ${q(`${CSS_ID}${s.id}`)}`,
           "import { defineAsyncComponent } from 'vue'",
           `import routes from ${q(`#build/tz-enclosure/routes-${s.id}.mjs`)}`,
           ...s.plugins.map((p, i) => `import plugin${i} from ${q(p.file)}`),
@@ -173,6 +241,7 @@ export default defineNuxtModule<DesignsOptions>({
           `  appConfig: ${JSON.stringify(d.appConfig)},`,
           `  head: ${JSON.stringify(d.entry.head ?? {})},`,
           '  css,',
+          '  stylesheets,',
           `  app: ${s.app ? `() => import(${q(s.app)})` : 'null'},`,
           `  error: ${s.error ? `() => import(${q(s.error)})` : 'null'},`,
           // The design's global components (the blocks `<CmsBlocks>` finds by name): registered by the
@@ -263,7 +332,7 @@ export default defineNuxtModule<DesignsOptions>({
         '  export const registry: Record<string, () => Promise<EnclosureDesign>>',
         '}',
         "declare module '#tz-enclosure/server' {",
-        '  export const designs: Record<string, { public: Record<string, unknown>; robotsDisallow: string[]; colorMode?: { preference?: string }; site: Record<string, unknown>; appConfig: Record<string, unknown>; publicFiles: string[]; publicDir: string; chunk: { file: string; preload: string[] } | null }>',
+        '  export const designs: Record<string, { public: Record<string, unknown>; robotsDisallow: string[]; colorMode?: { preference?: string }; site: Record<string, unknown>; appConfig: Record<string, unknown>; publicFiles: string[]; publicDir: string; chunk: { file: string; preload: string[] } | null; css: string[] }>',
         '  export const host: { id: string; build?: string }',
         '}',
         'export {}',
@@ -328,34 +397,34 @@ export default defineNuxtModule<DesignsOptions>({
       }
     })
 
-    // ── the names inside a design's files are its own ──
+    // ── the names inside a design's files are its own (then its layers'), inside a layer's files the layer's ──
     let nuxtImports: Unimport | undefined
     nuxt.hook('imports:context', (ctx) => { nuxtImports = ctx })
-    const scanHelpers = (d: Design) => scanDirExports(HELPER_DIRS.map((dir) => join(d.scan.root, dir)), { filePatterns: HELPER_FILES })
-    const own = new Map(await Promise.all(designs.map(async (d) => [d.scan.id, await scanHelpers(d)] as const)))
+    const scanHelpers = (scope: Scope) => scanDirExports(scope.helperDirs, { filePatterns: HELPER_FILES })
+    const own = new Map(await Promise.all(scopes.map(async (scope) => [scope.key, await scanHelpers(scope)] as const)))
     const contexts = new Map<string, Promise<Unimport>>()
-    const contextOf = (d: Design) => {
-      let ctx = contexts.get(d.scan.id)
+    const contextOf = (scope: Scope) => {
+      let ctx = contexts.get(scope.key)
       if (!ctx) {
         ctx = (async () => {
-          const mine = own.get(d.scan.id)!
-          const names = new Set(mine.map((i) => i.as ?? i.name))
+          // (scanned nearest folder first: a name the design has wins over its layer's)
+          const seen = new Set<string>()
+          const mine = own.get(scope.key)!.filter((i) => { const n = i.as ?? i.name; if (seen.has(n)) return false; seen.add(n); return true })
           if (!nuxtImports) throw new Error('[tinyzoo] Nuxt\'s auto-imports are not known yet; the designs\' helpers cannot be scoped')
-          const shared = (await nuxtImports.getImports()).filter((i) => !names.has(i.as ?? i.name))
+          const shared = (await nuxtImports.getImports()).filter((i) => !seen.has(i.as ?? i.name))
           return createUnimport({ imports: [...shared, ...mine], addons: { vueTemplate: true } })
         })()
-        contexts.set(d.scan.id, ctx)
+        contexts.set(scope.key, ctx)
       }
       return ctx
     }
     nuxt.hook('builder:watch', async (_event, path) => {
       const file = resolve(nuxt.options.srcDir, path)
-      for (const d of designs) {
-        if (HELPER_DIRS.some((dir) => file.startsWith(join(d.scan.root, dir) + '/'))) own.set(d.scan.id, await scanHelpers(d))
+      for (const scope of scopes) {
+        if (scope.helperDirs.some((dir) => file.startsWith(`${dir}/`))) own.set(scope.key, await scanHelpers(scope))
       }
       contexts.clear()
     })
-    const componentsOf = new Map(designs.map((d) => [d.scan.id, new Map(d.scan.components.filter((c) => c.kind !== 'og').map((c) => [c.name, c.file]))]))
     addBuildPlugin({
       vite: () => ({
         name: 'tinyzoo:design-scope',
@@ -364,13 +433,13 @@ export default defineNuxtModule<DesignsOptions>({
         async transform(code: string, id: string) {
           const file = id.replace(/\?.*$/, '')
           if (!/\.(vue|[cm]?[jt]s)$/.test(file) || /[?&]type=style/.test(id)) return
-          const d = byRoot(file)
-          if (!d || file.startsWith(`${d.scan.root}/server/`)) return
+          const scope = scopeOf(file)
+          if (!scope || file.startsWith(`${scope.root}/server/`)) return
           const s = new MagicString(code)
-          const renamed = rewriteComponents(s, code, componentsOf.get(d.scan.id)!)
-          const aliased = rewriteAliases(s, code, d.scan.root)
+          const renamed = rewriteComponents(s, code, scope.components)
+          const aliased = rewriteAliases(s, code, scope.root)
           const changed = renamed || aliased
-          const result = await (await contextOf(d)).injectImports(changed ? s.toString() : code, id)
+          const result = await (await contextOf(scope)).injectImports(changed ? s.toString() : code, id)
           if (!changed && !result.s.hasChanged()) return
           return { code: result.s.toString(), map: result.s.generateMap({ hires: true, source: id }) }
         },
@@ -504,6 +573,23 @@ export default defineNuxtModule<DesignsOptions>({
         addServerPlugin(t.dst)
       })
     }
+    // A layer's server pieces: once, for the sites of every design that extends it.
+    ;[...layerScans.values()].forEach((l, n) => {
+      const ids = extending.get(l.root) ?? []
+      if (!ids.length) return
+      l.handlers.forEach((h, i) => {
+        const t = addTemplate({ filename: `tz-enclosure/server/layer-${n}-handler-${i}.ts`, write: true, getContents: () => guardCode(ids, h.file, 'handler', runtime) })
+        addServerHandler({ route: h.route, ...(h.method ? { method: h.method as any } : {}), handler: t.dst })
+      })
+      l.serverMiddleware.forEach((file, i) => {
+        const t = addTemplate({ filename: `tz-enclosure/server/layer-${n}-middleware-${i}.ts`, write: true, getContents: () => guardCode(ids, file, 'middleware', runtime) })
+        addServerHandler({ middleware: true, handler: t.dst })
+      })
+      l.serverPlugins.forEach((file, i) => {
+        const t = addTemplate({ filename: `tz-enclosure/server/layer-${n}-plugin-${i}.ts`, write: true, getContents: () => serverPluginCode(ids, file, runtime) })
+        addServerPlugin(t.dst)
+      })
+    })
     addServerPlugin(join(runtime, 'server/plugin.ts'))
     addServerHandler({ middleware: true, handler: join(runtime, 'server/public.ts') })
 
@@ -520,6 +606,8 @@ export default defineNuxtModule<DesignsOptions>({
           appConfig: d.appConfig,
           publicFiles: d.publicFiles,
           chunk: built.chunk[d.scan.id] ?? null,
+          // Its stylesheets' files (development: Vite's address of the file itself), linked by the server.
+          css: nuxt.options.dev ? d.css.map((f) => `${nuxt.options.app.buildAssetsDir.replace(/\/+$/, '')}/@fs${f}`) : d.css.map((f) => cssNames.get(f)).filter(Boolean),
           // Development: the design's own folder; a built server: its copy next to the server (see `compiled` below).
           publicDir: nuxt.options.dev ? (d.scan.publicDir ?? '') : d.scan.publicDir ? `designs/${d.scan.id}/public` : '',
         })},`),
@@ -531,15 +619,18 @@ export default defineNuxtModule<DesignsOptions>({
     nuxt.hook('nitro:init', (nitro) => {
       // A design's server files: its own server/utils, and the site's settings where it reads the process's.
       const serverContexts = new Map<string, Promise<Unimport>>()
-      const serverContextOf = (d: Design) => {
-        let ctx = serverContexts.get(d.scan.id)
+      const serverContextOf = (scope: Scope) => {
+        let ctx = serverContexts.get(scope.key)
         if (!ctx) {
           ctx = (async () => {
-            const utils = existsSync(d.scan.serverUtils) ? await scanDirExports([d.scan.serverUtils], { filePatterns: ['**/*.{ts,js,mjs,mts}'] }) : []
+            const dirs = scope.serverUtilDirs.filter((dir) => existsSync(dir))
+            const seen = new Set<string>()
+            const utils = (dirs.length ? await scanDirExports(dirs, { filePatterns: ['**/*.{ts,js,mjs,mts}'] }) : [])
+              .filter((i) => { const n = i.as ?? i.name; if (seen.has(n)) return false; seen.add(n); return true })
             const config = join(runtime, 'server/config.ts')
             return createUnimport({ imports: [...utils, { name: 'useRuntimeConfig', from: config }, { name: 'useAppConfig', from: config }] })
           })()
-          serverContexts.set(d.scan.id, ctx)
+          serverContexts.set(scope.key, ctx)
         }
         return ctx
       }
@@ -565,9 +656,9 @@ export default defineNuxtModule<DesignsOptions>({
           async transform(code: string, id: string) {
             const file = id.replace(/\?.*$/, '')
             if (!/\.[cm]?[jt]s$/.test(file)) return null
-            const d = byRoot(file)
-            if (!d || !file.startsWith(`${d.scan.root}/server/`) || file.startsWith(`${d.scan.root}/server/db/`)) return null
-            const result = await (await serverContextOf(d)).injectImports(code, id)
+            const scope = scopeOf(file)
+            if (!scope || !file.startsWith(`${scope.root}/server/`) || file.startsWith(`${scope.root}/server/db/`)) return null
+            const result = await (await serverContextOf(scope)).injectImports(code, id)
             if (!result.s.hasChanged()) return null
             return { code: result.s.toString(), map: result.s.generateMap({ hires: true, source: id }) }
           },
@@ -592,7 +683,7 @@ export default defineNuxtModule<DesignsOptions>({
         const refs = mergeRefs(built.refs, scanRefs(publicDir, files))
         const designRoots: Record<string, string[]> = {}
         for (const d of designs) {
-          const own = [...(built.roots[d.scan.id] ?? []), ...d.css.map((f) => cssNames.get(f)).filter(Boolean).map((f) => `${dir}/${f}`)]
+          const own = [...(built.roots[d.scan.id] ?? []), ...[...d.css, ...Object.values(d.stylesheets)].map((f) => cssNames.get(f)).filter(Boolean).map((f) => `${dir}/${f}`)]
           designRoots[d.scan.id] = [...new Set(own)].filter((f) => present.has(f))
         }
         const { owners, warnings } = assetOwners({ refs, sharedRoots: built.shared.filter((f) => present.has(f)), designRoots })
@@ -606,25 +697,32 @@ export default defineNuxtModule<DesignsOptions>({
     for (const d of designs) {
       const count = (kind: string) => d.scan.components.filter((c) => c.kind === kind).length
       const s = d.scan
-      logger.info(`design ${s.id}: ${s.pages.length} pages, ${Object.keys(s.layouts).length} layouts, ${count('block')} blocks, ${count('local')} components, ${s.plugins.length} plugins, ${s.middleware.length} route middleware, ${d.css.length} stylesheets, ${s.handlers.length} handlers, ${s.serverMiddleware.length} server middleware, ${s.serverPlugins.length} server plugins, ${d.publicFiles.length} public files`)
+      logger.info(`design ${s.id}${s.layers?.length ? ` (with ${s.layers.map((l) => relative(nuxt.options.rootDir, l)).join(', ')})` : ''}: ${s.pages.length} pages, ${Object.keys(s.layouts).length} layouts, ${count('block')} blocks, ${count('local')} components, ${s.plugins.length} plugins, ${s.middleware.length} route middleware, ${d.css.length + Object.keys(d.stylesheets).length} stylesheets, ${s.handlers.length} handlers, ${s.serverMiddleware.length} server middleware, ${s.serverPlugins.length} server plugins, ${d.publicFiles.length} public files`)
     }
   },
 })
 
 /**
  * Each design's stylesheets are files of their own, built with the design's own Tailwind sources
- * and linked only on its pages (the one app's look stylesheets, kit/module.ts, do the same). In
- * them, `@import 'tailwindcss'` scans the design's folder only, and an `@source` into a package's
- * folder under node_modules names the enclosure's copy of that package.
+ * and linked only on its pages. In a design's own stylesheet `@import 'tailwindcss'` scans the
+ * design's folder only, and an `@source` into a package's folder under node_modules names the
+ * enclosure's copy of that package. A stylesheet outside the design's folder (one several designs
+ * share, as the hosted templates share theirs) keeps the sources it names. A design's named
+ * stylesheets (`stylesheets`, the template kit's one per look) are emitted the same way; the design
+ * links them itself.
  */
 function cssPlugin(designs: Design[], nuxt: any): Map<string, string> {
-  const files = new Map(designs.flatMap((d) => d.css.map((file) => [file, d] as const)))
+  const owners = new Map<string, Design[]>()
+  for (const d of designs) for (const file of [...d.css, ...Object.values(d.stylesheets)]) owners.set(file, [...(owners.get(file) ?? []), d])
   const emitted = new Map<string, string>()
   const designOfCssId = (id: string) => designs.find((d) => id === `\0${CSS_ID}${d.scan.id}`)
   const fromApp = createRequire(join(nuxt.options.rootDir, 'package.json'))
-  const rewrite = (code: string, file: string, d: Design) => {
-    const toRoot = relative(dirname(file), d.scan.root) || '.'
-    let out = code.replace(/@import\s+(["'])tailwindcss\1\s*;/, `@import 'tailwindcss' source(${JSON.stringify(toRoot)});`)
+  const rewrite = (code: string, file: string, own: Design[]) => {
+    let out = code
+    if (own.length === 1 && file.startsWith(`${own[0]!.scan.root}/`)) {
+      const toRoot = relative(dirname(file), own[0]!.scan.root) || '.'
+      out = out.replace(/@import\s+(["'])tailwindcss\1\s*;/, `@import 'tailwindcss' source(${JSON.stringify(toRoot)});`)
+    }
     out = out.replace(/@source\s+(["'])([^"']*?)node_modules\/((?:@[^/]+\/)?[^/"']+)([^"']*)\1/g, (all, _q, _before, pkg: string, rest: string) => {
       try {
         const dir = dirname(fromApp.resolve(`${pkg}/package.json`))
@@ -644,31 +742,34 @@ function cssPlugin(designs: Design[], nuxt: any): Map<string, string> {
       load(id: string) {
         const d = designOfCssId(id)
         if (d) {
-          if (nuxt.options.dev) {
-            return [
-              "import { buildAssetsURL } from '#internal/nuxt/paths'",
-              `export default [${d.css.map((file) => `buildAssetsURL(${JSON.stringify(`@fs${file}`)})`).join(', ')}]`,
-            ].join('\n')
-          }
+          const named = Object.entries(d.stylesheets)
+          const all = [...d.css, ...named.map(([, f]) => f)]
+          const exportsOf = (url: (file: string, i: number) => string) => [
+            `export default [${d.css.map((file, i) => url(file, i)).join(', ')}]`,
+            `export const named = { ${named.map(([name, file], i) => `${JSON.stringify(name)}: ${url(file, d.css.length + i)}`).join(', ')} }`,
+          ]
+          // Development: the file as Vite serves it (an import would make Nuxt link it on every page).
+          if (nuxt.options.dev) return ["import { buildAssetsURL } from '#internal/nuxt/paths'", ...exportsOf((file) => `buildAssetsURL(${JSON.stringify(`@fs${file}`)})`)].join('\n')
           if ((this as any).environment?.name === 'client') {
+            // The import makes the build emit the file; it gives a full address, while the server writes the address
+            // from the app's own base. The link must read the same on both sides, or the browser applies the
+            // stylesheet a second time when it takes the page over: so the name is taken from the import.
             return [
               "import { buildAssetsURL } from '#internal/nuxt/paths'",
-              ...d.css.map((file, i) => `import css${i} from ${JSON.stringify(`${file}?url`)}`),
+              ...all.map((file, i) => `import css${i} from ${JSON.stringify(`${file}?url`)}`),
               "const sameAsServer = (url) => buildAssetsURL(String(url).replace(/[?#].*$/, '').split('/').pop())",
-              `export default [${d.css.map((_f, i) => `sameAsServer(css${i})`).join(', ')}]`,
+              ...exportsOf((_file, i) => `sameAsServer(css${i})`),
             ].join('\n')
           }
-          const missing = d.css.filter((file) => !emitted.has(file))
+          // The server takes the names the browser's build gave (Nuxt builds the browser's part first).
+          const missing = all.filter((file) => !emitted.has(file))
           if (missing.length) throw new Error(`[tinyzoo] design ${d.scan.id}: the browser's build emitted no stylesheet for ${missing.join(', ')}`)
-          return [
-            "import { buildAssetsURL } from '#internal/nuxt/paths'",
-            `export default [${d.css.map((file) => `buildAssetsURL(${JSON.stringify(emitted.get(file))})`).join(', ')}]`,
-          ].join('\n')
+          return ["import { buildAssetsURL } from '#internal/nuxt/paths'", ...exportsOf((file) => `buildAssetsURL(${JSON.stringify(emitted.get(file))})`)].join('\n')
         }
         const [file, query = ''] = id.split('?')
-        const owner = files.get(file!)
-        if (!owner || /(^|&)(url|raw)(&|=|$)/.test(query)) return
-        return rewrite(readFileSync(file!, 'utf8'), file!, owner)
+        const own = owners.get(file!)
+        if (!own || /(^|&)(url|raw)(&|=|$)/.test(query)) return
+        return rewrite(readFileSync(file!, 'utf8'), file!, own)
       },
       generateBundle(_options: unknown, bundle: Record<string, any>) {
         if ((this as any).environment?.name !== 'client') return
@@ -677,7 +778,7 @@ function cssPlugin(designs: Design[], nuxt: any): Map<string, string> {
           if (out.type !== 'asset' || !out.fileName.endsWith('.css')) continue
           for (const original of out.originalFileNames ?? []) {
             const file = resolve(nuxt.options.rootDir, original)
-            if (files.has(file)) emitted.set(file, out.fileName.replace(`${assetsDir}/`, ''))
+            if (owners.has(file)) emitted.set(file, out.fileName.replace(`${assetsDir}/`, ''))
           }
         }
       },

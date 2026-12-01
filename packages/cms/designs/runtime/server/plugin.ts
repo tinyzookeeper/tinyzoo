@@ -43,12 +43,21 @@ export default defineNitroPlugin((nitroApp: NitroApp) => {
   })
   // The page names its design's one chunk (the browser loads it before the router is made, app/load.ts)
   // and preloads it with what it imports; no other design's address is in the page.
+  //
+  // The design's stylesheets are linked right after the app's own (Nuxt's links of the entry's styles),
+  // before the components' styles: where a site's own build has its main stylesheet (in the entry's), so
+  // the cascade is the one it has alone (cascade layers come in the same order, and a component's own
+  // style still comes after them). Only the server links them: the browser keeps them for the page's
+  // whole life (its design never changes), and a second link would put them later in the cascade.
   nitroApp.hooks.hook('render:html' as any, (html: { htmlAttrs: string[]; head: string[] }, { event }: { event: any }) => {
     const id = enclosureDesignOf(event)
-    const chunk = id ? designs[id]?.chunk : null
-    if (!chunk) return
+    const design = id ? designs[id] : undefined
+    if (!design) return
     const app = (useRuntimeConfig(event).app ?? {}) as { baseURL?: string; cdnURL?: string; buildAssetsDir?: string }
-    const url = (file: string) => `${String(app.cdnURL || app.baseURL || '/').replace(/\/+$/, '')}/${String(app.buildAssetsDir || '/_nuxt/').replace(/^\/+|\/+$/g, '')}/${file}`
+    const url = (file: string) => (file.startsWith('/') ? file : `${String(app.cdnURL || app.baseURL || '/').replace(/\/+$/, '')}/${String(app.buildAssetsDir || '/_nuxt/').replace(/^\/+|\/+$/g, '')}/${file}`)
+    if (design.css.length) insertStylesheets(html.head, design.css.map((f) => `<link rel="stylesheet" href="${url(f)}" crossorigin>`).join(''))
+    const chunk = design.chunk
+    if (!chunk) return
     html.htmlAttrs.push(`data-tz-chunk="${url(chunk.file)}"`)
     html.head.push(...[chunk.file, ...chunk.preload].map((f) => `<link rel="modulepreload" as="script" crossorigin href="${url(f)}">`))
   })
@@ -61,3 +70,21 @@ export default defineNitroPlugin((nitroApp: NitroApp) => {
     response.body = response.body.replace(/(getStorageValue\("[a-zA-Z]+","[^"]+"\)\|\|")([a-z-]+)(")/, `$1${preference}$3`)
   })
 })
+
+/** Put `links` after the last of the first run of Nuxt's stylesheet links (they carry `crossorigin`), else before the first style of the head. */
+export function insertStylesheets(head: string[], links: string): void {
+  const nuxtLinks = /(?:<link rel="stylesheet" href="[^"]*" crossorigin>)+/
+  for (let i = 0; i < head.length; i++) {
+    const m = nuxtLinks.exec(head[i]!)
+    if (!m) continue
+    head[i] = head[i]!.slice(0, m.index + m[0].length) + links + head[i]!.slice(m.index + m[0].length)
+    return
+  }
+  for (let i = 0; i < head.length; i++) {
+    const at = head[i]!.search(/<style\b|<link rel="stylesheet"/)
+    if (at < 0) continue
+    head[i] = head[i]!.slice(0, at) + links + head[i]!.slice(at)
+    return
+  }
+  head.unshift(links)
+}

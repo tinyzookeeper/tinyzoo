@@ -2,14 +2,16 @@
 // folder (or a design package's) as an enclosure reads it. Plain functions over files and
 // strings, so the unit specs test them without Nuxt (test/unit/designs-scan.spec.ts).
 //
-// Experimental. The template kit (templates/kit) has its own copy of the first half of this file
-// until it is switched onto this module (docs/enclosures-plan.md, step 4).
+// Experimental. The hosted templates are designs too: each template's folder, with the template
+// kit (templates/kit) as the layer it extends (docs/enclosures-plan.md, step 4).
 //
 // Words: a *design* is the code that draws one or more sites: a custom site's folder, packed or
 // not. In an enclosure (one build, several designs) each site is drawn in its own design, the one
-// its content model names.
+// its content model names. A *layer* is a folder a design extends (its nuxt.config's `extends`,
+// beside tinyzoo's own): its pages, components, helpers, plugins and server pieces are the design's
+// too, unless the design has its own of the same name.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { basename, join, relative, sep } from 'node:path'
 import MagicString from 'magic-string'
 
 /** One component file of a design, with the name Nuxt would give it in the site's own build. */
@@ -75,6 +77,8 @@ export interface DesignScan {
   publicDir?: string
   /** What an enclosure cannot carry (with the reason): a build that meets one stops. */
   problems: string[]
+  /** The roots of the layers it extends, nearest first (`withLayers`). Their server pieces are carried once for every design that extends them. */
+  layers?: string[]
 }
 
 const PASCAL_SPLIT = /[-_\s]+|(?<=[a-z0-9])(?=[A-Z])/
@@ -279,6 +283,54 @@ export function scanDesign(id: string, root: string): DesignScan {
   return scan
 }
 
+/**
+ * A design together with the layers it extends (nearest first), as Nuxt puts an app and its
+ * layers together: a component, page, layout, plugin or route middleware of the design replaces
+ * a layer's of the same name, and a nearer layer's a farther one's; app.vue, error.vue and
+ * router.options come from the nearest that has one. A layer's plugins run before the design's.
+ * The layers' server handlers, middleware and plugins are not merged: the designs module carries
+ * them once for all the designs that extend the layer. A layer's public/ is not carried yet.
+ */
+export function withLayers(design: DesignScan, layers: DesignScan[]): DesignScan {
+  if (!layers.length) return design
+  const all = [design, ...layers]
+  const byName = <T>(lists: T[][], key: (x: T) => string): T[] => {
+    const seen = new Set<string>()
+    const out: T[] = []
+    for (const list of lists) for (const x of list) if (!seen.has(key(x))) { seen.add(key(x)); out.push(x) }
+    return out
+  }
+  const componentKey = (c: DesignComponent) => `${c.kind === 'og' ? 'og' : 'c'}:${c.name}`
+  const pages = byName(all.map((d) => d.pages), (p) => p.path)
+  const problems = [...design.problems]
+  for (const l of layers) if (l.publicDir) problems.push(`design "${design.id}": its layer ${l.root} has a public/ folder, which an enclosure does not carry for a layer yet`)
+  return {
+    ...design,
+    components: byName(all.map((d) => d.components), componentKey),
+    pages,
+    layouts: Object.assign({}, ...[...all].reverse().map((d) => d.layouts)) as Record<string, string>,
+    app: all.find((d) => d.app)?.app,
+    error: all.find((d) => d.error)?.error,
+    routerOptions: all.find((d) => d.routerOptions)?.routerOptions,
+    // Nuxt runs a layer's plugins before the app's: the farthest layer's first.
+    plugins: byName([...all].map((d) => d.plugins), (p) => p.name).sort((a, b) => layerRank(all, b.file) - layerRank(all, a.file)),
+    middleware: byName(all.map((d) => d.middleware), (m) => m.name),
+    problems,
+    layers: layers.map((l) => l.root),
+  }
+}
+
+/** How far a file's folder is from the design: 0 the design itself, 1 its nearest layer… */
+function layerRank(all: DesignScan[], file: string): number {
+  const i = all.findIndex((d) => file.startsWith(`${d.root}/`))
+  return i < 0 ? 0 : i
+}
+
+/** A layer's name in messages: its folder's name. */
+export function layerName(root: string): string {
+  return basename(root)
+}
+
 const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
 
 // What a module-level declaration is that one process would share between sites (the line starts at
@@ -339,8 +391,8 @@ export function checkDesigns(designs: DesignScan[]): { errors: string[]; warning
   const warnings: string[] = []
   const ids = new Set<string>()
   const routes = new Map<string, string>()
-  const og = new Map<string, string>()
-  const namedMiddleware = new Map<string, string>()
+  const og = new Map<string, { id: string; file: string }>()
+  const namedMiddleware = new Map<string, { id: string; file: string }>()
   for (const d of designs) {
     if (!/^[a-z][a-z0-9-]{0,39}$/.test(d.id)) errors.push(`design "${d.id}": an id is 1 to 40 characters of a-z, 0-9 and -, starting with a letter (it is the content model's name)`)
     if (d.id === 'default') errors.push('design "default": the name is taken (it is the model of an app\'s own cms.config.ts)')
@@ -353,15 +405,16 @@ export function checkDesigns(designs: DesignScan[]): { errors: string[]; warning
       if (other) errors.push(`two designs answer ${key}: ${other} and ${d.id}`)
       routes.set(key, d.id)
     }
+    // (one file that several designs have from a layer they share is no clash)
     for (const c of d.components.filter((c) => c.kind === 'og')) {
       const other = og.get(c.name)
-      if (other) errors.push(`two designs have a share-image component named ${c.name} (${other} and ${d.id}); nuxt-og-image finds them by name`)
-      og.set(c.name, d.id)
+      if (other && other.file !== c.file) errors.push(`two designs have a share-image component named ${c.name} (${other.id} and ${d.id}); nuxt-og-image finds them by name`)
+      if (!other) og.set(c.name, { id: d.id, file: c.file })
     }
     for (const m of d.middleware.filter((m) => !m.global)) {
       const other = namedMiddleware.get(m.name)
-      if (other) errors.push(`two designs have a route middleware named ${m.name} (${other} and ${d.id}); pages name it`)
-      namedMiddleware.set(m.name, d.id)
+      if (other && other.file !== m.file) errors.push(`two designs have a route middleware named ${m.name} (${other.id} and ${d.id}); pages name it`)
+      if (!other) namedMiddleware.set(m.name, { id: d.id, file: m.file })
     }
     if (!d.pages.length) warnings.push(`design "${d.id}": no pages of its own (app/pages); it has nothing to draw`)
   }
@@ -425,31 +478,61 @@ export function rewriteAliases(s: MagicString, code: string, root: string): bool
   return changed
 }
 
-/** A server handler or middleware of a design that runs only on that design's sites (a handler answers 404 elsewhere). */
-export function guardCode(design: string, file: string, kind: 'handler' | 'middleware', runtime: string): string {
+/** The check in a guard: is the work's design one of these? */
+function designTest(designs: string | string[], call: string): string {
+  return typeof designs === 'string' || designs.length === 1
+    ? `${call} !== ${JSON.stringify(typeof designs === 'string' ? designs : designs[0])}`
+    : `!${JSON.stringify(designs)}.includes(${call})`
+}
+
+/**
+ * A server handler or middleware of a design that runs only on that design's sites (a handler
+ * answers 404 elsewhere). A layer's is carried once for all the designs that extend it.
+ */
+export function guardCode(design: string | string[], file: string, kind: 'handler' | 'middleware', runtime: string): string {
+  const who = typeof design === 'string' ? design : design.join(', ')
   return [
-    `// Generated by tinyzoo's designs module: ${design}'s ${kind}, for ${design}'s sites only.`,
+    `// Generated by tinyzoo's designs module: the ${kind} of ${who}, for their sites only.`,
     "import { createError, defineEventHandler } from '#imports'",
     `import { enclosureDesignOf } from ${JSON.stringify(`${runtime}/server/state`)}`,
     `import handler from ${JSON.stringify(file)}`,
     '',
     'export default defineEventHandler((event) => {',
-    `  if (enclosureDesignOf(event) !== ${JSON.stringify(design)}) ${kind === 'handler' ? "throw createError({ statusCode: 404, statusMessage: 'Not found' })" : 'return'}`,
+    `  if (${designTest(design, 'enclosureDesignOf(event)')}) ${kind === 'handler' ? "throw createError({ statusCode: 404, statusMessage: 'Not found' })" : 'return'}`,
     '  return handler(event)',
     '})',
     '',
   ].join('\n')
 }
 
-/** A Nitro plugin of a design whose hooks run only for that design's sites. */
-export function serverPluginCode(design: string, file: string, runtime: string): string {
+/** A Nitro plugin of a design (or of a layer, for the designs that extend it) whose hooks run only for those designs' sites. */
+export function serverPluginCode(design: string | string[], file: string, runtime: string): string {
+  const who = typeof design === 'string' ? design : design.join(', ')
   return [
-    `// Generated by tinyzoo's designs module: ${design}'s server plugin, its hooks for ${design}'s sites only.`,
+    `// Generated by tinyzoo's designs module: a server plugin of ${who}, its hooks for their sites only.`,
     "import { defineNitroPlugin } from '#imports'",
     `import { designNitroApp } from ${JSON.stringify(`${runtime}/server/state`)}`,
     `import plugin from ${JSON.stringify(file)}`,
     '',
-    `export default defineNitroPlugin((nitroApp) => plugin(designNitroApp(nitroApp, ${JSON.stringify(design)}, ${JSON.stringify(file)})))`,
+    `export default defineNitroPlugin((nitroApp) => plugin(designNitroApp(nitroApp, ${JSON.stringify(typeof design === 'string' || design.length !== 1 ? design : design[0])}, ${JSON.stringify(file)})))`,
     '',
   ].join('\n')
+}
+
+/**
+ * The content types of a design whose names take the prefix of a site's own types (`custom_`,
+ * tinyzoo's CUSTOM_PREFIX): such a design leaves no room for them, and its blocks of a site's own
+ * types would read its own collections. `names` are the names of the design's content model.
+ */
+export function customPrefixProblems(design: string, names: string[], prefix: string): string[] {
+  return names.filter((n) => n.startsWith(prefix)).map((n) => `design "${design}": its content type "${n}" starts with "${prefix}", the prefix of the types a site makes for itself; rename it`)
+}
+
+/** The names of the content types a config exports (`defineEntity`, `defineSingleton`, `definePages`…). */
+export function exportedTypeNames(config: Record<string, unknown>): string[] {
+  const names = new Set<string>()
+  for (const v of Object.values(config ?? {})) {
+    if (v && typeof v === 'object' && (v as { __cms?: unknown }).__cms === 'entity' && typeof (v as { name?: unknown }).name === 'string') names.add((v as { name: string }).name)
+  }
+  return [...names]
 }

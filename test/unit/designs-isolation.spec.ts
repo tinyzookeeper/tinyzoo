@@ -5,12 +5,12 @@ import { designOver } from '../../packages/cms/designs/runtime/merge'
 // of a design's server plugin, and the copy of a design's app config that every site gets.
 let site: { model: string } | null = null
 vi.mock('#imports', () => ({ currentCmsSite: () => site, cmsSiteScoped: () => Object.assign(() => null, { set() {} }), useAppConfig: () => ({}), useRuntimeConfig: () => ({}) }))
-vi.mock('#tz-enclosure/server', () => ({ designs: { alpha: { public: { map: { zoom: 12 }, tags: ['a'] } }, beta: {} } }))
+vi.mock('#tz-enclosure/server', () => ({ designs: { alpha: { public: { map: { zoom: 12 }, tags: ['a'] } }, beta: {}, gamma: {} } }))
 
 // The file imports Nuxt's virtual modules, which only exist in a build: the root type check must not
 // follow it, so the path is not a literal (vitest resolves it with the mocks above).
 const statePath = '../../packages/cms/designs/runtime/server/state'
-const { designNitroApp } = (await import(/* @vite-ignore */ statePath)) as { designNitroApp: <T extends { hooks: any }>(app: T, design: string, file: string) => T }
+const { designNitroApp } = (await import(/* @vite-ignore */ statePath)) as { designNitroApp: <T extends { hooks: any }>(app: T, design: string | string[], file: string) => T }
 const configPath = '../../packages/cms/designs/runtime/server/config'
 const { siteRuntimeConfig } = (await import(/* @vite-ignore */ configPath)) as { siteRuntimeConfig: (base: Record<string, any>, site: { model: string; publicUrl: string; public?: Record<string, any> }) => Record<string, any> }
 
@@ -53,6 +53,27 @@ describe('designNitroApp', () => {
     site = { model: 'alpha' }
     fire()
     expect(ran.sort()).toEqual(['after', 'before', 'hook'])
+  })
+  it('runs a hook of a layer\'s plugin in the work of any of the designs that extend it, and in no other', () => {
+    const { app, registered } = fakeApp()
+    const guarded = designNitroApp(app, ['alpha', 'gamma'], 'p.ts')
+    const ran: string[] = []
+    guarded.hooks.hook('x', () => ran.push('hook'))
+    const fire = () => Object.values(registered).flat().forEach((f) => f())
+    for (const model of ['beta', '']) { site = model ? { model } : null; fire() }
+    expect(ran).toEqual([])
+    for (const model of ['alpha', 'gamma']) { site = { model }; fire() }
+    expect(ran).toEqual(['hook', 'hook'])
+  })
+  it('names every design when it refuses, and lets a hook be called from any of their sites', () => {
+    const { app, calls } = fakeApp()
+    const guarded = designNitroApp(app, ['alpha', 'gamma'], 'layer/plugins/p.ts')
+    expect(() => guarded.hooks.removeHook).toThrow(/design "alpha, gamma": layer\/plugins\/p\.ts uses nitroApp\.hooks\./)
+    site = { model: 'beta' }
+    expect(() => guarded.hooks.callHook('close')).toThrow(/design "alpha, gamma"/)
+    site = { model: 'gamma' }
+    expect(guarded.hooks.callHook('mine')).toBe('called')
+    expect(calls).toEqual(['callHook mine'])
   })
   it('refuses to remove hooks or to read the hook table, naming the design and the file', () => {
     const { app, calls } = fakeApp()

@@ -20,12 +20,16 @@ export function enclosureDesignOf(event?: { context?: Record<string, any> } | nu
 
 /**
  * The Nitro app as a design's server plugin sees it: the hooks it registers run only in the work
- * of the design's sites. What would act for every site of the process (the app's own router and
- * request handler) is refused when the plugin starts, with the file and the reason.
+ * of the design's sites (a layer's plugin: of the sites of the designs that extend the layer). What
+ * would act for every site of the process (the app's own router and request handler) is refused
+ * when the plugin starts, with the file and the reason.
  */
-export function designNitroApp<T extends { hooks: any }>(nitroApp: T, design: string, file: string): T {
+export function designNitroApp<T extends { hooks: any }>(nitroApp: T, designs: string | string[], file: string): T {
+  const mine = new Set(typeof designs === 'string' ? [designs] : designs)
+  const design = [...mine].join(', ')
+  const ours = () => mine.has(currentDesignOfSite())
   const guard = (fn: (...args: any[]) => any) => function (this: unknown, ...args: any[]) {
-    if (currentDesignOfSite() !== design) return
+    if (!ours()) return
     return fn.apply(this, args)
   }
   const refuse = (what: string, why: string) => new Error(`[tinyzoo] design "${design}": ${file} uses ${what}, which an enclosure does not carry (${why})`)
@@ -44,7 +48,7 @@ export function designNitroApp<T extends { hooks: any }>(nitroApp: T, design: st
       }
       if (typeof prop === 'string' && CALLERS.has(prop)) {
         return (...args: any[]) => {
-          if (currentDesignOfSite() !== design) throw refuse(`nitroApp.hooks.${prop}("${String(args[0])}") outside the work of its sites`, 'it would run the hooks of every site')
+          if (!ours()) throw refuse(`nitroApp.hooks.${prop}("${String(args[0])}") outside the work of its sites`, 'it would run the hooks of every site')
           return (target as any)[prop](...args)
         }
       }

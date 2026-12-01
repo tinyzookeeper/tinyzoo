@@ -16,8 +16,10 @@ export interface EnclosureDesign {
   prefix: string
   appConfig: Record<string, unknown>
   head: Record<string, any>
-  /** The addresses of its stylesheets. */
+  /** The addresses of its stylesheets, linked on every page of the design. */
   css: string[]
+  /** The addresses of the stylesheets it links itself, by name (the template kit: one per look). */
+  stylesheets: Record<string, string>
   app: (() => Promise<{ default: Component }>) | null
   error: (() => Promise<{ default: Component }>) | null
   /** Its blocks and other global components, by name with the design's prefix in front. */
@@ -65,4 +67,19 @@ export function rememberDesign(nuxtApp: NuxtApp, design: EnclosureDesign | null,
   const a = nuxtApp as NuxtApp & WithDesign
   a._tzDesign = design
   a._tzDesignApp = app
+}
+
+/**
+ * Whether the page is drawn by an enclosure (tinyzoo's designs module): one process that draws
+ * several designs. A design's code that keeps something for the whole process must not then (on
+ * the server, another request may be of another design). Outside an enclosure: false.
+ */
+export function inEnclosure(nuxtApp: NuxtApp | null | undefined = tryUseNuxtApp()): boolean {
+  if (import.meta.client) return document.documentElement.dataset.tzDesign !== undefined
+  return (nuxtApp as (NuxtApp & WithDesign) | null | undefined)?._tzDesignId !== undefined
+}
+
+/** The addresses of the stylesheets the page's design links itself, by name ({} outside an enclosure). */
+export function designStylesheets(nuxtApp: NuxtApp | null | undefined = tryUseNuxtApp()): Record<string, string> {
+  return currentDesign(nuxtApp)?.stylesheets ?? {}
 }
