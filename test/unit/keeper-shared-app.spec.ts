@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { memoryGlance, restartedWithoutDeploy } from '../../keeper/shared/restarts'
-import { appLabel, appMemory, appSitesLine, groupByApp, namesLine, sharedAppOf } from '../../keeper/shared/sharedApp'
+import { appLabel, appMemory, appRestartAlertDue, appSitesLine, groupByApp, namesLine, sharedAppOf } from '../../keeper/shared/sharedApp'
 
 // Sites that run in one shared app (an enclosure): Keeper shows the app's restart, memory and
 // outage once, with its sites (keeper/shared/sharedApp.ts).
@@ -92,5 +92,35 @@ describe('one restart of a shared app', () => {
     const after = { startedAt: '2026-12-01T10:00:00.000Z', build: 'b1' }
     const sites = ['a', 'b', 'c'].map(() => restartedWithoutDeploy(before, after))
     expect(sites).toEqual([true, true, true])
+  })
+})
+
+describe('appRestartAlertDue: a shared app\'s restart is e-mailed once per workspace, at most once a day per app and workspace', () => {
+  const start = '2026-12-01T10:00:00.000Z'
+  const now = '2026-12-01T10:04:00.000Z'
+
+  it('each workspace hears of a restart once, from the first of its sites to see it', () => {
+    const rows: { at: string; workspaceId: string; alerted: boolean }[] = []
+    const seeBy = (workspaceId: string) => {
+      const due = appRestartAlertDue(rows, { workspaceId, startedAt: start, now })
+      rows.push({ at: start, workspaceId, alerted: due })
+      return due
+    }
+    // Two sites of workspace one, then one of workspace two, see the same restart in turn.
+    expect([seeBy('w1'), seeBy('w1'), seeBy('w2'), seeBy('w2')]).toEqual([true, false, true, false])
+  })
+
+  it('a second restart the same day is not e-mailed again to a workspace that was told, but still to one that was not', () => {
+    const rows = [{ at: start, workspaceId: 'w1', alerted: true }, { at: start, workspaceId: 'w1', alerted: false }]
+    const again = { startedAt: '2026-12-01T15:30:00.000Z', now: '2026-12-01T15:33:00.000Z' }
+    expect(appRestartAlertDue(rows, { workspaceId: 'w1', ...again })).toBe(false)
+    // Another client's workspace whose sites share the app hears of it although w1 was told today.
+    expect(appRestartAlertDue(rows, { workspaceId: 'w2', ...again })).toBe(true)
+  })
+
+  it('a day after the workspace was last told, a new restart is e-mailed again', () => {
+    const rows = [{ at: start, workspaceId: 'w1', alerted: true }]
+    expect(appRestartAlertDue(rows, { workspaceId: 'w1', startedAt: '2026-12-02T10:00:01.000Z', now: '2026-12-02T10:03:00.000Z' })).toBe(true)
+    expect(appRestartAlertDue(rows, { workspaceId: 'w1', startedAt: '2026-12-02T09:50:00.000Z', now: '2026-12-02T09:55:00.000Z' })).toBe(false)
   })
 })

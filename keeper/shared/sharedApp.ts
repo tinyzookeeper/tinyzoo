@@ -92,3 +92,28 @@ export function appMemory(readings: (MemoryGlance | null | undefined)[]): Memory
   }
   return best
 }
+
+/** A restart of a shared app Keeper wrote down for one of its sites: when the app started, the site's workspace, and whether this row was e-mailed. */
+export interface AppRestartRow {
+  at: Date | string
+  workspaceId: string
+  alerted: boolean
+}
+
+const DAY_MS = 86_400_000
+
+/**
+ * Is a shared app's restart, just seen by a site of `workspaceId`, e-mailed to that workspace now?
+ * Each workspace hears of each restart once (from the first of its sites to see it), and at most
+ * once a day per app: a client whose sites share an app with other clients' hears of it even when
+ * another workspace was told today. `rows`: the app's restarts written down so far (any workspace).
+ */
+export function appRestartAlertDue(rows: AppRestartRow[], seen: { workspaceId: string; startedAt: Date | string; now: Date | string }): boolean {
+  const started = new Date(seen.startedAt).getTime()
+  const now = new Date(seen.now).getTime()
+  const mine = rows.filter((r) => r.workspaceId === seen.workspaceId)
+  // This restart was written down for another site of the workspace already (same start, within a second).
+  if (mine.some((r) => Math.abs(new Date(r.at).getTime() - started) < 1_000)) return false
+  // The workspace was told of a restart of the app within the last day.
+  return !mine.some((r) => r.alerted && now - new Date(r.at).getTime() < DAY_MS)
+}

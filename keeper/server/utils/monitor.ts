@@ -1,7 +1,7 @@
 import tls from 'node:tls'
 import { and, eq, gte, isNull, lt, ne, sql } from 'drizzle-orm'
 import { memoryHint, restartedWithoutDeploy } from '#keeper/restarts'
-import { appLabel, appSitesLine, groupByApp, namesLine, sharedAppOf } from '#keeper/sharedApp'
+import { appLabel, appRestartAlertDue, appSitesLine, groupByApp, namesLine, sharedAppOf } from '#keeper/sharedApp'
 import type { CmsStatus } from '#keeper/types/status'
 
 /**
@@ -209,8 +209,9 @@ export async function checkSite(siteId: string, opts: { forceStatus?: boolean; f
  * The site's instance started again without a deploy: write it down, with the memory the status
  * before it reported (the last thing known), and tell the team, at most once a day per site. A
  * site in a shared app restarted with the app: its siblings report the same start as their
- * statuses are read, so the app's restart is e-mailed once (by the first of them to see it), at
- * most once a day per app, naming its sites.
+ * statuses are read, so the app's restart is e-mailed once per workspace (by the first of its
+ * sites there to see it), at most once a day per app and workspace, naming its sites there. Each
+ * client's workspace hears of it, whatever another workspace was told today.
  */
 async function recordRestart(site: SiteRow, status: CmsStatus, now: Date, patch: Partial<SiteRow>): Promise<void> {
   const db = useDb()
@@ -218,11 +219,13 @@ async function recordRestart(site: SiteRow, status: CmsStatus, now: Date, patch:
   const startedAt = new Date(status.instance.startedAt)
   const app = sharedAppOf(status)?.id ?? null
   if (app) {
-    const [seen] = await db.select({ id: schema.siteRestarts.id }).from(schema.siteRestarts)
-      .where(and(eq(schema.siteRestarts.app, app), sql`abs(extract(epoch from ${schema.siteRestarts.at} - ${startedAt.toISOString()}::timestamptz)) < 1`)).limit(1)
-    const [told] = seen ? [] : await db.select({ id: schema.siteRestarts.id }).from(schema.siteRestarts)
-      .where(and(eq(schema.siteRestarts.app, app), eq(schema.siteRestarts.alerted, true), gte(schema.siteRestarts.at, new Date(now.getTime() - 86_400_000)))).limit(1)
-    const alert = !seen && !told
+    // The app's restarts in this workspace written down within the last day, and this one if it was.
+    const since = new Date(Math.min(now.getTime() - 86_400_000, startedAt.getTime() - 1_000))
+    const rows = await db.select({ at: schema.siteRestarts.at, alerted: schema.siteRestarts.alerted, workspaceId: schema.sites.workspaceId })
+      .from(schema.siteRestarts)
+      .innerJoin(schema.sites, eq(schema.sites.id, schema.siteRestarts.siteId))
+      .where(and(eq(schema.siteRestarts.app, app), eq(schema.sites.workspaceId, site.workspaceId), gte(schema.siteRestarts.at, since)))
+    const alert = appRestartAlertDue(rows, { workspaceId: site.workspaceId, startedAt, now })
     await db.insert(schema.siteRestarts).values({ siteId: site.id, at: startedAt, memoryPeak: before?.peak ?? null, memoryLimit: before?.limit ?? null, app, alerted: alert })
     if (alert) await alertAppRestart(app, site, status, startedAt, memoryHint(before?.peak, before?.limit))
     return
@@ -251,9 +254,9 @@ function byWorkspace<T extends { workspaceId: string }>(sites: T[]): T[][] {
   return [...out.values()]
 }
 
-/** A shared app restarted without a deploy: one e-mail per workspace, naming its sites there. */
+/** A shared app restarted without a deploy: one e-mail to the workspace of the site that saw it, naming the app's sites there. */
 async function alertAppRestart(app: string, site: SiteRow, status: CmsStatus, startedAt: Date, hint: string | null): Promise<void> {
-  const sites = await sitesOfApp(app)
+  const sites = (await sitesOfApp(app)).filter((s) => s.workspaceId === site.workspaceId)
   if (!sites.some((s) => s.id === site.id)) sites.push(site)
   const total = sharedAppOf(status)?.sites ?? null
   const time = startedAt.toISOString().slice(11, 16)
@@ -263,7 +266,7 @@ async function alertAppRestart(app: string, site: SiteRow, status: CmsStatus, st
     await alertSites(group, 'restart', `${label[0]!.toUpperCase()}${label.slice(1)} restarted without a deploy (${appSitesLine(group.length, total)})`,
       `${names} run in ${label}, which started again at ${time} UTC, though nothing new was deployed${hint ? `. Just before, its ${hint}` : ''}. They answer again.\n\n`
       + `The sites share one process: its memory and its restarts are the app's, not one site's. A restart like this is a crash, the host stopping the app for using more memory than it may, or the host moving it to another machine. `
-      + `If it happens again, look at the app's logs and memory. Keeper tells you at most once a day per app.`)
+      + `If it happens again, look at the app's logs and memory. Keeper tells each workspace at most once a day per app.`)
   }
 }
 
