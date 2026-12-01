@@ -228,15 +228,56 @@ describe('codeProblems', () => {
     expect(p.join('\n')).toContain('app/plugins/a.ts reads process.cwd()')
     expect(p.join('\n')).toContain('server/api/x.ts reads process.cwd()')
   })
-  it('finds a module-level let in server files, exported or not, but not in app files or constants', () => {
+  it('finds a module-level let, exported or not, but not constants', () => {
     const root = make({
       'server/utils/a.ts': 'let counter = 0\nexport let shared = []\nconst fine = 1\nexport function f() { let inner = 1; return inner }',
-      'app/composables/b.ts': 'let ok = 1',
     })
     const p = codeProblems({ id: 'x', root })
     expect(p).toHaveLength(2)
     expect(p.join('\n')).toContain('`counter`')
     expect(p.join('\n')).toContain('`shared`')
+  })
+  it('finds module-level state in server and app files, and in a plain script of a component', () => {
+    const root = make({
+      'server/utils/a.ts': 'var a = 1\nconst cache = new Map()\nexport const seen: Set<string> = new Set<string>()\nconst weak = new WeakMap()\nconst items = []\nexport const bag = {}\nconst list = Array(3)',
+      'app/composables/b.ts': 'let n = 0\nconst r = ref(0)\nconst s = shallowRef<number>(1)\nconst st = reactive({ a: 1 })',
+      'app/pages/index.vue': '<script lang="ts">\nlet plain = 1\n</script>\n<script setup lang="ts">\nlet perInstance = 1\nconst x = ref(1)\n</script>\n<template><div /></template>',
+    })
+    const text = codeProblems({ id: 'x', root }).join('\n')
+    for (const name of ['a', 'cache', 'seen', 'weak', 'items', 'bag', 'list', 'n', 'r', 's', 'st', 'plain']) expect(text).toContain(`keeps \`${name}\` at module level`)
+    expect(text).not.toContain('perInstance')
+    expect(text).not.toContain('`x`')
+  })
+  it('lets constants through: as const, Object.freeze, filled literals, state inside functions, and the shared-ok comment', () => {
+    const root = make({
+      'server/utils/a.ts': [
+        'export const KINDS = [] as const',
+        "const MIME = new Set(['image/jpeg', 'image/png'])",
+        'const FROZEN = Object.freeze([])',
+        "const LABELS = { a: 'b' }",
+        "const ORDER = ['a', 'b']",
+        '// tinyzoo: shared-ok filled once at start, never changed',
+        'const table = new Map()',
+        'const other = new Set() // tinyzoo: shared-ok read-only',
+        '// let commented = 1',
+        'export function f() { const m = new Map(); let n = 0; return [m, n] }',
+        'const g = () => {',
+        '  let inner = []',
+        '  return inner',
+        '}',
+      ].join('\n'),
+    })
+    expect(codeProblems({ id: 'x', root })).toEqual([])
+  })
+  it('still flags an UPPER_CASE Set that starts empty, and a lower-case one with items', () => {
+    const root = make({ 'server/utils/a.ts': "const SEEN = new Set()\nconst seen = new Set(['a'])" })
+    expect(codeProblems({ id: 'x', root })).toHaveLength(2)
+  })
+  it('refuses useNitroApp() in server files', () => {
+    const root = make({ 'server/plugins/p.ts': "import { useNitroApp } from 'nitropack/runtime'\nexport default () => { useNitroApp().hooks.removeAllHooks() }", 'server/api/ok.ts': '// useNitroApp() is not used here\nexport default () => 1' })
+    const p = codeProblems({ id: 'x', root })
+    expect(p).toHaveLength(1)
+    expect(p[0]).toContain('server/plugins/p.ts calls useNitroApp()')
   })
   it('leaves server/db alone', () => {
     const root = make({ 'server/db/schema.ts': 'let x = process.cwd()' })

@@ -279,6 +279,34 @@ export function scanDesign(id: string, root: string): DesignScan {
   return scan
 }
 
+const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
+
+// What a module-level declaration is that one process would share between sites (the line starts at
+// column 0, as in formatted code): `let`/`var`; a Map, Set, WeakMap, WeakSet, WeakRef or Array; an empty
+// array or object literal (they are there to be filled); a ref, reactive or shallowRef. `as const`
+// and Object.freeze are constants, and so is an UPPER_CASE Set/Map built from a written-out list.
+const STATE_RE = /^(?:export\s+)?(?:(let|var)\s+(\w+)|const\s+(\w+)(?:\s*:[^=\n]+)?\s*=\s*(new\s+(?:Map|Set|WeakMap|WeakSet|WeakRef|Array)\b|Array\s*\(|\[\s*\]|\{\s*\}|(?:ref|reactive|shallowRef|shallowReactive)\s*[(<]))/
+const SHARED_OK = /tinyzoo:\s*shared-ok/
+
+/** The shared state at the top of a module's code (of a .vue file: its plain `<script>`, not `<script setup>`, whose top is per component). */
+export function moduleState(source: string, vue = false): { name: string; what: string }[] {
+  let code = source
+  if (vue) code = [...source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].filter((m) => !/\bsetup\b/.test(m[1]!)).map((m) => m[2]).join('\n')
+  const lines = code.split('\n')
+  const bare = stripComments(code).split('\n')
+  const out: { name: string; what: string }[] = []
+  bare.forEach((line, i) => {
+    const m = STATE_RE.exec(line)
+    if (!m) return
+    if (/\bas const\b|Object\.freeze\(/.test(line)) return
+    // A lookup table: an UPPER_CASE name set from a list written out (`const KINDS = new Set(['a', 'b'])`).
+    if (m[3] && /^[A-Z][A-Z0-9_]*$/.test(m[3]) && /^\s*\(\s*\[\s*[^\]\s]/.test(line.slice(m.index + m[0].length))) return
+    if (SHARED_OK.test(lines[i]!) || (i > 0 && SHARED_OK.test(lines[i - 1]!))) return
+    out.push(m[1] ? { name: m[2]!, what: m[1] } : { name: m[3]!, what: m[4]!.replace(/\s*[(<]$/, '').replace(/\s+/g, ' ') })
+  })
+  return out
+}
+
 /**
  * What a design's code does that an enclosure cannot carry: paths from the process's working
  * folder (it is the enclosure's, not the site's) and module-level state in its server files (one
@@ -295,10 +323,11 @@ export function codeProblems(d: Pick<DesignScan, 'id' | 'root'>): string[] {
     if (rel.startsWith('server/db/')) continue
     const code = readFileSync(file, 'utf8')
     if (/\bprocess\.cwd\s*\(/.test(code)) problems.push(`design "${d.id}": ${rel} reads process.cwd(), which in an enclosure is the enclosure's folder, not the site's`)
-    if (rel.startsWith('server/')) {
-      for (const m of code.matchAll(/^(?:export\s+)?let\s+(\w+)/gm)) {
-        problems.push(`design "${d.id}": ${rel} keeps \`${m[1]}\` at module level, which an enclosure would share between all its sites; keep it per site (cmsSiteScoped) or per request`)
-      }
+    for (const hit of moduleState(code, file.endsWith('.vue'))) {
+      problems.push(`design "${d.id}": ${rel} keeps \`${hit.name}\` at module level (${hit.what}), which an enclosure would share between all its sites; keep it per site (cmsSiteScoped), per request or per component, or mark it \`// tinyzoo: shared-ok <why>\` when it is never changed`)
+    }
+    if (rel.startsWith('server/') && /\buseNitroApp\s*\(/.test(stripComments(code))) {
+      problems.push(`design "${d.id}": ${rel} calls useNitroApp(), which gives the raw Nitro app (its hooks and router act for every site); a server plugin gets a guarded nitroApp as its argument, and a handler has no need of one`)
     }
   }
   return problems

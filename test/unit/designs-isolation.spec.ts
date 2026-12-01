@@ -1,0 +1,102 @@
+import { describe, expect, it, vi } from 'vitest'
+import { designOver } from '../../packages/cms/designs/runtime/merge'
+
+// What keeps one design's code and settings from reaching another site's: the guarded Nitro app
+// of a design's server plugin, and the copy of a design's app config that every site gets.
+let site: { model: string } | null = null
+vi.mock('#imports', () => ({ currentCmsSite: () => site }))
+vi.mock('#tz-enclosure/server', () => ({ designs: { alpha: {}, beta: {} } }))
+
+const { designNitroApp } = await import('../../packages/cms/designs/runtime/server/state')
+
+/** A hookable-like app: records what the raw hooks were asked. */
+function fakeApp() {
+  const registered: Record<string, ((...a: any[]) => any)[]> = {}
+  const calls: string[] = []
+  const hooks: any = {
+    _hooks: registered,
+    hook: (n: string, f: any) => { (registered[n] ??= []).push(f) },
+    hookOnce: (n: string, f: any) => { (registered[n] ??= []).push(f) },
+    addHooks: (all: Record<string, any>) => { for (const [n, f] of Object.entries(all)) (registered[n] ??= []).push(f) },
+    beforeEach: (f: any) => { (registered['*before'] ??= []).push(f) },
+    afterEach: (f: any) => { (registered['*after'] ??= []).push(f) },
+    removeHook: () => calls.push('removeHook'),
+    removeHooks: () => calls.push('removeHooks'),
+    removeAllHooks: () => calls.push('removeAllHooks'),
+    callHook: (n: string) => { calls.push(`callHook ${n}`); return 'called' },
+    callHookParallel: (n: string) => calls.push(`parallel ${n}`),
+    callHookWith: (_c: any, n: string) => calls.push(`with ${n}`),
+  }
+  return { app: { hooks, h3App: {}, router: {}, localFetch: () => 'ok' } as any, registered, calls }
+}
+
+describe('designNitroApp', () => {
+  it('runs a hook, beforeEach and afterEach only in work of its own design', () => {
+    const { app, registered } = fakeApp()
+    const guarded = designNitroApp(app, 'alpha', 'p.ts')
+    const ran: string[] = []
+    guarded.hooks.hook('x', () => ran.push('hook'))
+    guarded.hooks.beforeEach(() => ran.push('before'))
+    guarded.hooks.afterEach(() => ran.push('after'))
+    const fire = () => Object.values(registered).flat().forEach((f) => f())
+    site = { model: 'beta' }
+    fire()
+    expect(ran).toEqual([])
+    site = null
+    fire()
+    expect(ran).toEqual([])
+    site = { model: 'alpha' }
+    fire()
+    expect(ran.sort()).toEqual(['after', 'before', 'hook'])
+  })
+  it('refuses to remove hooks or to read the hook table, naming the design and the file', () => {
+    const { app, calls } = fakeApp()
+    const guarded = designNitroApp(app, 'alpha', 'server/plugins/p.ts')
+    for (const name of ['removeHook', 'removeHooks', 'removeAllHooks', '_hooks']) {
+      expect(() => (guarded.hooks as any)[name]).toThrow(/design "alpha": server\/plugins\/p\.ts uses nitroApp\.hooks\./)
+    }
+    expect(calls).toEqual([])
+  })
+  it('lets a hook be called only from the work of a site of the design', () => {
+    const { app, calls } = fakeApp()
+    const guarded = designNitroApp(app, 'alpha', 'p.ts')
+    site = null
+    expect(() => guarded.hooks.callHook('close')).toThrow(/outside the work of its sites/)
+    site = { model: 'beta' }
+    expect(() => guarded.hooks.callHookParallel('close')).toThrow(/design "alpha"/)
+    expect(() => guarded.hooks.callHookWith(() => 1, 'close')).toThrow(/design "alpha"/)
+    expect(calls).toEqual([])
+    site = { model: 'alpha' }
+    expect(guarded.hooks.callHook('mine')).toBe('called')
+    expect(calls).toEqual(['callHook mine'])
+  })
+  it('still refuses the router and the request handler, and replacing anything on the app', () => {
+    const guarded = designNitroApp(fakeApp().app, 'alpha', 'p.ts')
+    expect(() => guarded.h3App).toThrow(/nitroApp\.h3App/)
+    expect(() => (guarded as any).router).toThrow(/nitroApp\.router/)
+    expect(() => { (guarded as any).localFetch = () => 1 }).toThrow(/nitroApp\.localFetch/)
+    expect((guarded as any).localFetch()).toBe('ok')
+  })
+})
+
+describe('designOver', () => {
+  it('lays the design over the shared values as before', () => {
+    expect(designOver({ ui: { colors: { primary: 'red' } }, list: ['a'], gone: null }, { ui: { colors: { neutral: 'zinc' } }, list: ['b'], gone: 1 }))
+      .toEqual({ ui: { colors: { primary: 'red', neutral: 'zinc' } }, list: ['a', 'b'], gone: 1 })
+  })
+  it('gives every site its own copy: a change on one site does not show on another, on the design or on the shared config', () => {
+    const defaults = { ui: { colors: { primary: 'red' } }, nav: [{ label: 'Home' }], social: { links: ['x'] } }
+    const shared = { ui: { icons: { a: 1 } }, flags: { beta: false } }
+    const one = designOver(defaults, shared)
+    const two = designOver(defaults, shared)
+    one.ui.colors.primary = 'blue'
+    one.nav[0].label = 'Changed'
+    one.nav.push({ label: 'Extra' })
+    one.social.links.push('y')
+    one.ui.icons.a = 2
+    one.flags.beta = true
+    expect(two).toEqual({ ui: { colors: { primary: 'red' }, icons: { a: 1 } }, nav: [{ label: 'Home' }], social: { links: ['x'] }, flags: { beta: false } })
+    expect(defaults).toEqual({ ui: { colors: { primary: 'red' } }, nav: [{ label: 'Home' }], social: { links: ['x'] } })
+    expect(shared).toEqual({ ui: { icons: { a: 1 } }, flags: { beta: false } })
+  })
+})
