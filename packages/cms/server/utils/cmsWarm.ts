@@ -3,10 +3,10 @@
 /**
  * Warm start (multi mode): after the start-up sweep, every site of the directory is asked once
  * from inside the process, one site at a time, as a watcher and a visitor would ask it: its ready
- * check (its database pool opens), its status (what a fleet monitor reads) and, by default, its
- * home page (its design's code is loaded). So the first check after a restart, and the first
- * visitor, do not wait for that. NUXT_CMS_TENANCY_WARM: `pages` (the default), `data` (no pages)
- * or `off`. A site that fails here is only skipped: its own requests say what is wrong.
+ * check (its database pool opens), its status (what a fleet monitor reads) and, with `pages`, its
+ * home page (its design's code is loaded). So the first check after a restart does not wait for
+ * that. NUXT_CMS_TENANCY_WARM: `data` (the default: no pages, cheap with many sites), `pages`
+ * (the first visitor does not wait either; about 0.7 s of CPU per site) or `off`. A site that fails here is only skipped: its own requests say what is wrong.
  */
 const warm = cmsProcessWide({ state: 'off' as 'off' | 'running' | 'done', ms: 0 }, 'the warm start of the process, for the operator')
 
@@ -16,7 +16,7 @@ export function cmsWarmState(): { state: 'off' | 'running' | 'done'; ms: number 
 }
 
 export async function cmsWarmSites(nitroApp: any): Promise<void> {
-  const how = String(process.env.NUXT_CMS_TENANCY_WARM || 'pages').toLowerCase()
+  const how = String(process.env.NUXT_CMS_TENANCY_WARM || 'data').toLowerCase()
   if (how === 'off' || how === 'false' || how === '0') return
   const t0 = Date.now()
   warm.state = 'running'
