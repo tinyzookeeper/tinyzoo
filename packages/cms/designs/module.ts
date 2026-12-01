@@ -26,6 +26,7 @@ import type { NuxtPage } from 'nuxt/schema'
 import MagicString from 'magic-string'
 import { createUnimport, scanDirExports, type Unimport } from 'unimport'
 import { createJiti } from 'jiti'
+import { releaseDesignFonts } from './fonts'
 import { appPluginCode, checkDesigns, guardCode, pascalId, rewriteAliases, rewriteComponents, routeMiddlewareCode, scanDesign, serverPluginCode, filesUnder, type DesignPage, type DesignScan } from './scan'
 
 export interface DesignEntry {
@@ -37,6 +38,8 @@ export interface DesignEntry {
   css?: string[]
   /** What the site's nuxt.config.ts sets in `app.head` (the language, icons, meta). */
   head?: Record<string, unknown>
+  /** The typefaces the design's own `fonts.families` names: they are drawn from the design's stylesheet, not every page's. */
+  fonts?: string[]
   /** What the site's nuxt.config.ts sets in `site` (nuxt-site-config). The address is the site's own, from the directory. */
   site?: Record<string, unknown>
   /** The site's `runtimeConfig.public` defaults; a site's row can set its own (`public`). */
@@ -109,6 +112,7 @@ export default defineNuxtModule<DesignsOptions>({
       const own = (sm ?? {}) as { exclude?: string[] }
       ;(nuxt.options as { sitemap?: unknown }).sitemap = { ...own, exclude: [...(own.exclude ?? []), '/_d/**'] }
     }
+    releaseDesignFonts(nuxt, options.designs.map((e) => e.fonts))
     const rootOf = (e: DesignEntry) => resolve(nuxt.options.rootDir, e.root)
 
     // ── what the designs are, and whether they can be built together ──

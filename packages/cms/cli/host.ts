@@ -280,6 +280,11 @@ function mergeFonts(sources: Source[], warnings: string[]): Record<string, any> 
   return { ...(rest.length ? mergeLoose('fonts', rest, warnings) : {}), families: [...families.values()].map((f) => f.family) }
 }
 
+function fontNames(fonts: unknown): string[] {
+  if (!isObject(fonts)) return []
+  return (asList(fonts.families) ?? []).map((f) => (typeof f === 'string' ? f : isObject(f) ? f.name : undefined)).filter((n): n is string => typeof n === 'string')
+}
+
 function mergeIcon(sources: Source[], designIds: string[], warnings: string[]): Record<string, any> {
   const clientBundles = setBy(sources, 'clientBundle')
   const serverBundles = setBy(sources, 'serverBundle')
@@ -395,6 +400,8 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
     ...(d.nuxt.css !== undefined ? { css: asList(d.nuxt.css) as string[] } : {}),
     ...(d.nuxt.app?.head !== undefined ? { head: d.nuxt.app.head } : {}),
     ...(d.nuxt.site !== undefined ? { site: d.nuxt.site } : {}),
+    // The typefaces the design itself declares: drawn from its own stylesheet, not every page's (designs/fonts.ts).
+    ...(fontNames(d.nuxt.fonts).length ? { fonts: fontNames(d.nuxt.fonts) } : {}),
     ...(d.nuxt.runtimeConfig?.public !== undefined ? { public: d.nuxt.runtimeConfig.public } : {}),
     // robots.txt is made per request, so each design keeps its own list (the merged one above is only the build's).
     ...(asList(d.nuxt.robots?.disallow) ? { robotsDisallow: asList(d.nuxt.robots.disallow) as string[] } : {}),
