@@ -191,7 +191,8 @@ export default defineNitroPlugin((nitroApp) => {
   })
 
   // Sites nobody has used for a while give their memory back (NUXT_CMS_TENANCY_IDLE_MINUTES, default 15; 0 = never).
-  const idleMinutes = process.env.NUXT_CMS_TENANCY_IDLE_MINUTES === undefined ? 15 : Number(process.env.NUXT_CMS_TENANCY_IDLE_MINUTES)
+  // The one site made from the environment is the whole app, as a site alone is: it is never unloaded unless asked.
+  const idleMinutes = process.env.NUXT_CMS_TENANCY_IDLE_MINUTES === undefined ? (cmsSiteAnswersAnyHost() ? 0 : 15) : Number(process.env.NUXT_CMS_TENANCY_IDLE_MINUTES)
   const idleMs = Number(process.env.CMS_TEST_TENANCY_IDLE_MS) || idleMinutes * 60_000
   let idleTimer: ReturnType<typeof setInterval> | null = null
   if (idleMs > 0) {

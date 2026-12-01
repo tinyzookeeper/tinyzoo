@@ -5,8 +5,8 @@
  *
  * `--site` is the shorthand for a site alone in production, which is a shared app with one site: it packs
  * the site as a design (`design pack`), writes a host list of that one design beside the build folder
- * (`<site>/.tinyzoo-host/<id>.host.json`) and builds it. The list can be built again with the plain command
- * (pass `--out` to keep the same folder).
+ * (`<site>/.tinyzoo-host/<id>.host.json`) and builds it. The list can be built again with the plain command,
+ * into the same folder (a list in a `.tinyzoo-host` folder builds beside itself).
  *
  * A host list names design packages (made with `tinyzoo design pack`) and, with `templates`, hosted
  * templates from a tinyzoo checkout (each a design that extends the template kit, which says how a
@@ -760,7 +760,8 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
   if (!existsSync(listFile)) throw new HostError(`${listFile} does not exist.`)
   const list = parseHostList(readFileSync(listFile, 'utf8'))
   const listDir = dirname(listFile)
-  const out = resolve(io.cwd, args.out ?? join(listDir, '.tinyzoo-host', list.id))
+  // A list that already sits in a `.tinyzoo-host` folder (the one `--site` writes) builds beside itself.
+  const out = resolve(io.cwd, args.out ?? (listDir.split(/[\\/]/).at(-1) === '.tinyzoo-host' ? join(listDir, list.id) : join(listDir, '.tinyzoo-host', list.id)))
   const pm = args.packageManager
   const warnings: string[] = []
   io.log(`host "${list.id}" (experimental): ${list.designs.length} design${list.designs.length === 1 ? '' : 's'}${list.templates ? `, templates ${list.templates.designs === 'all' ? '(all)' : list.templates.designs.join(', ')}` : ''} -> ${out}`)
