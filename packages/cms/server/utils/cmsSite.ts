@@ -446,6 +446,8 @@ const SITE_SETTINGS = [
   'storage.s3.prefix', 'storage.maxSizeMb', 'storage.maxBytes',
   'mail.from', 'mail.file.dir',
 ] as const
+/** The settings a directory row may hold, by path (`tinyzoo host add-site` reads them from a site's own environment). */
+export const cmsSiteSettingPaths: readonly string[] = SITE_SETTINGS
 /** Of those, the ones that keep the process's value when the site has none (not secrets, not places). */
 const SITE_SETTINGS_INHERITED = new Set<string>(['storage.driver', 'storage.s3.region', 'storage.s3.delivery', 'storage.maxSizeMb', 'storage.maxBytes', 'mail.from', 'mail.file.dir'])
 
@@ -580,6 +582,11 @@ export function cmsEncryptDirectorySecret(plain: string, key: string = String(pr
   const cipher = createCipheriv('aes-256-gcm', createHash('sha256').update(key, 'utf8').digest(), iv)
   const body = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])
   return ENCRYPTED + Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url')
+}
+
+/** Decrypt a secret of a directory row (`tinyzoo host remove-site` writes it back into a site's own environment). Plain text comes back as it is. */
+export function cmsDecryptDirectorySecret(value: string, key: string = String(process.env.NUXT_CMS_TENANCY_KEY || '')): string {
+  return decryptSecret(value, key ? createHash('sha256').update(key, 'utf8').digest() : null, 'a secret of the site directory')
 }
 
 function decryptSecret(value: string, key: Buffer | null, what: string): string {

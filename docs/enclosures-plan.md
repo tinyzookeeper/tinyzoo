@@ -677,3 +677,124 @@ a host list naming the tarballs; `tinyzoo host build <list>`; a site directory w
 (`model` = the design's id, the site's own database, `config.storage.local.dir`, `config.status.token`);
 start `.output/server/index.mjs` with `NUXT_CMS_TENANCY_MODE=multi`, `NUXT_CMS_TENANCY_FILE`,
 `NUXT_APP_SECRET`. Measured with `scripts/enclosures/measure.mjs` (the one app's method).
+
+### 10.12 Moving a site in and out, and the way back
+
+Built 2026-12-01 on `feat/enclosures`, local only. Nothing is copied when a site moves: it keeps its
+database, its files and its addresses. What moves is where its settings live: alone they are the
+environment of its process; in a shared app they are its row of the site directory. So the way back is
+the same step in reverse, and it is as quick as the way in.
+
+**Commands** (`packages/cms/cli/host-sites.ts`, experimental):
+
+- `tinyzoo host add-site <sites.json> --build <host build> --env <site's env file> --id <id> [--design <id>] [--host …] [--public-url …] [--dry-run]`
+  makes the row from the site's own environment: `DATABASE_URL`, `NUXT_APP_SECRET` (the row's
+  `secret`), `NUXT_CMS_PUBLIC_URL`, every per-site `NUXT_CMS_*` setting (files, status token, forms,
+  webhooks, mail sender, sign-in with the account…), `NUXT_PUBLIC_*` as `public`. It names every other
+  variable, which the shared app has once for all its sites (the cookie's name, SMTP, `NUXT_SITE_INDEXABLE`,
+  …). It writes the row only when the checks pass:
+  - the id and the host names are not another site's;
+  - the host build's record names the design and its folder is there;
+  - **the database is exactly what the shared app expects**: the build's own tinyzoo runs `tinyzoo status`
+    with the design's migrations as the build carries them. Nothing may be pending (the shared app would
+    migrate on the first request, and the site alone could not go back to its old build), nothing it
+    does not know (the site ran a newer version), nothing out of order, and no upgrade step recorded by a
+    tinyzoo newer than the build's. `--allow-migrate` lets it migrate (a new site, or one that is behind
+    on purpose);
+  - the files' folder is there (a bucket is named, not checked);
+  - the row has a status token (Keeper) and a place for files (no default folder in a shared app).
+  With `NUXT_CMS_TENANCY_KEY` set the row's secrets are written encrypted. The file is replaced whole
+  (a running app never reads half of it), the old one kept as `sites.json.previous`.
+- `tinyzoo host remove-site <sites.json> --id <id> --env-out <file> [--process-env <file>] [--site <site folder>] [--keep-row | --moved-to <url>] [--dry-run]`
+  writes the row back as the site's env file (mode 600; `--process-env` adds the shared app's own
+  settings, such as migrations at start and the cookie's name), checks the database against the site's
+  own build (`--site`), and takes the row out. `--keep-row` writes the env file only, so the site can be
+  started alone before the shared app lets go of it.
+- Both print what they would do with `--dry-run` and never print a password or secret.
+
+They write the JSON directory (`NUXT_CMS_TENANCY_FILE`). The directory in Postgres is written by the
+account app only (6); a move there is a row the account app writes, with the same checks.
+
+**Sessions and secrets.** An editor signed in alone **signs in again** in the shared app, and the same on
+the way out. Alone, the sign-in cookie is sealed with the site's `NUXT_APP_SECRET`; in a shared app it is
+sealed with the app's secret and carries a proof made with the row's `secret` (that is what keeps one
+site's session from opening another). A cookie made on one side cannot be opened on the other. The row's
+`secret` is the site's own `NUXT_APP_SECRET`, and `remove-site` writes it back, so a cookie made alone
+before the move works again after moving out (checked), within its 14 days. Nothing else depends on the
+secrets for longer than a sign-in with the account under way (ten minutes): invitations, password resets,
+access tokens, the assistant's tokens and setup codes are hashes in the site's database and keep working.
+Keeping editors signed in across a move would need the shared app to seal each site's cookie with the
+site's own secret. Not built: it changes the sign-in of every hosted site, and one sign-in per move is cheap.
+
+**What was checked** (a demo site made with `tinyzoo init --demo`: the starter's bakery, Czech and English,
+20 entries and 5 photos from its seed, its own Postgres database and user `mv_bakery`, its files in a
+folder of its own; a shared app `move1` built with `tinyzoo host build` from the site packed as a design,
+already serving a second site from the same design with its own database). Each state was compared with
+`scripts/enclosures/move-proof.mjs`: every address of the site's sitemap, a missing address and
+`/admin/login` (status, title, description, canonical address, robots, language, visible text, links,
+images), `robots.txt`, the sitemap, every file a page uses byte for byte (35, photos in every width),
+signing in as the site's administrator, and every row the admin API lists (pages, news, redirects, the
+site settings in both languages, the media library). The address of the site is compared as ORIGIN: the
+demo stood in for a change of DNS with a change of port (4720 alone, 4721 shared).
+
+| Step | Result |
+|---|---|
+| Alone, twice | the same (the comparison is stable) |
+| `add-site --dry-run` | all checks pass, nothing written; `NUXT_SESSION_NAME` named as not carried |
+| `add-site`, the process alone stopped | in the shared app the same as alone: 17 pages, 35 files, the admin account, the content; the status says `host: { id: 'move1', design: 'bakery' }` |
+| The other site of the shared app | the demo's news address and photos answer 404 on it; the demo's administrator cannot sign in there |
+| A cookie from alone, in the shared app | signed out (401) |
+| A news item written in the shared app | there after moving out |
+| `remove-site --keep-row` | the env file is the original one but the address (the port, standing in for DNS) |
+| Started alone, then `remove-site` | the shared app answers 404 for the demo's host, the other site still 200; alone the same as in the shared app just before (18 pages with the new item, 35 files, the content); a cookie from the shared app signed out, the cookie from before the move signed in again |
+| Refused (a copy of the database) | one migration behind; a migration the build does not know (and out of order); an upgrade step of a newer tinyzoo; a host another site has; a design the build does not carry |
+
+Unit specs: `host-sites.spec.ts` (16: env ↔ row both ways, secrets encrypted and never printed, the
+directory file, the checks), the CLI's usage contract, `docs/api-surface.md`.
+
+**Checklist for the first real move in.** The site keeps running alone until the last step but one.
+
+1. The site alone runs the tinyzoo version and the design version the shared app's build carries: the
+   same commit, packed with `tinyzoo design pack`, built with `tinyzoo host build`. If not: deploy the site
+   alone with them first, and let it migrate there.
+2. A backup of the site's database and files (`tinyzoo backup`), kept until a week after the move.
+3. Its env file, from its deployment's settings (the platform's environment variables). Not its `.env`
+   from the repository.
+4. The shared app's own environment has what the site needs that is per process: the session cookie's
+   name, SMTP, `NUXT_CMS_MIGRATIONS_ON_START`. `add-site` names the variables it did not carry; go through
+   them one by one.
+5. The shared app can reach the site's database (the network, the user's rights) and its files (the same
+   bucket and prefix, or the folder).
+6. `tinyzoo host add-site … --dry-run`: every check passes; read the row.
+7. Tell the editors they will sign in once more.
+8. `tinyzoo host add-site …` without `--dry-run`. The shared app reads the directory within a second; the
+   site now answers from both processes, on one database.
+9. Check it in the shared app before any visitor gets there: its pages with the `Host` header, its status
+   (`host.design`), signing in.
+10. Point the site's host names at the shared app (DNS, or the platform's domain list; a certificate for
+    each own domain before the switch). Keeper keeps watching the same address with the same token.
+11. Stop the site's own process once its host names have moved: two processes on one database also run
+    the scheduled work twice (publishing at a set time, the image queue), so keep the overlap to minutes.
+    Keep its deployment for a week, stopped, as the way back (8, step 6).
+
+**The way out (rollback)**:
+
+1. `tinyzoo host remove-site <sites.json> --id <id> --env-out site.env --process-env <shared app's settings> --site <the site's folder, built> --keep-row`.
+2. Deploy or start the site alone with `site.env` (its kept deployment: compare its environment with the file).
+3. Check it alone, then point the host names back at it.
+4. `tinyzoo host remove-site <sites.json> --id <id>` (or `--moved-to <url>` when the address changed).
+   The shared app answers 404 for the host names from then on.
+
+If the shared app migrated the database (`--allow-migrate`, or a newer build since), the site alone must
+run the same version or newer: step 1's `--site` check says so.
+
+**Open (his decisions).**
+
+- Editors sign in again on each move (above). Proposal: accept it.
+- Hosted enclosures read the directory from Postgres: the move there is the account app's. Proposal: the
+  account app gets the same checks when the first enclosure goes live (8, step 6).
+- `--allow-migrate` exists for new sites and for a site that is behind on purpose. Proposal: keep it,
+  never use it for a move of a running site.
+- The row's `secret` is the site's own `NUXT_APP_SECRET`, so the way back keeps it. A new secret per move
+  would be safer if the old deployment's settings leak, and would sign editors out of the old side for
+  good. Proposal: keep the site's own.
