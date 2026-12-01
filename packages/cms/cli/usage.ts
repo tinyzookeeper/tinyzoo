@@ -216,7 +216,9 @@ export const CLI_COMMANDS: CliCommand[] = [
     args: '<list.json>',
     summary: '(experimental) one app that carries the design packages of a host list: write it, install it, build it, record what went in',
     flags: [
-      ['--out <dir>', 'the app folder (default .tinyzoo-host/<id> next to the list)'],
+      ['--site [<dir>]', "instead of a list: build this site (default: this folder) as an app of one site: pack it as a design, write its list to <site>/.tinyzoo-host/<id>.host.json, build"],
+      ['--tinyzoo <v>', "with --site: the tinyzoo to build with, a version or file:<tarball> (default: the one installed in the site)"],
+      ['--out <dir>', 'the app folder (default .tinyzoo-host/<id> next to the list; with --site <site>/.tinyzoo-host/<id>)'],
       ['--no-build', 'write and install, do not run nuxt build'],
       ['--package-manager <pm>', 'pnpm or npm (default pnpm)'],
     ],

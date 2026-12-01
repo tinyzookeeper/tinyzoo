@@ -1,6 +1,12 @@
 /**
  * `tinyzoo host build <list.json> [--out <dir>] [--no-build] [--package-manager pnpm|npm]`
+ * `tinyzoo host build --site [<site dir>] [--tinyzoo <version | file:spec>] [--out <dir>] [--no-build] [--package-manager pnpm|npm]`
  * (experimental, docs/enclosures-plan.md 5.6).
+ *
+ * `--site` is the shorthand for a site alone in production, which is a shared app with one site: it packs
+ * the site as a design (`design pack`), writes a host list of that one design beside the build folder
+ * (`<site>/.tinyzoo-host/<id>.host.json`) and builds it. The list can be built again with the plain command
+ * (pass `--out` to keep the same folder).
  *
  * A host list names design packages (made with `tinyzoo design pack`) and, with `templates`, hosted
  * templates from a tinyzoo checkout (each a design that extends the template kit, which says how a
@@ -17,7 +23,7 @@ import { spawnSync } from 'node:child_process'
 import { createJiti } from 'jiti'
 import type { DesignEntry } from '../designs/module'
 import { mergeFontOptions } from '../designs/fonts'
-import { BUILD_TIME, DESIGN_FORMAT, DESIGN_ID, installedVersions, packageNameOf } from './design-pack'
+import { BUILD_TIME, DESIGN_FORMAT, DESIGN_ID, DesignPackError, designIdOf, installedVersions, packDesign, packageNameOf } from './design-pack'
 
 export class HostError extends Error {
   /** 2 when the command was used wrongly, 1 otherwise. */
@@ -29,7 +35,10 @@ export class HostError extends Error {
   }
 }
 
-export const HOST_USAGE = 'usage: tinyzoo host build <list.json> [--out <dir>] [--no-build] [--package-manager pnpm|npm]   (experimental)'
+export const HOST_USAGE = [
+  'usage: tinyzoo host build <list.json> [--out <dir>] [--no-build] [--package-manager pnpm|npm]   (experimental)',
+  '       tinyzoo host build --site [<site dir>] [--tinyzoo <version | file:spec>] [--out <dir>] [--no-build] [--package-manager pnpm|npm]',
+].join('\n')
 
 // ── the list ─────────────────────────────────────────────────────────────────
 
@@ -577,7 +586,16 @@ export interface HostIo {
   log: (line: string) => void
 }
 
-export interface HostBuildArgs { list?: string; out?: string; build: boolean; packageManager: HostPackageManager }
+export interface HostBuildArgs {
+  list?: string
+  /** `--site`: the site's folder ('' is the current one). */
+  site?: string
+  /** `--tinyzoo` (with `--site`): a version or a file: spec. */
+  tinyzoo?: string
+  out?: string
+  build: boolean
+  packageManager: HostPackageManager
+}
 
 export function parseHostArgs(argv: string[]): HostBuildArgs {
   const args: HostBuildArgs = { build: true, packageManager: 'pnpm' }
@@ -588,6 +606,9 @@ export function parseHostArgs(argv: string[]): HostBuildArgs {
       return a.slice(name.length + 1)
     }
     if (a === '--out' || a.startsWith('--out=')) args.out = value('--out')
+    else if (a === '--site') { const next = argv[i + 1]; args.site = next && !next.startsWith('--') ? (i++, next) : '' }
+    else if (a.startsWith('--site=')) args.site = a.slice(7)
+    else if (a === '--tinyzoo' || a.startsWith('--tinyzoo=')) args.tinyzoo = value('--tinyzoo')
     else if (a === '--no-build') args.build = false
     else if (a === '--package-manager' || a.startsWith('--package-manager=')) {
       const pm = value('--package-manager')
@@ -598,7 +619,9 @@ export function parseHostArgs(argv: string[]): HostBuildArgs {
     else if (!args.list) args.list = a
     else throw new HostError(`Unexpected argument "${a}".\n${HOST_USAGE}`, 2)
   }
-  if (!args.list) throw new HostError(HOST_USAGE, 2)
+  if (args.site !== undefined && args.list) throw new HostError(`--site and a list are two ways to name what to build, use one.\n${HOST_USAGE}`, 2)
+  if (args.tinyzoo !== undefined && args.site === undefined) throw new HostError(`--tinyzoo goes with --site (a list names its tinyzoo itself).\n${HOST_USAGE}`, 2)
+  if (args.site === undefined && !args.list) throw new HostError(HOST_USAGE, 2)
   return args
 }
 
@@ -606,10 +629,12 @@ export function parseHostArgs(argv: string[]): HostBuildArgs {
 export async function hostCommand(argv: string[], io: HostIo): Promise<number> {
   try {
     if (argv[0] !== 'build') throw new HostError(HOST_USAGE, 2)
-    await hostBuild(parseHostArgs(argv.slice(1)), io)
+    const args = parseHostArgs(argv.slice(1))
+    await (args.site !== undefined ? hostSite(args, io) : hostBuild(args, io))
     return 0
   }
-  catch (err) {
+  catch (e) {
+    const err = e instanceof DesignPackError ? new HostError(e.message, e.code) : e
     if (!(err instanceof HostError)) throw err
     console.error(err.message.startsWith('usage:') ? err.message : `✗ ${err.message}`)
     return err.code
@@ -863,4 +888,52 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
   if (lockText) writeFileSync(join(out, recordName), lockText)
   for (const w of warnings) io.log(`! ${w}`)
   io.log(`✓ ${args.build ? `built in ${((durationMs ?? 0) / 1000).toFixed(1)} s` : 'written (not built)'}: ${join(out, 'host-build.json')}`)
+}
+
+// ── one site ─────────────────────────────────────────────────────────────────
+
+/** Where a site's host build goes: `<site>/.tinyzoo-host`. */
+export const SITE_HOST_FOLDER = '.tinyzoo-host'
+
+/** The host list of one site: its design package and the tinyzoo that builds it. */
+export function siteHostList(id: string, tinyzoo: string, designPackage: string): HostList {
+  return { format: 'tinyzoo-host', version: 1, id, tinyzoo, designs: [{ id, package: designPackage }] }
+}
+
+/** Does this .gitignore keep `.tinyzoo-host` out of git? (A line naming the folder, with or without slashes, or `.tinyzoo-host*`.) */
+export function gitignoreLists(text: string | undefined): boolean {
+  return (text ?? '').split(/\r?\n/).some((l) => /^\/?\.tinyzoo-host\*?\/?$/.test(l.trim()))
+}
+
+/**
+ * `tinyzoo host build --site`: pack the site as a design, write the one-design list, build it.
+ * The tinyzoo of the build is the one installed in the site (this CLI too), unless `--tinyzoo` names another.
+ */
+export async function hostSite(args: HostBuildArgs, io: HostIo): Promise<void> {
+  const site = resolve(io.cwd, args.site || '.')
+  const pkgFile = join(site, 'package.json')
+  if (!existsSync(pkgFile)) throw new HostError(`No package.json in ${site}: --site is a site's root folder.`)
+  const id = designIdOf(readJson(pkgFile))
+
+  let tinyzoo = args.tinyzoo
+  if (tinyzoo?.startsWith('file:')) tinyzoo = `file:${resolve(io.cwd, tinyzoo.slice(5))}`
+  if (!tinyzoo) {
+    const own = join(site, 'node_modules', 'tinyzoo', 'package.json')
+    if (!existsSync(own)) throw new HostError(`tinyzoo is not installed in ${site} (no node_modules/tinyzoo): install the site, or pass --tinyzoo <version | file:spec>.`)
+    tinyzoo = String(readJson(own).version)
+  }
+
+  const base = join(site, SITE_HOST_FOLDER)
+  const packs = join(base, `${id}.design`)
+  rmSync(packs, { recursive: true, force: true })
+  const tarball = await packDesign({ out: packs }, { cwd: site, env: io.env, log: io.log })
+  const listFile = join(base, `${id}.host.json`)
+  const list = siteHostList(id, tinyzoo, `file:${relative(base, tarball)}`)
+  parseHostList(list)
+  writeFileSync(listFile, `${JSON.stringify(list, null, 2)}\n`)
+  io.log(`host list: ${listFile} (tinyzoo ${tinyzoo})`)
+  if (!gitignoreLists(existsSync(join(site, '.gitignore')) ? readFileSync(join(site, '.gitignore'), 'utf8') : undefined)) {
+    io.log(`note: ${SITE_HOST_FOLDER} is not in the site's .gitignore: add it, so the build folder and the tarball stay out of git.`)
+  }
+  await hostBuild({ ...args, list: listFile, out: args.out ?? join(base, id) }, io)
 }

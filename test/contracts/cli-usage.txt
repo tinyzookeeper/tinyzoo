@@ -97,7 +97,9 @@ Run from the root of the website. Commands:
                             --version <v>  the package's version (default: package.json's, else 0.0.0-<time of packing>)
                             --out <dir>    where the tarball goes (default .output/design)
   host build <list.json>  (experimental) one app that carries the design packages of a host list: write it, install it, build it, record what went in
-                            --out <dir>             the app folder (default .tinyzoo-host/<id> next to the list)
+                            --site [<dir>]          instead of a list: build this site (default: this folder) as an app of one site: pack it as a design, write its list to <site>/.tinyzoo-host/<id>.host.json, build
+                            --tinyzoo <v>           with --site: the tinyzoo to build with, a version or file:<tarball> (default: the one installed in the site)
+                            --out <dir>             the app folder (default .tinyzoo-host/<id> next to the list; with --site <site>/.tinyzoo-host/<id>)
                             --no-build              write and install, do not run nuxt build
                             --package-manager <pm>  pnpm or npm (default pnpm)
   host add-site           (experimental) move a site that runs alone into a shared app: its row of the site directory, made from its environment, after the checks

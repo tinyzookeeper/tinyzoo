@@ -28,7 +28,8 @@
  *                               --dry-run, --only a,b; cli/pull.ts)
  *   tinyzoo push              → fill that site, while it has no content, with this one's (cli/pull.ts)
  *   tinyzoo design pack      → (experimental) a custom site as a design package, an npm tarball (cli/design-pack.ts)
- *   tinyzoo host build <list> → (experimental) one app that carries the designs of a host list, installed and built (cli/host.ts)
+ *   tinyzoo host build <list> → (experimental) one app that carries the designs of a host list, installed and built (cli/host.ts);
+ *                               `--site [<dir>]` builds one site as an app of one site
  *   tinyzoo host add-site | remove-site <sites.json> → (experimental) move a site that runs alone into a shared app and
  *                               back out: its row of the site directory from its environment and back (cli/host-sites.ts)
  *   tinyzoo init <dir>        → a new website with the CMS inside (the starter: pages, news,

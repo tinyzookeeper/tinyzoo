@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DesignPackError, designIdOf, designPackageJson, extractCarried } from '../../packages/cms/cli/design-pack'
-import { HostError, lockResolution, mergeDependencies, mergeDesignOptions, npmrcFor, parseHostList, portableEntry, readDesignMeta, renderCmsConfig, renderNuxtConfig, tokenVariable, type DesignInput } from '../../packages/cms/cli/host'
+import { HostError, gitignoreLists, lockResolution, mergeDependencies, mergeDesignOptions, npmrcFor, parseHostArgs, parseHostList, portableEntry, siteHostList, readDesignMeta, renderCmsConfig, renderNuxtConfig, tokenVariable, type DesignInput } from '../../packages/cms/cli/host'
 
 const list = (over: Record<string, unknown> = {}) => ({
   format: 'tinyzoo-host', version: 1, id: 'clients', tinyzoo: '1.18.0',
@@ -411,5 +411,38 @@ describe('lockResolution', () => {
     expect(lockResolution(lock, '@acme/a', '1.0.0')).toEqual({ integrity: 'sha512-aaa' })
     expect(lockResolution(lock, '@acme/b', '2.0.0')).toEqual({ integrity: 'sha512-bbb', resolved: 'file:../b.tgz' })
     expect(lockResolution(lock, '@acme/c', '1.0.0')).toEqual({})
+  })
+})
+
+describe('host build --site', () => {
+  it('reads --site with and without a folder', () => {
+    expect(parseHostArgs(['--site'])).toMatchObject({ site: '', build: true, packageManager: 'pnpm' })
+    expect(parseHostArgs(['--site', '../alpha', '--no-build'])).toMatchObject({ site: '../alpha', build: false })
+    expect(parseHostArgs(['--site', '--no-build'])).toMatchObject({ site: '', build: false })
+    expect(parseHostArgs(['--site=alpha', '--tinyzoo', 'file:/x/tinyzoo-1.0.0.tgz', '--out', 'o'])).toMatchObject({ site: 'alpha', tinyzoo: 'file:/x/tinyzoo-1.0.0.tgz', out: 'o' })
+  })
+
+  it('refuses a list with --site, --tinyzoo without it, and nothing at all', () => {
+    const msg = (argv: string[]) => { try { parseHostArgs(argv) } catch (e) { return `${(e as HostError).code} ${(e as HostError).message}` } return '' }
+    expect(msg(['list.json', '--site'])).toContain('use one')
+    expect(msg(['--site', 'a', 'list.json'])).toContain('use one')
+    expect(msg(['list.json', '--tinyzoo', '1.0.0'])).toMatch(/^2 --tinyzoo goes with --site/)
+    expect(msg([])).toMatch(/^2 usage:/)
+    expect(parseHostArgs(['list.json']).list).toBe('list.json')
+  })
+
+  it('makes the list of one design', () => {
+    const made = siteHostList('alpha', '1.17.0', 'file:alpha.design/alpha-web-0.0.0.tgz')
+    expect(parseHostList(made)).toEqual(made)
+    expect(made.designs).toEqual([{ id: 'alpha', package: 'file:alpha.design/alpha-web-0.0.0.tgz' }])
+    expect(parseHostList(siteHostList('alpha', 'file:/abs/tinyzoo-1.17.0.tgz', 'file:a.tgz')).tinyzoo).toBe('file:/abs/tinyzoo-1.17.0.tgz')
+  })
+
+  it('knows whether .tinyzoo-host is ignored', () => {
+    expect(gitignoreLists('node_modules\n.tinyzoo-host\n')).toBe(true)
+    expect(gitignoreLists('/.tinyzoo-host/\r\n')).toBe(true)
+    expect(gitignoreLists('.tinyzoo-host*')).toBe(true)
+    expect(gitignoreLists('node_modules\n.output\n')).toBe(false)
+    expect(gitignoreLists(undefined)).toBe(false)
   })
 })
