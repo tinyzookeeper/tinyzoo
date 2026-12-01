@@ -12,7 +12,8 @@ export default defineEventHandler((event) => {
   const req = event.node.req
   // The name the visitor asked for: a proxy that rewrites Host says it in X-Forwarded-Host. A
   // made-up header only changes where the sender itself is sent, and always to the public address.
-  const forwarded = String(req.headers['x-forwarded-host'] || '').split(',')[0]
+  // (The header itself is removed from the request first, plugins/cms-0-forwarded.ts: the name is kept in the context.)
+  const forwarded = String(event.context.cmsForwardedHost || req.headers['x-forwarded-host'] || '').split(',')[0]
   const target = hostRedirectTarget({
     method: event.method,
     url: String(req.url || '/'),
