@@ -15,6 +15,8 @@ export interface EnclosureDesign {
   css: string[]
   app: (() => Promise<{ default: Component }>) | null
   error: (() => Promise<{ default: Component }>) | null
+  /** Its blocks and other global components, by name with the design's prefix in front. */
+  components: Record<string, Component>
 }
 
 interface WithDesign { _tzDesignId?: string; _tzDesign?: EnclosureDesign | null; _tzDesignApp?: Component | null }

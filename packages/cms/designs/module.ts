@@ -21,7 +21,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { addComponent, addComponentsDir, addPlugin, addRouteMiddleware, addServerHandler, addServerPlugin, addTemplate, addTypeTemplate, addBuildPlugin, defineNuxtModule, hasNuxtModule, useLogger } from '@nuxt/kit'
+import { addComponentsDir, addPlugin, addRouteMiddleware, addServerHandler, addServerPlugin, addTemplate, addTypeTemplate, addBuildPlugin, defineNuxtModule, hasNuxtModule, useLogger } from '@nuxt/kit'
 import type { NuxtPage } from 'nuxt/schema'
 import MagicString from 'magic-string'
 import { createUnimport, scanDirExports, type Unimport } from 'unimport'
@@ -133,6 +133,7 @@ export default defineNuxtModule<DesignsOptions>({
         filename: `tz-enclosure/design-${s.id}.mjs`,
         getContents: () => [
           `import css from ${JSON.stringify(`${CSS_ID}${s.id}`)}`,
+          "import { defineAsyncComponent } from 'vue'",
           'export default {',
           `  id: ${JSON.stringify(s.id)},`,
           `  prefix: ${JSON.stringify(pascalId(s.id))},`,
@@ -141,6 +142,11 @@ export default defineNuxtModule<DesignsOptions>({
           '  css,',
           `  app: ${s.app ? `() => import(${JSON.stringify(s.app)})` : 'null'},`,
           `  error: ${s.error ? `() => import(${JSON.stringify(s.error)})` : 'null'},`,
+          // The design's global components (the blocks `<CmsBlocks>` finds by name): registered by the
+          // design's plugin step for its own pages, so the shared entry holds no other design's names.
+          '  components: {',
+          ...s.components.filter((c) => c.kind === 'block').map((c) => `    ${JSON.stringify(`${pascalId(s.id)}${c.name}`)}: defineAsyncComponent(() => import(${JSON.stringify(c.file)})),`),
+          '  },',
           '}',
           '',
         ].join('\n'),
@@ -228,12 +234,9 @@ export default defineNuxtModule<DesignsOptions>({
       files.push({ path: routerOptions.dst, optional: true })
     })
 
-    // ── components: blocks found by name, with the design in front; share images for nuxt-og-image ──
-    for (const d of designs) {
-      for (const c of d.scan.components.filter((c) => c.kind === 'block')) {
-        await addComponent({ name: `${pascalId(d.scan.id)}${c.name}`, filePath: c.file, global: true })
-      }
-    }
+    // ── components: a design's blocks are found by name, with the design in front; they are registered
+    // by the design's own chunk (see the design template above), not as Nuxt's global components,
+    // which would put every design's names in the shared entry. Share images for nuxt-og-image: ──
     // Share images: registered the way nuxt-og-image registers a layer's components/OgImage (it finds
     // them by folder name), once the modules are known (it may be installed after this module).
     nuxt.hook('modules:done', () => {
@@ -330,18 +333,29 @@ export default defineNuxtModule<DesignsOptions>({
     })
 
     // A page tells the browser to fetch, when idle, every chunk it might load later (Nuxt's prefetch
-    // hints): in an enclosure that would be every design's chunks and stylesheets. A design's
-    // chunks are loaded when its pages need them, not prefetched.
+    // hints: the entry's and every loaded chunk's dynamic imports). In an enclosure that would be every
+    // design's chunks and stylesheets, and a visitor could read which other sites share the app.
+    // A design's own chunks are those the designs' files are, and everything that only they reach
+    // (the chunks they share among themselves, their stylesheets, the libraries only they load);
+    // those are loaded when the design's pages need them, never prefetched. What the app's own entry
+    // can reach without going through a design stays as Nuxt has it.
     nuxt.hook('build:manifest', (manifest) => {
-      const ofDesign = (key: string, item: { src?: string; file?: string }) => {
+      const ofDesign = (key: string, item: { src?: string }) => {
         let src = `${key} ${item.src ?? ''}`
         try { src = decodeURIComponent(src) } catch { /* as it is */ }
         return designs.some((d) => src.includes(`${relative(nuxt.options.rootDir, d.scan.root)}/`) || src.includes(d.scan.root)) || src.includes('tz-enclosure/design-') || src.includes('tz-design-css')
       }
-      const files = new Set<string>()
-      for (const [key, item] of Object.entries(manifest)) if (ofDesign(key, item)) files.add(item.file)
-      for (const item of Object.values(manifest)) {
-        if (!files.has(item.file)) continue
+      const shared = new Set<string>()
+      const walk = (key: string) => {
+        const item = manifest[key]
+        if (!item || shared.has(key) || ofDesign(key, item)) return
+        shared.add(key)
+        for (const k of [...(item.imports ?? []), ...(item.dynamicImports ?? []), ...(item.css ?? [])]) walk(k)
+      }
+      for (const [key, item] of Object.entries(manifest)) if (item.isEntry) walk(key)
+      const sharedFiles = new Set([...shared].map((k) => manifest[k]!.file))
+      for (const [key, item] of Object.entries(manifest)) {
+        if (shared.has(key) || sharedFiles.has(item.file)) continue
         item.prefetch = false
         item.preload = false
       }

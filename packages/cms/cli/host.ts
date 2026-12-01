@@ -223,6 +223,30 @@ function mergeEqualKeys(path: string, sources: Source[]): Record<string, any> {
   return out
 }
 
+/**
+ * A setting the build holds once for every design, so every design must have it the same: a key one design
+ * sets and another leaves out counts as different (the one that leaves it out would get the other's value).
+ * Objects are compared key by key so the message names the key.
+ */
+function mergeSame(path: string, all: Source[]): any {
+  const defined = all.filter((s) => s.value !== undefined)
+  if (defined.every((s) => isObject(s.value)) && defined.length) {
+    const out: Record<string, any> = {}
+    for (const key of union(defined.map((s) => Object.keys(s.value)))) {
+      const v = mergeSame(`${path}.${key}`, all.map((s) => ({ id: s.id, value: isObject(s.value) ? s.value[key] : undefined })))
+      if (v !== undefined) out[key] = v
+    }
+    return out
+  }
+  const first = all[0]!
+  const other = all.find((s) => !same(s.value, first.value))
+  if (other) {
+    const show = (v: unknown) => (v === undefined ? 'not set' : stable(v))
+    throw new HostError(`${path} must be the same in every design of one build (it is applied to all their sites), but "${first.id}" has it ${show(first.value)} and "${other.id}" has it ${show(other.value)}.`)
+  }
+  return first.value
+}
+
 const FONT_LISTS = ['weights', 'styles', 'subsets'] as const
 
 function mergeFonts(sources: Source[], warnings: string[]): Record<string, any> {
@@ -301,8 +325,8 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
   if (og.length) {
     const subsets = union(og.map((s) => asList(s.value.fontSubsets)))
     const defaults = og.filter((s) => s.value.defaults !== undefined).map((s) => ({ id: s.id, value: s.value.defaults }))
-    const rest = og.map((s) => ({ id: s.id, value: Object.fromEntries(Object.entries(s.value).filter(([k]) => k !== 'fontSubsets' && k !== 'defaults')) })).filter((s) => Object.keys(s.value).length)
-    options.ogImage = { ...(rest.length ? mergeLoose('ogImage', rest, warnings) : {}), ...(subsets.length ? { fontSubsets: subsets } : {}), ...(defaults.length ? { defaults: mergeEqualKeys('ogImage.defaults', defaults) } : {}) }
+    const rest = mergeSame('ogImage', designs.map((d) => ({ id: d.id, value: isObject(d.nuxt.ogImage) ? Object.fromEntries(Object.entries(d.nuxt.ogImage).filter(([k]) => k !== 'fontSubsets' && k !== 'defaults')) : d.nuxt.ogImage })))
+    options.ogImage = { ...(isObject(rest) ? rest : {}), ...(subsets.length ? { fontSubsets: subsets } : {}), ...(defaults.length ? { defaults: mergeEqualKeys('ogImage.defaults', defaults) } : {}) }
   }
 
   const color = pick('colorMode')
@@ -313,17 +337,24 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
     const other = color.find((s) => !same(rest(s.value), rest(color[0]!.value)))
     if (other) warnings.push(`colorMode is set differently by "${color[0]!.id}" and "${other.id}" (beyond its preference, which each design keeps); "${color[0]!.id}" is used.`)
   }
-  for (const key of ['ui', 'sitemap', 'robots', 'schemaOrg', 'seo', 'image']) {
-    let s = pick(key)
-    // Each design keeps its own robots.disallow (applied per request): the build's list is only every design's rules together.
-    if (key === 'robots') {
-      const disallow = union(s.map((x) => asList(x.value?.disallow)))
-      s = s.map((x) => ({ id: x.id, value: Object.fromEntries(Object.entries(x.value ?? {}).filter(([k]) => k !== 'disallow')) }))
-      if (s.length) options.robots = { ...mergeLoose(key, s, warnings), ...(disallow.length ? { disallow } : {}) }
-      continue
-    }
-    if (s.length) options[key] = mergeLoose(key, s, warnings)
+  // What one build holds once cannot differ between its designs. Per key: `ui.theme.colors` is a list of
+  // colour names (a union grants nothing site-specific); robots' rules are applied per request from the
+  // design's own `disallow` (below); the rest must be identical in every design, or the build stops.
+  const all = (key: string, pickFrom: (nuxt: Record<string, any>) => unknown = (n) => n[key]): Source[] => designs.map((d) => ({ id: d.id, value: pickFrom(d.nuxt) }))
+  const colors = union(designs.map((d) => asList(d.nuxt.ui?.theme?.colors)))
+  const ui = mergeSame('ui', all('ui', (n) => (isObject(n.ui) ? { ...n.ui, ...(isObject(n.ui.theme) ? { theme: Object.fromEntries(Object.entries(n.ui.theme).filter(([k]) => k !== 'colors')) } : {}) } : n.ui)))
+  const uiOut: Record<string, any> = isObject(ui) ? { ...ui } : {}
+  if (colors.length) uiOut.theme = { ...(isObject(uiOut.theme) ? uiOut.theme : {}), colors }
+  if (Object.keys(uiOut).length) options.ui = uiOut
+  for (const key of ['sitemap', 'schemaOrg', 'seo', 'image']) {
+    const v = mergeSame(key, all(key))
+    if (v !== undefined) options[key] = v
   }
+  // robots: each design's rules (`disallow`) are applied per request (the build holds them together); everything else the module is given (`header`, `sitemap`, …) is read once by the module, not per site, so it must be the same.
+  const robotsOf = (n: Record<string, any>) => (isObject(n.robots) ? n.robots : {})
+  const robotsRest = mergeSame('robots', all('robots', (n) => (isObject(n.robots) ? Object.fromEntries(Object.entries(n.robots).filter(([k]) => k !== 'disallow')) : n.robots)))
+  const disallow = union(designs.map((d) => asList(robotsOf(d.nuxt).disallow)))
+  if ((isObject(robotsRest) && Object.keys(robotsRest).length) || disallow.length) options.robots = { ...(isObject(robotsRest) ? robotsRest : {}), ...(disallow.length ? { disallow } : {}) }
 
   const cms = pick('cms')
   if (cms.length) {
@@ -331,16 +362,19 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
     for (const key of union(cms.map((s) => (isObject(s.value) ? Object.keys(s.value) : [])))) merged[key] = mergeEqual(`cms.${key}`, setBy(cms, key))
     options.cms = merged
   }
+  // linkChecker and skewProtection act at build time or in development and grant nothing site-specific: off when any design
+  // turns it off (`false` or `{ enabled: false }`); otherwise every design must set the same.
+  const off = (v: unknown) => v === false || (isObject(v) && v.enabled === false)
   for (const key of ['linkChecker', 'skewProtection']) {
     const s = pick(key)
-    if (s.length) options[key] = s.some((x) => x.value === false) ? false : s[0]!.value
+    if (s.some((x) => off(x.value))) options[key] = false
+    else if (s.length) options[key] = mergeSame(key, all(key))
   }
 
   const transpile = union(designs.map((d) => asList(d.nuxt.build?.transpile)))
   if (transpile.length) options.build = { transpile }
-  const pub: Record<string, any> = {}
-  for (const d of designs) for (const [k, v] of Object.entries(d.nuxt.runtimeConfig?.public ?? {})) if (!(k in pub)) pub[k] = v
-  if (Object.keys(pub).length) options.runtimeConfig = { public: pub }
+  // runtimeConfig.public is not in the build at all: each design's values reach its own sites only (the design's entry below,
+  // laid over the process's settings and under the site's row, per request), so the page of one site never carries another's.
 
   const entries: DesignEntry[] = designs.map((d) => ({
     id: d.id,

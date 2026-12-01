@@ -235,7 +235,7 @@ How each piece of 5.2 to 5.4 is carried:
 | Components, helpers | the kit's scoping, generalised: inside a design its component names (nested folders, Nuxt's naming), `Lazy…` names, `app/composables`, `app/utils`, and `~`, `@`, `~~`, `@@` are its own. `components/global` are registered as `<Id><Name>` (`AlphaBlockHero`); `<CmsBlocks>` puts the design's id in front (provided by the enclosure, nothing changes outside one). |
 | Share images | a design's `components/OgImage` is registered as nuxt-og-image registers a layer's. |
 | `app.config` | read at build time as data (functions refused), laid over the shared one per page in the browser and per request on the server, the way Nuxt merges a site's over its layers'. tinyzoo's own server reads go through `cmsAppConfig()`. |
-| Stylesheets (5.3) | each design's stylesheet is a file of its own, built with Tailwind scanning the design's folder only (`@import 'tailwindcss' source(<design>)`, a `@source` into `node_modules/<pkg>` points at the enclosure's copy), linked only on the design's pages. No prefetch hints for other designs' chunks or stylesheets. |
+| Stylesheets (5.3) | each design's stylesheet is a file of its own, built with Tailwind scanning the design's folder only (`@import 'tailwindcss' source(<design>)`, a `@source` into `node_modules/<pkg>` points at the enclosure's copy), linked only on the design's pages. A design's blocks are registered by its own chunk (not as Nuxt's global components, which would put every design's component names in the shared entry). No prefetch hints for other designs' chunks or stylesheets: the build marks every chunk the shared entry cannot reach without going through a design (the design's own files, the chunks only they share, their stylesheets and libraries) as not prefetched or preloaded. |
 | App plugins, route middleware | wrapped: they run only when the page's design is theirs. Named route middleware keeps its name (two designs with the same name stop the build). |
 | Server middleware, handlers | wrapped: run (or answer, else 404) only for the design's sites. |
 | Nitro plugins | the plugin gets the Nitro app with its hooks guarded: a hook runs only in the work of the design's sites. Using `nitroApp.h3App` or `router` fails at start with the file and the reason. |
@@ -272,10 +272,34 @@ payload (the router is made before the payload is read). Nothing else.
   designs were checked with when they agree.
 - Merging the designs' module options: font families united (a family named twice gets the union of
   weights and subsets), icon lists united with every design's folder scanned, `ogImage.fontSubsets`
-  united, equal-or-error for tinyzoo's own `cms` options, first-wins with a warning for the rest.
+  united, equal-or-error for tinyzoo's own `cms` options, and the settings the build holds once decided
+  per key (the table below); first-wins with a warning remains only for `fonts` and `icon` options other than
+  the ones named above.
   A preloaded font is not preloaded (it would be on every site's pages). nuxt-og-image picks its
   renderers from the app's own folders when it starts, so the app declares each renderer the designs'
   share images use (one empty component per renderer).
+
+What one build holds once cannot differ between its designs, or a site would get another's setting
+("never half-works"). Every key is one of: **(a)** applied per site at run time, **(b)** a harmless
+union, **(c)** the same in every design, or the build stops with the key and the designs (a design that
+leaves the key out counts as different from one that sets it):
+
+| Key | Rule | Why |
+|---|---|---|
+| `runtimeConfig.public` | (a) | not in the build at all: each design's values are its entry's `public`, laid over the process's settings and under the site's row, per request; the page's `window.__NUXT__.config.public` and the browser's `useRuntimeConfig().public` hold the site's own keys only |
+| `robots.disallow` | (a) | the build holds every design's rules; a request's robots.txt gets `/admin` and its own design's |
+| `ui.theme.colors` | (b) | colour names; a union grants nothing site-specific |
+| `linkChecker`, `skewProtection` | (b) | build or development tools: off when any design turns one off (`false` or `{ enabled: false }`), else (c) |
+| `sitemap`, `seo`, `schemaOrg`, `image` | (c) | read once by the module, not per site (lists, identity, image providers would reach every site) |
+| `robots` (everything but `disallow`: `header`, `sitemap`, `robotsDisabledValue`, …) | (c) | the module reads them from the process's settings, not the request's |
+| `ui` (everything but `theme.colors`, e.g. `fonts`) | (c) | changes how the shared build draws every site |
+| `ogImage` (but `fontSubsets`, united, and `defaults`, per key) | (c) | as above |
+| `cms` | (c), key by key | tinyzoo's own options |
+| `colorMode` | preference per design; the rest first-wins with a warning | the one remaining first-wins |
+
+On the five local pilots this stops the build at `ui.fonts` (one design sets `false`, the others leave it
+out) and at `robots.sitemap`, `robots.header` and `robots.robotsDisabledValue` (one design sets them, the
+others leave them out): the sites would need to agree, or the setting to move into the code that needs it.
 
 Why the lockfile and the pinned versions: the first host build installed newer Vite, Rolldown and
 TypeScript than the sites run with, and the build broke (TypeScript 7 cannot be used by Vue's
@@ -372,7 +396,10 @@ What it means:
   about the same peak memory (4.8 GB), instead of five builds of 2 minutes in all.
 - **Page weight.** A page of the enclosure carries the `@font-face` rules of every design's global
   typefaces: the home page of A is 187 → 230 KB of HTML, 55 → 61 KB gzipped. The design's own
-  stylesheet is linked as before; no other design's chunks or stylesheets are prefetched.
+  stylesheet is linked as before; a page's `prefetch` and `modulepreload` links name shared chunks only
+  (checked: no other design's text in any file a page references). The shared entry still holds the
+  designs' ids (the registry, the route names `<id>__tzd__…` and paths `/_d/<id>/…`, the layout list);
+  hiding them needs each design's route table in a chunk of its own, loaded before the router is made.
 
 ### 10.7 What each pilot site needed
 
@@ -400,7 +427,11 @@ the owner to apply in its repository):
   code, but the site config's `indexable` (`NUXT_SITE_INDEXABLE`) is per process. Needs a per-site
   value (the row could carry `site` overrides).
 - **Font faces of every design are inlined into every page** (`global: true` families, which the
-  share images need): +39 KB of HTML per page, +5 KB gzipped.
+  share images need): +39 KB of HTML per page, +5 KB gzipped. Tried: writing each design's global
+  families into its own stylesheet (a `font-family` rule makes @nuxt/fonts emit them there): pages lose
+  24 KB of HTML (3.5 KB gzipped) and still draw the same, but nuxt-og-image reads the global faces, and
+  the share images then drew in another typeface. Needs the share images to read a design's own
+  stylesheet first (see Share images above).
 - Not tried: `nuxt dev` of an enclosure, a registry other than
   tarballs, the Dockerfile, the type check of each design in the enclosure (5.6 "checks every
   design (types…)": the carry checks run, the type check does not), Keeper reading `host`.

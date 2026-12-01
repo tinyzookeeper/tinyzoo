@@ -103,17 +103,53 @@ describe('mergeDesignOptions', () => {
     expect(() => mergeDesignOptions([design('alpha', { cms: { a: 1 } }), design('beta', { cms: { a: 2 } })], host)).toThrow(/cms\.a.*"alpha" and "beta"/)
   })
 
-  it('warns for colorMode and other loose conflicts, false wins for linkChecker', () => {
+  it('keeps each design\'s default colour mode and turns linkChecker off when any design does', () => {
     const m = mergeDesignOptions([
-      design('alpha', { colorMode: { preference: 'light' }, ui: { colors: { primary: 'red' } }, linkChecker: {} }),
-      design('beta', { colorMode: { preference: 'dark' }, ui: { colors: { primary: 'blue' } }, linkChecker: false }),
+      design('alpha', { colorMode: { preference: 'light' }, linkChecker: {} }),
+      design('beta', { colorMode: { preference: 'dark' }, linkChecker: { enabled: false } }),
     ], host)
     expect(m.options.colorMode).toEqual({ preference: 'light' })
     expect(m.options.linkChecker).toBe(false)
     // Each design keeps its own default mode (applied per site), so a different preference alone is no conflict.
     expect(m.warnings.join('\n')).not.toContain('colorMode')
     expect(m.designs.map((d) => d.colorMode)).toEqual([{ preference: 'light' }, { preference: 'dark' }])
-    expect(m.warnings.join('\n')).toContain('ui.colors.primary')
+  })
+
+  it('stops the build when a setting held once differs between designs, naming the key and the designs', () => {
+    for (const key of ['sitemap', 'seo', 'schemaOrg', 'image']) {
+      expect(() => mergeDesignOptions([design('alpha', { [key]: { x: { y: 1 } } }), design('beta', { [key]: { x: { y: 2 } } })], host)).toThrow(new RegExp(`${key}\\.x\\.y.*"alpha" has it 1 and "beta" has it 2`))
+      // Set by one design and left out by another is a difference too: the other would get the value.
+      expect(() => mergeDesignOptions([design('alpha', { [key]: { x: 1 } }), design('beta', {})], host)).toThrow(new RegExp(`${key}\\.x.*"alpha" has it 1 and "beta" has it not set`))
+      // The same in both is fine, and is carried once.
+      expect(mergeDesignOptions([design('alpha', { [key]: { x: 1 } }), design('beta', { [key]: { x: 1 } })], host).options[key]).toEqual({ x: 1 })
+    }
+    expect(() => mergeDesignOptions([design('alpha', { ui: { fonts: false } }), design('beta', {})], host)).toThrow(/ui\.fonts.*"alpha" has it false and "beta" has it not set/)
+    expect(() => mergeDesignOptions([design('alpha', { ogImage: { compatibility: { a: 1 } } }), design('beta', { ogImage: { compatibility: { a: 2 } } })], host)).toThrow(/ogImage\.compatibility\.a/)
+    expect(() => mergeDesignOptions([design('alpha', { robots: { blockAiBots: true } }), design('beta', {})], host)).toThrow(/robots\.blockAiBots/)
+  })
+
+  it('unions the UI colour names, which grant nothing site-specific', () => {
+    const m = mergeDesignOptions([
+      design('alpha', { ui: { theme: { colors: ['primary', 'info'] } } }),
+      design('beta', { ui: { theme: { colors: ['primary', 'brand'] } } }),
+    ], host)
+    expect(m.options.ui).toEqual({ theme: { colors: ['primary', 'info', 'brand'] } })
+  })
+
+  it('keeps each design\'s robots rules for its own sites; the module\'s other options must agree', () => {
+    const m = mergeDesignOptions([
+      design('alpha', { robots: { disallow: ['/a'], header: false } }),
+      design('beta', { robots: { disallow: ['/b'], header: false } }),
+      design('gamma', { robots: { header: false } }),
+    ], host)
+    expect(m.options.robots).toEqual({ header: false, disallow: ['/a', '/b'] })
+    expect(m.designs.map((d) => d.robotsDisallow)).toEqual([['/a'], ['/b'], undefined])
+    expect(() => mergeDesignOptions([design('alpha', { robots: { header: false } }), design('beta', { robots: { sitemap: ['/sitemap.xml'] } })], host)).toThrow(/robots\.header.*"alpha" has it false and "beta" has it not set/)
+  })
+
+  it('linkChecker and skewProtection must agree when no design turns them off', () => {
+    expect(() => mergeDesignOptions([design('alpha', { linkChecker: { fail: true } }), design('beta', { linkChecker: { fail: false } })], host)).toThrow(/linkChecker\.fail/)
+    expect(mergeDesignOptions([design('alpha', { skewProtection: false }), design('beta', {})], host).options.skewProtection).toBe(false)
   })
 
   it('warns when designs differ in colour-mode options beyond the default', () => {
@@ -124,12 +160,13 @@ describe('mergeDesignOptions', () => {
     expect(m.warnings.join('\n')).toContain('colorMode')
   })
 
-  it('builds tinyzooDesigns with the first default of each public key, and unions transpile', () => {
+  it('keeps each design\'s public settings out of the build and in its own entry, and unions transpile', () => {
     const m = mergeDesignOptions([
       design('alpha', { css: ['~/assets/css/main.css'], app: { head: { htmlAttrs: { lang: 'cs' } } }, site: { name: 'A' }, runtimeConfig: { public: { gtm: 'G-1' } }, build: { transpile: ['x'] } }),
       design('beta', { runtimeConfig: { public: { gtm: 'G-2', chat: 'on' } }, build: { transpile: ['x', 'y'] } }),
     ], host)
-    expect(m.options.runtimeConfig).toEqual({ public: { gtm: 'G-1', chat: 'on' } })
+    // Nothing of any design's runtimeConfig.public is in the shared build: a key one design sets must not reach another's sites.
+    expect(m.options.runtimeConfig).toBeUndefined()
     expect(m.options.build).toEqual({ transpile: ['x', 'y'] })
     expect(m.options.tinyzooDesigns).toEqual({
       host: { id: 'clients', build: 'b1' },

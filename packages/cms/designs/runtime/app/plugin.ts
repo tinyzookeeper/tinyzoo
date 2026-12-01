@@ -24,6 +24,7 @@ export default defineNuxtPlugin({
     const appConfig = useAppConfig() as Record<string, any>
     replaceInPlace(appConfig, designOver(design.appConfig, appConfig))
     nuxtApp.vueApp.provide('tinyzoo:blocks-design', design.prefix)
+    for (const [name, component] of Object.entries(design.components)) nuxtApp.vueApp.component(name, component)
     useHead({
       ...design.head,
       htmlAttrs: { ...(design.head.htmlAttrs ?? {}), 'data-tz-design': id },
