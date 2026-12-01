@@ -1,6 +1,7 @@
 import tls from 'node:tls'
-import { and, eq, isNull, lt, sql } from 'drizzle-orm'
+import { and, eq, gte, isNull, lt, ne, sql } from 'drizzle-orm'
 import { memoryHint, restartedWithoutDeploy } from '#keeper/restarts'
+import { appLabel, appSitesLine, groupByApp, namesLine, sharedAppOf } from '#keeper/sharedApp'
 import type { CmsStatus } from '#keeper/types/status'
 
 /**
@@ -9,6 +10,9 @@ import type { CmsStatus } from '#keeper/types/status'
  * once when the site serves a new build (a deploy); about hourly its visits, when it counts them
  * (traffic.ts); once a day its logo (logos.ts); twice a day its TLS certificate. A site is down after `checks.downAfter` failures in a
  * row, which opens an incident and e-mails the team; the first success closes it.
+ *
+ * Sites of one shared app (an enclosure) go down, come back and restart together: a run over every
+ * site collects what it found and e-mails it once per app and workspace, with the sites listed.
  */
 
 type SiteRow = typeof schema.sites.$inferSelect
@@ -107,14 +111,35 @@ export function probeCertificate(url: string): Promise<{ expiresAt: Date } | { e
   })
 }
 
-/** Check one site now: uptime, and the status when it is due (or `forceStatus`). */
-export async function checkSite(siteId: string, opts: { forceStatus?: boolean; forceTraffic?: boolean } = {}): Promise<void> {
+/** A site went down or came back: what the team hears about, sent at once or after a run (sendCheckAlerts). */
+export interface CheckEvent {
+  kind: 'down' | 'up'
+  site: SiteRow
+  /** The shared app the site runs in (its last status's `host.id`), or null. */
+  app: string | null
+  /** down: why the checks failed; up: how fast it answered. */
+  cause: string | null
+  streak: number
+  ms: number | null
+}
+
+/**
+ * Check one site now: uptime, and the status when it is due (or `forceStatus`). Down and up are
+ * e-mailed at once, or added to `events` for the caller to send (a run over every site, so the
+ * sites of one shared app are told about together).
+ */
+export async function checkSite(siteId: string, opts: { forceStatus?: boolean; forceTraffic?: boolean; events?: CheckEvent[] } = {}): Promise<void> {
   const db = useDb()
   const [site] = await db.select().from(schema.sites).where(eq(schema.sites.id, siteId))
   if (!site) return
   const { downAfter, statusEveryMin } = settings()
   const now = new Date()
   const r = await probeReady(site.url)
+  const app = sharedAppOf(site.status)?.id ?? null
+  const tell = async (event: CheckEvent) => {
+    if (opts.events) opts.events.push(event)
+    else await sendCheckAlerts([event])
+  }
   await db.insert(schema.checks).values({ siteId, at: now, ok: r.ok, code: r.code, ms: r.ms, error: r.error })
 
   const patch: Partial<SiteRow> = { lastCheckAt: now, lastResponseMs: r.ms }
@@ -125,7 +150,7 @@ export async function checkSite(siteId: string, opts: { forceStatus?: boolean; f
       patch.stateSince = now
       if (site.state === 'down') {
         await db.update(schema.incidents).set({ endedAt: now }).where(and(eq(schema.incidents.siteId, siteId), isNull(schema.incidents.endedAt)))
-        await alertTeam(site, 'up', `${site.name} is back up`, `${site.name} (${site.url}) answers again (${r.ms} ms).`)
+        await tell({ kind: 'up', site, app, cause: null, streak: 0, ms: r.ms })
       }
     }
   }
@@ -134,8 +159,8 @@ export async function checkSite(siteId: string, opts: { forceStatus?: boolean; f
     if (patch.failStreak >= downAfter && site.state !== 'down') {
       patch.state = 'down'
       patch.stateSince = now
-      await db.insert(schema.incidents).values({ siteId, startedAt: now, cause: r.error ?? 'unreachable' })
-      await alertTeam(site, 'down', `${site.name} is down`, `${site.name} (${site.url}) did not answer ${patch.failStreak} checks in a row: ${r.error}.`)
+      await db.insert(schema.incidents).values({ siteId, startedAt: now, cause: r.error ?? 'unreachable', app })
+      await tell({ kind: 'down', site, app, cause: r.error ?? 'unreachable', streak: patch.failStreak, ms: null })
     }
   }
 
@@ -151,7 +176,9 @@ export async function checkSite(siteId: string, opts: { forceStatus?: boolean; f
 
   const token = decryptSecret(site.tokenEnc)
   const due = !site.statusAt || now.getTime() - site.statusAt.getTime() >= statusEveryMin * 60_000 - 5_000
-  if (token && (opts.forceStatus || due || redeployed)) {
+  // A site that gave no answer at all cannot give its status either: keep the last one, and do not
+  // call it unreadable (that points at the token). A site that answers with an error is still asked.
+  if (token && r.code !== null && (opts.forceStatus || due || redeployed)) {
     const s = await probeStatus(site.url, token)
     if ('status' in s) {
       // The build this status goes with: a later status with a new instance but the same build
@@ -180,12 +207,27 @@ export async function checkSite(siteId: string, opts: { forceStatus?: boolean; f
 
 /**
  * The site's instance started again without a deploy: write it down, with the memory the status
- * before it reported (the last thing known), and tell the team, at most once a day per site.
+ * before it reported (the last thing known), and tell the team, at most once a day per site. A
+ * site in a shared app restarted with the app: its siblings report the same start as their
+ * statuses are read, so the app's restart is e-mailed once (by the first of them to see it), at
+ * most once a day per app, naming its sites.
  */
 async function recordRestart(site: SiteRow, status: CmsStatus, now: Date, patch: Partial<SiteRow>): Promise<void> {
+  const db = useDb()
   const before = site.status?.instance?.memory
   const startedAt = new Date(status.instance.startedAt)
-  await useDb().insert(schema.siteRestarts).values({ siteId: site.id, at: startedAt, memoryPeak: before?.peak ?? null, memoryLimit: before?.limit ?? null })
+  const app = sharedAppOf(status)?.id ?? null
+  if (app) {
+    const [seen] = await db.select({ id: schema.siteRestarts.id }).from(schema.siteRestarts)
+      .where(and(eq(schema.siteRestarts.app, app), sql`abs(extract(epoch from ${schema.siteRestarts.at} - ${startedAt.toISOString()}::timestamptz)) < 1`)).limit(1)
+    const [told] = seen ? [] : await db.select({ id: schema.siteRestarts.id }).from(schema.siteRestarts)
+      .where(and(eq(schema.siteRestarts.app, app), eq(schema.siteRestarts.alerted, true), gte(schema.siteRestarts.at, new Date(now.getTime() - 86_400_000)))).limit(1)
+    const alert = !seen && !told
+    await db.insert(schema.siteRestarts).values({ siteId: site.id, at: startedAt, memoryPeak: before?.peak ?? null, memoryLimit: before?.limit ?? null, app, alerted: alert })
+    if (alert) await alertAppRestart(app, site, status, startedAt, memoryHint(before?.peak, before?.limit))
+    return
+  }
+  await db.insert(schema.siteRestarts).values({ siteId: site.id, at: startedAt, memoryPeak: before?.peak ?? null, memoryLimit: before?.limit ?? null })
   if (site.restartAlertedAt && now.getTime() - site.restartAlertedAt.getTime() < 86_400_000) return
   patch.restartAlertedAt = now
   const hint = memoryHint(before?.peak, before?.limit)
@@ -194,6 +236,81 @@ async function recordRestart(site: SiteRow, status: CmsStatus, now: Date, patch:
     `${site.name} (${site.url}) started again at ${time} UTC, though nothing new was deployed${hint ? `. Just before, its ${hint}` : ''}. It answers again.\n\n`
     + `A restart like this is a crash, the host stopping it for using more memory than it may, or the host moving it to another machine. `
     + `If it happens again, look at the site's logs and memory. Keeper tells you at most once a day per site.`)
+}
+
+/** Every site Keeper watches in a shared app, by its last status. */
+async function sitesOfApp(app: string): Promise<SiteRow[]> {
+  const all = await useDb().select().from(schema.sites).where(sql`${schema.sites.status}->'host'->>'id' is not null`)
+  return all.filter((s) => sharedAppOf(s.status)?.id === app).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** Sites by workspace, in the order first seen. */
+function byWorkspace<T extends { workspaceId: string }>(sites: T[]): T[][] {
+  const out = new Map<string, T[]>()
+  for (const s of sites) out.set(s.workspaceId, [...(out.get(s.workspaceId) ?? []), s])
+  return [...out.values()]
+}
+
+/** A shared app restarted without a deploy: one e-mail per workspace, naming its sites there. */
+async function alertAppRestart(app: string, site: SiteRow, status: CmsStatus, startedAt: Date, hint: string | null): Promise<void> {
+  const sites = await sitesOfApp(app)
+  if (!sites.some((s) => s.id === site.id)) sites.push(site)
+  const total = sharedAppOf(status)?.sites ?? null
+  const time = startedAt.toISOString().slice(11, 16)
+  const label = appLabel(app)
+  for (const group of byWorkspace(sites)) {
+    const names = namesLine(group.map((s) => s.name), 6)
+    await alertSites(group, 'restart', `${label[0]!.toUpperCase()}${label.slice(1)} restarted without a deploy (${appSitesLine(group.length, total)})`,
+      `${names} run in ${label}, which started again at ${time} UTC, though nothing new was deployed${hint ? `. Just before, its ${hint}` : ''}. They answer again.\n\n`
+      + `The sites share one process: its memory and its restarts are the app's, not one site's. A restart like this is a crash, the host stopping the app for using more memory than it may, or the host moving it to another machine. `
+      + `If it happens again, look at the app's logs and memory. Keeper tells you at most once a day per app.`)
+  }
+}
+
+/**
+ * Send what a run over every site found. The sites of one shared app that went down (or came
+ * back) in the same run are one e-mail per workspace, naming them; a site of an app that is
+ * already down with others there (it went down a check later) is not told about again.
+ */
+export async function sendCheckAlerts(events: CheckEvent[]): Promise<void> {
+  const db = useDb()
+  for (const kind of ['down', 'up'] as const) {
+    const ofKind = events.filter((e) => e.kind === kind)
+    for (const group of groupByApp(ofKind, (e) => (e.app ? `${e.site.workspaceId} ${e.app}` : null))) {
+      const first = group.items[0]!
+      if (!group.app) {
+        const { site } = first
+        if (kind === 'down' && first.app) {
+          // Its app went down a few minutes ago with another of its sites in the workspace: that e-mail covers it.
+          const [other] = await db.select({ id: schema.incidents.id }).from(schema.incidents)
+            .innerJoin(schema.sites, eq(schema.sites.id, schema.incidents.siteId))
+            .where(and(
+              eq(schema.incidents.app, first.app), isNull(schema.incidents.endedAt), ne(schema.incidents.siteId, site.id), eq(schema.sites.workspaceId, site.workspaceId),
+              gte(schema.incidents.startedAt, new Date(Date.now() - 10 * 60_000)),
+            )).limit(1)
+          if (other) continue
+        }
+        if (kind === 'down') await alertTeam(site, 'down', `${site.name} is down`, `${site.name} (${site.url}) did not answer ${first.streak} checks in a row: ${first.cause}.`)
+        else await alertTeam(site, 'up', `${site.name} is back up`, `${site.name} (${site.url}) answers again (${first.ms} ms).`)
+        continue
+      }
+      const sites = group.items.map((e) => e.site).sort((a, b) => a.name.localeCompare(b.name))
+      const label = appLabel(first.app!)
+      const Label = `${label[0]!.toUpperCase()}${label.slice(1)}`
+      const total = sharedAppOf(first.site.status)?.sites ?? null
+      const names = namesLine(sites.map((s) => s.name), 6)
+      const causes = [...new Set(group.items.map((e) => e.cause))]
+      if (kind === 'down') {
+        await alertSites(sites, 'down', `${Label} is down (${appSitesLine(sites.length, total)})`,
+          `${names} run in ${label}, and none of them answered ${first.streak} checks in a row: ${causes.join('; ')}. `
+          + `They share one process, so this is most likely the app, not one site.`)
+      }
+      else {
+        const slowest = Math.max(...group.items.map((e) => e.ms ?? 0))
+        await alertSites(sites, 'up', `${Label} is back up (${appSitesLine(sites.length, total)})`, `${names} answer again (up to ${slowest} ms).`)
+      }
+    }
+  }
 }
 
 /** Read one site's certificate and warn the team once when it expires within 14 days. */
@@ -243,7 +360,9 @@ export async function runAllChecks(): Promise<number> {
   await withLock(7_301, async () => {
     const all = await useDb().select({ id: schema.sites.id }).from(schema.sites)
     count = all.length
-    await eachLimited(all, 8, (s) => checkSite(s.id))
+    const events: CheckEvent[] = []
+    await eachLimited(all, 8, (s) => checkSite(s.id, { events }))
+    await sendCheckAlerts(events).catch((err: any) => console.error('[keeper] alerts failed', err?.message ?? err))
   })
   // The newest release, asked again when the stored answer is over an hour old.
   await latestRelease(LATEST_BACKGROUND_MS)

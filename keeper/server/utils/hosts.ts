@@ -6,6 +6,8 @@ import { parseHostList, HOST_ID_RE } from '#keeper/hostList'
 import type { HostList } from '#keeper/hostList'
 import { logoRef } from '#keeper/logo'
 import { placeSites } from '#keeper/placement'
+import { memoryGlance } from '#keeper/restarts'
+import { appMemory, sharedAppOf } from '#keeper/sharedApp'
 import type { Placement } from '#keeper/placement'
 import type { AloneSite, HostAction, HostActionKind, HostBuild, HostBuildResolved, HostDetail, HostDesignLine, HostSummary, MapResponse, PlacedSite } from '#keeper/types/hosts'
 
@@ -335,6 +337,15 @@ export function summarizeHost(ctx: HostContext, h: HostRow): HostSummary {
   const states = sites.filter((p) => p.visible).map((p) => ctx.sites.find((s) => s.id === p.siteId)?.state)
   const liveTinyzoo = live && live.tinyzoo !== h.list.tinyzoo ? live.tinyzoo : null
   const m = ctx.access.memberships.find((x) => x.workspaceId === h.workspaceId)
+  // The app as its sites report it (every site of it, seen or not: only numbers come out).
+  const reports = ctx.sites.filter((s) => s.status?.host?.id === h.slug).map((s) => s.status!)
+  const app = reports.length
+    ? {
+        memory: appMemory(reports.map((r) => memoryGlance(r.instance?.memory))),
+        startedAt: reports.map((r) => r.instance?.startedAt).filter((t): t is string => !!t).sort().at(-1) ?? null,
+        sites: reports.map((r) => sharedAppOf(r)?.sites ?? r.host?.sites ?? null).find((n) => n != null) ?? null,
+      }
+    : null
   return {
     id: h.id,
     slug: h.slug,
@@ -350,6 +361,7 @@ export function summarizeHost(ctx: HostContext, h: HostRow): HostSummary {
       down: states.filter((s) => s === 'down').length,
       hidden: sites.filter((p) => !p.visible).length,
     },
+    app,
     problems: placed.reduce((n, p) => n + (p.problems.length ? 1 : 0), 0) + (liveList && !sameHostList(liveList, h.list) ? 1 : 0),
     liveBuild: live,
     lastBuild: last,

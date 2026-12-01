@@ -31,6 +31,13 @@ async function saved(r: { slug: string; workspace: string }) {
 const behind = (v: string | null) => !!v && !!props.map.latest && compareVersions(v, props.map.latest) < 0
 const showAll = ref(false)
 const alone = computed(() => (showAll.value ? props.map.alone : props.map.alone.slice(0, 6)))
+const now = useNow()
+// The running app: its memory (against its limit) and when it started, as its sites report it.
+function appLine(app: NonNullable<HostSummary['app']>): string {
+  const m = app.memory!
+  const mem = m.limit ? `Memory ${formatBytes(Math.max(m.rss, m.peak ?? 0))} of ${formatBytes(m.limit)} (${m.percent} %)` : `Memory ${formatBytes(m.rss)}`
+  return app.startedAt ? `${mem} · started ${timeAgo(app.startedAt, now.value)}` : mem
+}
 const sitesLine = (h: HostSummary) => {
   const s = h.sites
   const seen = s.total - s.hidden
@@ -97,6 +104,7 @@ const dots = (h: HostSummary) => {
         <div class="mt-auto flex flex-col gap-0.5 text-xs text-muted">
           <p v-if="h.liveBuild">Build {{ h.liveBuild.number }} live since {{ formatDate(h.liveBuild.deployedAt ?? h.liveBuild.finishedAt) }}</p>
           <p v-else>No build recorded yet</p>
+          <p v-if="h.app?.memory" :class="(h.app.memory.percent ?? 0) >= 80 ? 'font-medium text-warning' : ''">{{ appLine(h.app) }}</p>
           <p v-if="h.problems > 0" class="font-medium text-warning">{{ h.problems }} {{ h.problems === 1 ? 'thing needs' : 'things need' }} a look</p>
         </div>
       </li>

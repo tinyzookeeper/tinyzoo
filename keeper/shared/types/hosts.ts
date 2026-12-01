@@ -2,6 +2,7 @@ import type { HostList } from '../hostList'
 import type { LogoRef } from '../logo'
 import type { PlacementProblem } from '../placement'
 import type { SiteState } from './keeper'
+import type { MemoryGlance } from '../restarts'
 
 // Enclosures ("hosts" in code): one running app that carries several designs, each drawing one or
 // more sites (docs/enclosures-plan.md). What the Map shows and the MCP tools read.
@@ -104,6 +105,12 @@ export interface HostSummary {
   liveTinyzoo: string | null
   designs: HostDesignLine[]
   sites: { total: number; up: number; down: number; hidden: number }
+  /**
+   * The running app as its sites report it (each site's status says which enclosure it runs in):
+   * its memory (the fullest reading of its sites), when it last started and how many sites it serves.
+   * Null before any site of it reported.
+   */
+  app: { memory: MemoryGlance | null; startedAt: string | null; sites: number | null } | null
   /** Placements with a problem, plus a list that differs from the live build. */
   problems: number
   liveBuild: HostBuild | null

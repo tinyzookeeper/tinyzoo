@@ -220,7 +220,11 @@ export const siteRestarts = pgTable('site_restarts', {
   at: ts('at').notNull(),
   memoryPeak: bigint('memory_peak', { mode: 'number' }),
   memoryLimit: bigint('memory_limit', { mode: 'number' }),
-}, (t) => [index('site_restarts_site_at_idx').on(t.siteId, t.at)])
+  /** The shared app the site ran in (its status's `host.id`), or null for a site that runs alone: one restart of the app is a row per site. */
+  app: text('app'),
+  /** This row's restart was e-mailed (a shared app's restart is e-mailed once, for all its sites). */
+  alerted: boolean('alerted').notNull().default(false),
+}, (t) => [index('site_restarts_site_at_idx').on(t.siteId, t.at), index('site_restarts_app_at_idx').on(t.app, t.at)])
 
 /** A stretch of time a site was down. */
 export const incidents = pgTable('incidents', {
@@ -229,7 +233,9 @@ export const incidents = pgTable('incidents', {
   startedAt: ts('started_at').notNull(),
   endedAt: ts('ended_at'),
   cause: text('cause').notNull().default(''),
-}, (t) => [index('incidents_site_idx').on(t.siteId, t.startedAt)])
+  /** The shared app the site ran in when it went down (its status's `host.id`), or null for a site that runs alone. */
+  app: text('app'),
+}, (t) => [index('incidents_site_idx').on(t.siteId, t.startedAt), index('incidents_app_idx').on(t.app, t.startedAt)])
 
 /** Small bits of Keeper's own state (the newest tinyzoo release). */
 export const state = pgTable('state', {

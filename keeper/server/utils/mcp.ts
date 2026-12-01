@@ -7,6 +7,7 @@ import type { SiteDetail, SiteSummary } from '#keeper/types/keeper'
 import type { HostBuild, HostDetail, HostSummary } from '#keeper/types/hosts'
 import type { SiteLive, TrafficTotals } from '#keeper/types/traffic'
 import { megabytes, memoryHigh } from '#keeper/restarts'
+import { appMemory, groupByApp } from '#keeper/sharedApp'
 
 /**
  * Keeper's MCP server (server/routes/mcp.ts): the fleet for tools that speak MCP. One
@@ -23,7 +24,7 @@ Start with fleet_summary for what needs attention. A restart without a deploy is
 
 Sites live in workspaces (a company, or one client), and inside a workspace in teams (list_workspaces). Every tool answers for all the workspaces you are in; pass \`workspace\` (its name, address slug or id) for one. Owners and admins see every team of their workspace, members and guests only their teams. Guests only read.
 
-Enclosures: one running app can carry the designs of several sites (an enclosure). The Map knows each one's host list (tinyzoo version, designs and their versions), which sites run in it (a site says so in its status, or its address is on the enclosure's list), its builds and which one is live. list_enclosures shows them all with what needs a look; get_enclosure shows one in full. An enclosure is named by its id, its name or its uuid. Keeper reads enclosures only: it does not change, build or deploy them through MCP.
+Enclosures: one running app can carry the designs of several sites (an enclosure). The Map knows each one's host list (tinyzoo version, designs and their versions), which sites run in it (a site says so in its status, or its address is on the enclosure's list), its builds and which one is live. list_enclosures shows them all with what needs a look; get_enclosure shows one in full. An enclosure is named by its id, its name or its uuid. Keeper reads enclosures only: it does not change, build or deploy them through MCP. A site in a shared app (\`app\` in the results) has its own status, token, content, sign-ins, errors and visits, but its memory, restarts and Node.js are the app's: fleet_summary lists a restart or high memory once per app with its sites, and \`appsDown\` when several sites of one app are down together (most likely the app, not each site).
 
 Writes (add_site, update_site, check_site, remove_site) need a write token, and a role that is not guest in the site's workspace.`
 
@@ -72,7 +73,7 @@ function workspaceRef(access: Access, ref: string | undefined): string | undefin
 
 async function loadFleet(access: Access, workspace?: string) {
   const rows = await loadSites(access, workspaceRef(access, workspace))
-  const [uptime, latest, traffic, restarts] = await Promise.all([uptimeFor(rows.map((r) => r.id)), latestKnown(rows), trafficGlances(rows), restartsFor(rows.map((r) => r.id))])
+  const [uptime, latest, traffic, restarts] = await Promise.all([uptimeFor(rows.map((r) => r.id)), latestKnown(rows), trafficGlances(rows), restartsFor(rows)])
   return { rows, latest, sites: rows.map((r) => summarize(r, uptime.get(r.id), latest, traffic.get(r.id) ?? null, restarts.get(r.id))) }
 }
 
@@ -97,6 +98,8 @@ function siteLine(s: SiteSummary) {
     noStatusToken: !s.hasToken || null,
     restarts24h: s.restarts24h || null,
     memPct: s.memory?.percent ?? null,
+    // A site in a shared app: its memory and restarts are the app's.
+    app: s.app?.id ?? null,
   }
 }
 
@@ -144,8 +147,8 @@ async function checksDay(siteId: string) {
 }
 
 /** Everything about one site: the full status, a summary of the day's checks and its incidents. */
-async function siteReport(site: SiteRow, detail?: SiteDetail) {
-  const d = detail ?? await siteDetail(site)
+async function siteReport(site: SiteRow, access: Access, detail?: SiteDetail) {
+  const d = detail ?? await siteDetail(site, access)
   return {
     site: {
       ...siteLine(d),
@@ -166,7 +169,8 @@ async function siteReport(site: SiteRow, detail?: SiteDetail) {
     restarts24h: d.restarts.map((r) => ({ at: r.at, memoryPeakMb: r.memoryPeak == null ? null : megabytes(r.memoryPeak), memoryLimitMb: r.memoryLimit == null ? null : megabytes(r.memoryLimit), hint: r.hint })),
     traffic: trafficLine(d),
     checks24h: await checksDay(site.id),
-    incidents: d.incidents.map((i) => ({ startedAt: i.startedAt, endedAt: i.endedAt, open: !i.endedAt || null, cause: i.cause })),
+    incidents: d.incidents.map((i) => ({ startedAt: i.startedAt, endedAt: i.endedAt, open: !i.endedAt || null, cause: i.cause, app: i.app, alsoDown: i.app ? i.alsoDown : undefined, alsoDownHidden: i.alsoDownHidden || undefined })),
+    app: d.app ? { id: d.app.id, sites: d.app.sites, note: 'This site runs in a shared app: its memory, restarts and Node.js are the app\'s, the same for every site in it.' } : null,
     status: d.status,
   }
 }
@@ -343,15 +347,29 @@ export function createKeeperMcp(event: H3Event, access: Access): McpServer {
       latest,
       sites: sites.length,
       up: sites.filter((s) => s.state === 'up').length,
-      down: sites.filter((s) => s.state === 'down').map((s) => ({ ...ref(s), url: s.url, since: s.stateSince, cause: cause.get(s.id) })),
+      down: sites.filter((s) => s.state === 'down').map((s) => ({ ...ref(s), url: s.url, since: s.stateSince, cause: cause.get(s.id), app: s.app?.id })),
+      // Shared apps with several of their sites down at once: the app is down, not each site.
+      appsDown: groupByApp(sites.filter((s) => s.state === 'down'), (s) => s.app?.id).filter((g) => g.app).map((g) => ({
+        app: g.app, sitesInApp: g.items[0]!.app?.sites ?? undefined, sites: g.items.map((s) => s.name), since: g.items.map((s) => s.stateSince).filter(Boolean).sort()[0], cause: cause.get(g.items[0]!.id),
+      })),
       notCheckedYet: sites.filter((s) => s.state === 'unknown').map(ref),
       behind: sites.filter((s) => s.outdated).map((s) => ({ ...ref(s), version: s.version })),
       certificates: certs.map((s) => ({ ...ref(s), expiresAt: s.certExpiresAt, days: daysUntil(s.certExpiresAt) })),
       statusUnreadable: sites.filter((s) => s.statusError || !s.hasToken).map((s) => ({ ...ref(s), error: s.statusError ?? 'No status token set' })),
       serverErrors24h: sites.filter((s) => s.errors24h > 0).map((s) => ({ ...ref(s), errors: s.errors24h })),
       trafficDrops: sites.filter((s) => s.traffic?.drop).map((s) => ({ ...ref(s), since: s.traffic!.drop!.day, perDay: s.traffic!.drop!.perDay, usualPerDay: s.traffic!.drop!.baselinePerDay })),
-      restarts24h: sites.filter((s) => s.restarts24h > 0).map((s) => ({ ...ref(s), restarts: s.restarts24h, lastAt: s.lastRestart?.at, hint: s.lastRestart?.hint })),
-      memoryHigh: sites.filter((s) => memoryHigh(s.memory)).map((s) => ({ ...ref(s), ...memoryLine(s) })),
+      // A shared app's restart and memory are listed once for the app, with its sites.
+      restarts24h: groupByApp(sites.filter((s) => s.restarts24h > 0), (s) => s.app?.id, 1).map((g) => {
+        const s = g.items[0]!
+        const line = { restarts: Math.max(...g.items.map((x) => x.restarts24h)), lastAt: s.lastRestart?.at, hint: s.lastRestart?.hint }
+        return g.app ? { app: g.app, sites: g.items.map((x) => x.name), ...line } : { ...ref(s), ...line }
+      }),
+      memoryHigh: groupByApp(sites.filter((s) => memoryHigh(s.memory)), (s) => s.app?.id, 1).map((g) => {
+        const s = g.items[0]!
+        if (!g.app) return { ...ref(s), ...memoryLine(s) }
+        const m = appMemory(g.items.map((x) => x.memory))
+        return { app: g.app, sites: g.items.map((x) => x.name), ...memoryLine({ ...s, memory: m }) }
+      }),
     })
   }))
 
@@ -404,7 +422,7 @@ export function createKeeperMcp(event: H3Event, access: Access): McpServer {
     description: 'One site in full: its settings, the whole status the site reports (tinyzoo version, Node, database and migrations, collections with entry counts, accounts and sign-ins, media, webhooks, server errors, plugins), a summary of the last 24 hours of uptime checks (count, failures, uptime, average/p95/max response time, the last failure), its last 20 incidents, and its visits when it counts them (the last 7 complete days against the 7 before, any drop; site_traffic has more).',
     inputSchema: z.object({ site: siteRef, workspace: workspaceArg }),
     annotations: readOnlyHints,
-  }, ({ site, workspace }) => run(async () => ok(await siteReport(await findSite(access, site, workspace)))))
+  }, ({ site, workspace }) => run(async () => ok(await siteReport(await findSite(access, site, workspace), access))))
 
   server.registerTool('list_enclosures', {
     title: 'List enclosures',
@@ -565,7 +583,7 @@ export function createKeeperMcp(event: H3Event, access: Access): McpServer {
     const one = site ? await findSite(access, site, ws) : null
     const rows = await useDb().select({
       id: schema.incidents.id, siteId: schema.sites.id, name: schema.sites.name,
-      startedAt: schema.incidents.startedAt, endedAt: schema.incidents.endedAt, cause: schema.incidents.cause,
+      startedAt: schema.incidents.startedAt, endedAt: schema.incidents.endedAt, cause: schema.incidents.cause, app: schema.incidents.app,
     })
       .from(schema.incidents)
       .innerJoin(schema.sites, eq(schema.sites.id, schema.incidents.siteId))
@@ -588,6 +606,8 @@ export function createKeeperMcp(event: H3Event, access: Access): McpServer {
         minutes: Math.round(((r.endedAt?.getTime() ?? Date.now()) - r.startedAt.getTime()) / 60_000),
         open: !r.endedAt || null,
         cause: r.cause,
+        // The shared app the site ran in: incidents of its sites that start together are one outage of the app.
+        app: r.app ?? undefined,
       })),
     })
   }))
@@ -620,7 +640,7 @@ export function createKeeperMcp(event: H3Event, access: Access): McpServer {
       return fail(seen ? `${twin.name} already watches ${data.url}. Change it with update_site.` : `Keeper already watches ${data.url} in a workspace you are not in.`)
     }
     const id = await createSite(event, access, data, { wait: true })
-    return ok({ added: true, ...(await siteReport((await siteById(id))!)) })
+    return ok({ added: true, ...(await siteReport((await siteById(id))!, access)) })
   }))
 
   server.registerTool('update_site', {
@@ -657,7 +677,7 @@ export function createKeeperMcp(event: H3Event, access: Access): McpServer {
     if (denied) return denied
     const row = await findSite(access, site)
     writableSite(access, row)
-    return ok(await siteReport(row, await checkNow(row)))
+    return ok(await siteReport(row, access, await checkNow(row, access)))
   }))
 
   server.registerTool('remove_site', {
