@@ -1,7 +1,7 @@
 # Enclosures: many custom sites in one running app, each in its own repository
 
-Status: plan, 2026-11-30. Steps 1 and 2 are built locally on `feat/enclosures` (section 10); nothing
-is released or deployed. It builds on the one app (`docs/one-app-plan.md`,
+Status: plan, 2026-11-30. Steps 1, 2 and 4 are built locally on `feat/enclosures` (section 10);
+nothing is released or deployed. It builds on the one app (`docs/one-app-plan.md`,
 `defineModels`, `templates/app`) and on multi-tenant mode (`docs/multi-tenant-plan.md`).
 
 ## 1. The idea in short
@@ -89,7 +89,8 @@ Versions are already the same everywhere (tinyzoo, Nuxt, @nuxt/ui), which is wha
 The machinery that makes a folder a design (`templates/kit/module.ts`, `design-build.ts`) moves into
 tinyzoo as a module any app can use, with the kit built on top of it. Order: the generic module is
 built and proven on custom designs first; then the kit switches to it, proven by the 376 look pictures
-of the one app (no picture may change).
+of the one app (no picture may change). Done 2026-12-01 (10.11): a template is a design that extends
+the kit's folder.
 
 ### 5.2 Pages per design
 
@@ -156,6 +157,18 @@ A host list is a small JSON document:
   carry checks of 5.4), builds it, and writes a record of what went in (`host-build.json`: the list,
   the exact versions resolved, the lockfile). A failing design stops the build; nothing is deployed.
 - The next build starts from the last record's lockfile, so only what the list changed moves.
+- **Templates** are listed beside the design packages, by id, from a tinyzoo checkout:
+
+  ```json
+  "templates": { "from": "../tinyzoo/templates", "designs": ["photographer", "wedding"] }
+  ```
+
+  `designs` is a list of template ids or `"all"`; `designs` (the packages) may then be empty. The
+  build copies the kit and the templates into the app (`templates/`), and the kit says how each
+  carried template is a design (`templates/kit/designs.ts`): its folder, the kit's folder as its
+  layer, the stylesheet the templates share, one stylesheet per look, its typefaces. The record names
+  the checkout's commit. Templates are not packed as design packages: they live in tinyzoo's own
+  repository and change with it, so the checkout is their version.
 
 ## 6. The Map and running enclosures (Keeper)
 
@@ -191,7 +204,7 @@ until ListenerSets are tried. Nothing new is needed on Pushbase for a first encl
 2. **Measure**: memory and response times of one enclosure with those designs against the same sites
    alone, and the build's time and peak memory.
 3. **Keeper Map** (read) beside it, on the host list format of 5.6.
-4. **The kit on the generic module**, the 376 pictures unchanged.
+4. **The kit on the generic module**, the 376 pictures unchanged. Built (10.11).
 5. **Keeper Run**, after his decision.
 6. **A first live enclosure** with one or two of our own sites, the old deployments kept running as a
    fallback for a week. Then the rest, one by one.
@@ -497,6 +510,125 @@ the owner to apply in its repository):
   requests for big public files (videos), a design's own colour-mode options beyond its default.
 - The fifth pilot of the brief order (own route trees) was done: D and E together. The template kit
   was not switched (step 4).
+
+### 10.11 The templates on the designs module (step 4)
+
+Built 2026-12-01 on `feat/enclosures`, local only. The hosted templates and custom sites are now
+one kind of design: the one app (`templates/app`) is an enclosure of `tinyzoo/designs`, and a
+template is a design like a custom site's, whose folder extends the kit's folder.
+
+**What moved where.**
+
+- The generic module gained what the kit had and it lacked: **layers** (`layers`: a design extends
+  folders as a Nuxt app extends layers; a layer's pages, layouts, app.vue, error.vue, components,
+  helpers, plugins, route middleware and app config are the design's unless the design has its own;
+  inside a layer's files the names are the layer's; its server middleware, handlers and Nitro plugins
+  are registered once, guarded for every design that extends it), **named stylesheets**
+  (`stylesheets`: files of the design's that the design links itself, the kit's one per look, their
+  addresses from `designStylesheets()` of `tinyzoo/designs/state`), **one stylesheet file for several
+  designs** (the templates' shared one; it is not narrowed to one design's folder), the check that a
+  design keeps the prefix of a site's own types (`custom_`) free, and the kit's better fonts merge
+  (`mergeFontOptions`: weight ranges, default styles, Google variable axes; `tinyzoo host build`
+  uses it too).
+- A design's stylesheets are now linked by the server right after Nuxt's links of the entry's
+  styles, where a site's own build has its main stylesheet: the cascade layers come in the same order
+  as alone (before, the design's link came first, which put `properties` before `base`).
+- The kit lost its copy of the machinery: `design-build.ts` (scan, component and helper scoping, block
+  prefixes, handler guards), the generated `#tz-designs` registry and per-design modules, the design
+  pick per request, the look stylesheets' emission. What it keeps is what only templates have: looks,
+  look parts and their stylesheets (lowered as Tailwind lowers a template's `main.css`), words, blocks,
+  palette, sections, seed, the stylesheet the templates share (`templates/kit/styles/templates.css`,
+  moved from the one app), their checks (unique look ids, a stylesheet per look, missing parts) and
+  Nuxt's `asyncContext` for them. `templates/kit/designs.ts` says how a template is carried
+  (`templateDesign`, `enclosureFonts`). The kit's blocks moved to `app/components/global/`, so a
+  design registers them like its own (`<Id>BlockSectionCards`, `<Id>KitLayoutHeading`).
+- Each template says which design it is in `app/plugins/design.ts` (`defineTemplateDesign`: its words,
+  looks, look parts by `import.meta.glob`, its own `LookEntry`). The same file serves the template's
+  own build, which still builds alone (Photographer: 21 s).
+- Plugins in some models only (10.3's rule) were the next wall: every client design has the plugins
+  consent and analytics, no template has them. A plugin that only some models have may now bring
+  anything: its Nitro plugins' hooks, app plugins, admin pages, menu items, home cards, entry panels
+  and field renderers act only on sites whose model has it (the page learns the site's plugins from
+  the server's payload; its admin pages answer 404 elsewhere).
+- Templates in a host list: `templates: { from, designs }` (5.6). The carry checks found three
+  templates' browser-only clock state and eight constant `ENTRY_PAGES`; they are marked
+  `tinyzoo: shared-ok` with the reason.
+
+**Pictures (the one app, before and after; method of one-app plan 2.17: the same kept databases,
+the clock fixed at Wednesday 9.40, one font download folder for every build).** 376 pictures:
+369 identical to the pixel, 7 within the tolerance, none failing
+(twice: after the switch and again with the last commit, the same 7 both times). The only pictures that are not identical to the pixel are inside photographs
+(Photographer, a few pixels, as in 2.17) and Development's Modrotisk look: during the reference build
+Google answered two different sets of files for IBM Plex Sans (both downloaded within five seconds
+and both kept in the folder), and which set a look's stylesheet gets depends on the order @nuxt/fonts
+resolves the families; the font options are the same object before and after (checked). Every look's
+stylesheet has the same rules as before (same rules, other order of `@font-face`), and the shared
+stylesheet has exactly the rules of the old main stylesheet.
+
+**The mixed host** (`.data/hosts/mixed.json`: the five pilot designs and all 20 templates, one
+build, one process, 57 sites: one per look and the five pilots, each with its database).
+
+- Template pictures: 376, of them 351 identical, 17 within the tolerance and 8 failing (Salon
+  Zrcadlo, Shop Na háčku, Software Jeden den, Studio Tabule). Not the switch: the host's lockfile
+  starts from the pilots', so the build runs their newer tools (Nuxt UI 4.13.1 instead of the
+  workspace's 4.9.0, Tailwind 4.3.5 instead of 4.3.1, fontaine 1.1.0, Vite 8.4, Nitro 2.14), and the
+  shared stylesheet holds other Nuxt UI classes and the look stylesheets other fallback faces (per
+  weight, with a unicode range). The looks' own rules are identical.
+- Client pictures: 27, of them 15 identical and 12 failing (all 7 of A's, all 5 of C's). Cause:
+  a typeface named by a pilot and by templates is one @nuxt/fonts setting (10.8): A's Schibsted
+  Grotesk (static 400, 500, 600) becomes the templates' variable 400 to 900, C's Bricolage Grotesque
+  (600, 800) and Instrument Sans (400 to 600) become 400 to 800 and 400 to 700. D, whose typefaces no
+  template names, draws as before, and so do B and E, whose Hanken Grotesk also became a variable
+  face but draws the same. (Two runs of the same pilot build differ in one picture, C's dark home
+  page, where two lazily loaded photographs were not there yet in one run.)
+- Leaks (every public file of the build fetched on one site of each of the 25 designs, 64 325
+  requests): every file answers exactly as the build's table of owners says (another design's file,
+  template or client, 404 on every other design's site), no 200 answer on a pilot's site names
+  another pilot or anything of the templates (kit, `data-design`, look names, `<Id>Block…`), none on a
+  template's site names a pilot or another template's components; the special addresses (robots,
+  sitemap, llms, payload, error pages, islands, `/_d/<id>/` of every other design) are clean. The
+  five-pilot black-box probe gives what it gave before: no other site's names, sitemaps only of the own
+  host, other sites' paths and `/_d/` tricks 404, sessions bound to their host, media and public
+  files per site, prefetch and preload links only to the site's own or shared files.
+
+**Numbers** (same machine; one build or one server at a time, nothing else running; memory by
+`scripts/enclosures/measure.mjs`; the one app with its 52 sites, the mixed host with 57):
+
+| | One app before (kit's own machinery) | One app after (designs module) | Mixed host (20 templates + 5 pilots) |
+|---|---|---|---|
+| Build (`nuxt build`, warm font folder) | 43.8 s | 49.7 s | 55.9 s |
+| Peak memory of a build | 5.6 GB | 5.7 GB | 5.8 GB |
+| Sites served | 52 | 52 | 57 |
+| Memory 30 s after start | 391 MB | 215 MB | 342 MB |
+| Memory after the warm-up | 1 342 MB | 1 293 MB | 1 135 MB |
+| Memory 60 s later | 1 271 MB | 1 156 MB | 770 MB |
+| First answer of a site (median, max) | 175, 390 ms | 176, 405 ms | 209, 416 ms |
+| Template home page, 200 in a row (median of the sites' median / 95th) | 78.8 / 87.3 ms | 83.0 / 95.8 ms | 114.7 / 127.5 ms |
+| Template home page (HTML, median) | 155 KB | 153 KB | 189 KB |
+
+The pilots in the mixed host answer as in the five-design enclosure (10.6): A 22.4, B 44.6, C 23.7,
+D 54.3, E 125.6 ms (median of 200). Memory readings of one process vary between runs by a few hundred
+MB (10.6); the mixed host with five more designs and sites is not heavier than the one app. The build
+is 6 s longer after the switch: the designs module reads the 20 content models and checks every
+design's files (about 8 s of module setup). A template page in the mixed host is 36 KB bigger and
+slower: one build has one plugin list, so the admin texts of the pilots' plugins (consent,
+analytics: about 30 KB) are in every page's settings, and the pilots' SEO module adds its schema.org
+block to template pages too.
+
+**Open.**
+
+- Typefaces per design: one @nuxt/fonts setting per family name across designs changes a design's
+  faces when another design names the same family with other weights (above). Needs per-design
+  family settings (a family resolved per stylesheet), or a rule that the host build refuses or warns.
+- One build runs one version of each tool: a host carrying templates and client designs runs the
+  newer of their locked versions, and the other side's pictures may change. Either the templates move
+  to the clients' versions (and are pictured again) or a host keeps them apart.
+- The host build's dependency warnings are one line per design and package (about 120 for the mixed
+  host); they should be grouped.
+- What one design brings for the whole build reaches every site: a plugin's admin texts in every
+  page's settings (30 KB on a template page of the mixed host), the SEO modules of the pilots on
+  template pages. Per-site plugin settings in the page, and SEO modules per design, are not built.
+- Not tried: `nuxt dev` of the one app after the switch, the Dockerfile of a host with templates.
 
 ### 10.9 Decisions taken while he slept
 
