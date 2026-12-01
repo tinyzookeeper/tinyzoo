@@ -458,19 +458,38 @@ the owner to apply in its repository):
   nuxt-og-image reads one app-wide stylesheet and the app's own `public/`; a share-image component
   that takes its typeface from Tailwind classes or a logo from `public/` needs the design's
   stylesheet and public folder handed to it per design.
-- **A typeface named by two designs is merged** (B preloads and declares Hanken Grotesk globally, E
-  uses it in its stylesheet): E's fallback faces get a `unicode-range`, so a character the typeface
-  lacks (the arrow →) is drawn in the system font instead of Arial, 1.8 px narrower. Needs a family
-  per design when the designs' settings differ.
+- **A typeface named by two designs is merged** (the host list holds one `fonts.families` entry per
+  name, with the union of the designs' weights, styles and subsets): each design's stylesheet now holds
+  its own faces and fallback faces of it, but the weights and styles are still the union (a weight
+  only one design uses is declared in both stylesheets, never loaded unless used). The arrow after
+  E's "more" links is drawn in the system font, not Arial: the current @nuxt/fonts gives a family's
+  fallback faces the unicode-range of the family (Hanken Grotesk lacks the arrow), so it falls through
+  to `system-ui`. A site built alone on the same @nuxt/fonts draws it the same way; the difference
+  from the older standalone builds (@nuxt/fonts 0.14, fallback faces without a range) is four arrows
+  at 1440 px (about 600 pixels), and before this change the enclosure matched them only because it
+  carried no fallback faces for the merged family at all.
 - **noindex for a whole site** (pitch sites): the row's `public.noindex` works for the site's own
   code, but the site config's `indexable` (`NUXT_SITE_INDEXABLE`) is per process. Needs a per-site
   value (the row could carry `site` overrides).
-- **Font faces of every design are inlined into every page** (`global: true` families, which the
-  share images need): +39 KB of HTML per page, +5 KB gzipped. Tried: writing each design's global
-  families into its own stylesheet (a `font-family` rule makes @nuxt/fonts emit them there): pages lose
-  24 KB of HTML (3.5 KB gzipped) and still draw the same, but nuxt-og-image reads the global faces, and
-  the share images then drew in another typeface. Needs the share images to read a design's own
-  stylesheet first (see Share images above).
+- **Font faces per design** (done, `designs/fonts.ts`): a `global: true` family is written by
+  @nuxt/fonts into one app-wide stylesheet that every page inlines (+23 KB of HTML, +3.4 KB gzipped
+  per page, naming the other designs' typefaces). The host list now hands each design the names of
+  its own `fonts.families` (`fonts` in its entry); once the modules are set up, the module drops
+  `global` from those families (the ones the tinyzoo layer declares, the admin's, stay global and
+  shared), so @nuxt/fonts resolves each where the design's stylesheet uses it and writes the faces
+  (and the metric fallback faces) into that stylesheet. nuxt-og-image keeps its fonts because it
+  reads `fonts.families` once, at its own setup, and keeps the names of the `global` ones (its list
+  of share-image families), while @nuxt/fonts reads its options when it resolves a family; both look
+  at the same objects, so the flag has to be set while the modules are set up and gone after. The
+  five pilot share images are byte for byte what they were. Measured on the five pilots: a home
+  page's HTML 156-208 KB instead of 179-232 KB (every page drops 23 KB, 3.1-3.4 KB gzipped), 92
+  `@font-face` rules each (the admin's, shared) instead of 150, and no other design's typeface name
+  in the HTML or in the stylesheets it links. Pages draw identical to the pixel against the build
+  before the change (all 27 pairs except E's arrows, above). A family a design names only in a
+  share-image component and in no stylesheet is not resolved any more, so share images would lose
+  it: declare it in a stylesheet (a `font-family` rule) or leave it `global`. Preloads of a design's
+  family are still left out (the merge drops `preload` with several designs); per design they would
+  now be possible.
 - Not tried: `nuxt dev` of an enclosure, a registry other than
   tarballs, the Dockerfile, the type check of each design in the enclosure (5.6 "checks every
   design (types…)": the carry checks run, the type check does not), Keeper reading `host`.

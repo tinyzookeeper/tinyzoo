@@ -73,6 +73,16 @@ describe('mergeDesignOptions', () => {
     ])
   })
 
+  it('hands each design the names of the typefaces it declares itself, for its own stylesheet', () => {
+    const m = mergeDesignOptions([
+      design('alpha', { fonts: { families: [{ name: 'Lora', global: true }, 'Inter'] } }),
+      design('beta', {}),
+    ], host)
+    const entries = (m.options.tinyzooDesigns as { designs: { id: string; fonts?: string[] }[] }).designs
+    expect(entries.find((e) => e.id === 'alpha')!.fonts).toEqual(['Lora', 'Inter'])
+    expect(entries.find((e) => e.id === 'beta')!.fonts).toBeUndefined()
+  })
+
   it('merges icons: union, the larger limit, a scan of every design folder, serverBundle false wins', () => {
     const m = mergeDesignOptions([
       design('alpha', { icon: { clientBundle: { icons: ['lucide:a'], sizeLimitKb: 50 }, serverBundle: 'local' } }),
