@@ -2,6 +2,11 @@
 // the request's site's design (its content model, put on the request by server/plugin.ts); the
 // browser reads it from the page (`<html data-tz-design>`, written by the server). It never comes
 // from the request itself (no query, cookie or header).
+//
+// A design's whole client part (its routes, layouts, plugins, route middleware, components, app.vue,
+// error.vue, app.config, head) is ONE chunk the shared entry knows nothing about: the server puts
+// the address of the request's design's chunk in the page (`<html data-tz-chunk>`), and app/load.ts
+// imports it before the router is made. See docs/enclosures-plan.md, 10.2 ("what is hidden").
 import type { Component } from 'vue'
 import { tryUseNuxtApp, type NuxtApp } from '#app'
 
@@ -17,6 +22,17 @@ export interface EnclosureDesign {
   error: (() => Promise<{ default: Component }>) | null
   /** Its blocks and other global components, by name with the design's prefix in front. */
   components: Record<string, Component>
+  /** Its layouts, registered as `<id>--<name>`, and their plain names. */
+  layouts: Record<string, Component>
+  layoutNames: string[]
+  /** Its routes, as the site's own build has them (names and paths without the design's prefix). */
+  routes: any[]
+  /** Its app/router.options.ts, when it has one. */
+  routerOptions: { routes?: (routes: any[]) => any[] | undefined; scrollBehavior?: (...args: any[]) => any } | null
+  /** Its app plugins, run in the slot their `enforce` names. */
+  plugins: { plugin: any; mode: 'client' | 'server' | 'all'; enforce?: string }[]
+  /** Its route middleware: the global ones in order, the named ones by name. */
+  middleware: { global: any[]; named: Record<string, any> }
 }
 
 interface WithDesign { _tzDesignId?: string; _tzDesign?: EnclosureDesign | null; _tzDesignApp?: Component | null }

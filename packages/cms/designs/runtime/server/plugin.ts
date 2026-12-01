@@ -41,6 +41,17 @@ export default defineNitroPlugin((nitroApp: NitroApp) => {
       g.disallow = [...new Set([...mine.filter((r) => !list.includes(r)), ...list])]
     }
   })
+  // The page names its design's one chunk (the browser loads it before the router is made, app/load.ts)
+  // and preloads it with what it imports; no other design's address is in the page.
+  nitroApp.hooks.hook('render:html' as any, (html: { htmlAttrs: string[]; head: string[] }, { event }: { event: any }) => {
+    const id = enclosureDesignOf(event)
+    const chunk = id ? designs[id]?.chunk : null
+    if (!chunk) return
+    const app = (useRuntimeConfig(event).app ?? {}) as { baseURL?: string; cdnURL?: string; buildAssetsDir?: string }
+    const url = (file: string) => `${String(app.cdnURL || app.baseURL || '/').replace(/\/+$/, '')}/${String(app.buildAssetsDir || '/_nuxt/').replace(/^\/+|\/+$/g, '')}/${file}`
+    html.htmlAttrs.push(`data-tz-chunk="${url(chunk.file)}"`)
+    html.head.push(...[chunk.file, ...chunk.preload].map((f) => `<link rel="modulepreload" as="script" crossorigin href="${url(f)}">`))
+  })
   // The page's colour-mode script (@nuxtjs/color-mode, which Nuxt UI brings) falls back to the build's
   // default mode when the visitor has chosen none: a design with a default of its own gets it there.
   nitroApp.hooks.hook('render:response' as any, (response: { body?: unknown }, { event }: { event: any }) => {

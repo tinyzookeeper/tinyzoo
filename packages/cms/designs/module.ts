@@ -17,16 +17,17 @@
 // file and the reason (designs/scan.ts).
 //
 // It runs in multi-tenant mode: the design of a request is its site's content model.
-import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { addComponentsDir, addPlugin, addRouteMiddleware, addServerHandler, addServerPlugin, addTemplate, addTypeTemplate, addBuildPlugin, defineNuxtModule, hasNuxtModule, useLogger } from '@nuxt/kit'
+import { addComponentsDir, addPlugin, addServerHandler, addServerPlugin, addTemplate, addTypeTemplate, addBuildPlugin, defineNuxtModule, hasNuxtModule, useLogger } from '@nuxt/kit'
 import type { NuxtPage } from 'nuxt/schema'
 import MagicString from 'magic-string'
 import { createUnimport, scanDirExports, type Unimport } from 'unimport'
 import { createJiti } from 'jiti'
-import { appPluginCode, checkDesigns, guardCode, pascalId, rewriteAliases, rewriteComponents, routeMiddlewareCode, scanDesign, serverPluginCode, filesUnder, type DesignPage, type DesignScan } from './scan'
+import { checkDesigns, guardCode, pascalId, rewriteAliases, rewriteComponents, scanDesign, serverPluginCode, filesUnder, type DesignPage, type DesignScan } from './scan'
+import { ASSET_OWNERS, assetOwners, listFiles, mergeRefs, scanRefs } from './assets'
 
 export interface DesignEntry {
   /** The design's id: the name of its content model, and what a site's row names. */
@@ -96,6 +97,19 @@ function prefixedPages(id: string, pages: DesignPage[], top = true): NuxtPage[] 
   }))
 }
 
+/** The design's own pages out of Nuxt's list (they are registered under `/_d/<id>`), as the site's own build has them: the prefix is gone from paths and names. */
+function unprefixedPages(id: string, pages: NuxtPage[], top = true): NuxtPage[] {
+  const prefix = `/_d/${id}`
+  return pages
+    .filter((p) => !top || p.path === prefix || p.path.startsWith(`${prefix}/`))
+    .map((p) => ({
+      ...p,
+      ...(typeof p.name === 'string' && p.name.startsWith(`${id}${SEP}`) ? { name: p.name.slice(id.length + SEP.length) } : {}),
+      path: top ? (p.path.slice(prefix.length) || '/') : p.path,
+      ...(p.children ? { children: unprefixedPages(id, p.children, false) } : {}),
+    }))
+}
+
 export default defineNuxtModule<DesignsOptions>({
   meta: { name: 'tinyzoo-designs', configKey: 'tinyzooDesigns' },
   defaults: {},
@@ -126,71 +140,145 @@ export default defineNuxtModule<DesignsOptions>({
     if (errors.length) throw new Error(`[tinyzoo] the designs cannot be built together:\n  ${errors.join('\n  ')}`)
     const byRoot = (file: string) => designs.find((d) => file.startsWith(`${d.scan.root}/`) && !/[\\/](node_modules|\.nuxt|\.output)[\\/]/.test(file.slice(d.scan.root.length)))
 
-    // ── the app: the design of the page, its app.vue, error.vue, app.config, head and stylesheets ──
+    // ── what is built of a design's client part, filled in once the browser's build is done ──
+    // (the design's chunk, the files only it needs, what every page loads: see the manifest hook below)
+    const built: { chunk: Record<string, { file: string; preload: string[] }>; refs: Record<string, string[]>; roots: Record<string, string[]>; shared: string[] } = { chunk: {}, refs: {}, roots: {}, shared: [] }
+    let cssNames: Map<string, string> = new Map()
+
+    // ── the design's client part is ONE chunk the shared entry knows nothing about ──
+    // Its routes (the site's own addresses and names), layouts, app plugins, route middleware, global
+    // components, app.vue, error.vue, app.config, head and stylesheets. The server puts the address of
+    // the request's design's chunk in the page; app/load.ts imports it before the router is made.
+    // The shared entry holds no design's id, name, route or code (a visitor of one site must not learn
+    // which others share the app); the server's bundle, which no visitor reads, holds them all.
     for (const d of designs) {
       const s = d.scan
+      const q = (file: string) => JSON.stringify(file)
       addTemplate({
         filename: `tz-enclosure/design-${s.id}.mjs`,
         getContents: () => [
-          `import css from ${JSON.stringify(`${CSS_ID}${s.id}`)}`,
+          `import css from ${q(`${CSS_ID}${s.id}`)}`,
           "import { defineAsyncComponent } from 'vue'",
+          `import routes from ${q(`#build/tz-enclosure/routes-${s.id}.mjs`)}`,
+          ...s.plugins.map((p, i) => `import plugin${i} from ${q(p.file)}`),
+          ...s.middleware.map((m, i) => `import middleware${i} from ${q(m.file)}`),
+          ...(s.routerOptions ? [`import routerOptions from ${q(s.routerOptions)}`] : []),
           'export default {',
-          `  id: ${JSON.stringify(s.id)},`,
-          `  prefix: ${JSON.stringify(pascalId(s.id))},`,
+          `  id: ${q(s.id)},`,
+          `  prefix: ${q(pascalId(s.id))},`,
           `  appConfig: ${JSON.stringify(d.appConfig)},`,
           `  head: ${JSON.stringify(d.entry.head ?? {})},`,
           '  css,',
-          `  app: ${s.app ? `() => import(${JSON.stringify(s.app)})` : 'null'},`,
-          `  error: ${s.error ? `() => import(${JSON.stringify(s.error)})` : 'null'},`,
+          `  app: ${s.app ? `() => import(${q(s.app)})` : 'null'},`,
+          `  error: ${s.error ? `() => import(${q(s.error)})` : 'null'},`,
           // The design's global components (the blocks `<CmsBlocks>` finds by name): registered by the
-          // design's plugin step for its own pages, so the shared entry holds no other design's names.
+          // design's plugin step for its own pages.
           '  components: {',
-          ...s.components.filter((c) => c.kind === 'block').map((c) => `    ${JSON.stringify(`${pascalId(s.id)}${c.name}`)}: defineAsyncComponent(() => import(${JSON.stringify(c.file)})),`),
+          ...s.components.filter((c) => c.kind === 'block').map((c) => `    ${q(`${pascalId(s.id)}${c.name}`)}: defineAsyncComponent(() => import(${q(c.file)})),`),
+          '  },',
+          // Layouts as `<id>--<name>` (one process holds several designs), loaded as Nuxt loads its own.
+          '  layouts: {',
+          ...Object.entries(s.layouts).map(([name, file]) => `    ${q(`${s.id}--${name}`)}: defineAsyncComponent(() => import(${q(file)}).then((r) => r.default || r)),`),
+          '  },',
+          `  layoutNames: ${JSON.stringify(Object.keys(s.layouts))},`,
+          '  routes,',
+          `  routerOptions: ${s.routerOptions ? 'routerOptions' : 'null'},`,
+          `  plugins: [${s.plugins.map((p, i) => `{ plugin: plugin${i}, mode: ${q(p.mode ?? 'all')}, enforce: plugin${i}.enforce }`).join(', ')}],`,
+          '  middleware: {',
+          `    global: [${s.middleware.map((m, i) => (m.global ? `middleware${i}` : '')).filter(Boolean).join(', ')}],`,
+          `    named: { ${s.middleware.map((m, i) => (m.global ? '' : `${q(m.name)}: middleware${i}`)).filter(Boolean).join(', ')} },`,
           '  },',
           '}',
           '',
         ].join('\n'),
       })
     }
-    const registry = addTemplate({
-      filename: 'tz-enclosure/designs.mjs',
-      getContents: () => [
-        'export const designs = {',
-        ...designs.map((d) => `  ${JSON.stringify(d.scan.id)}: () => import(${JSON.stringify(`#build/tz-enclosure/design-${d.scan.id}.mjs`)}).then((m) => m.default),`),
-        '}',
-        `export const layouts = ${JSON.stringify(Object.fromEntries(designs.map((d) => [d.scan.id, Object.keys(d.scan.layouts)])))}`,
-        '',
-      ].join('\n'),
+    // A design's routes: Nuxt's own `routes.mjs` template, made from the design's pages alone and
+    // without the prefix the pages are registered under (names and paths are the site's own).
+    let nuxtRoutes: { getContents: (data: any) => Promise<string> | string } | undefined
+    nuxt.hook('app:templates', (app) => {
+      const i = app.templates.findIndex((t: any) => t.filename === 'routes.mjs')
+      if (i < 0) return
+      const original = app.templates[i] as any
+      nuxtRoutes = original
+      // The shared routes: no design's pages (the admin's and tinyzoo's own, and the app's).
+      app.templates[i] = { ...original, getContents: (data: any) => original.getContents({ ...data, app: { ...data.app, pages: (data.app.pages ?? []).filter((p: NuxtPage) => !p.path.startsWith('/_d/')) } }) }
     })
-    nuxt.options.alias['#tz-enclosure/designs'] = registry.dst
+    for (const d of designs) {
+      addTemplate({
+        filename: `tz-enclosure/routes-${d.scan.id}.mjs`,
+        getContents: (data: any) => {
+          if (!nuxtRoutes) throw new Error('[tinyzoo] Nuxt\'s pages module has not made its routes template')
+          return nuxtRoutes.getContents({ ...data, app: { ...data.app, pages: unprefixedPages(d.scan.id, data.app.pages ?? []) } })
+        },
+      })
+    }
+    // The registry of designs is for the server's bundle (which holds every design) and `nuxt dev`; the
+    // browser's production build gets none: it fetches the one chunk the server names.
+    const REGISTRY = '\0virtual:tz-enclosure/registry'
+    nuxt.options.alias['#tz-enclosure/designs'] = 'virtual:tz-enclosure/registry'
+    addBuildPlugin({
+      vite: () => ({
+        name: 'tinyzoo:design-registry',
+        enforce: 'pre',
+        resolveId(id: string) {
+          if (id === 'virtual:tz-enclosure/registry') return REGISTRY
+        },
+        load(id: string) {
+          if (id !== REGISTRY) return
+          if ((this as any).environment?.name === 'client' && !nuxt.options.dev) return 'export const registry = {}\n'
+          return [
+            'export const registry = {',
+            ...designs.map((d) => `  ${JSON.stringify(d.scan.id)}: () => import(${JSON.stringify(`#build/tz-enclosure/design-${d.scan.id}.mjs`)}).then((m) => m.default),`),
+            '}',
+            '',
+          ].join('\n')
+        },
+      }),
+    })
+    // In the browser's production build each design's file is an entry of its own: a file of its own whose
+    // name the manifest knows, which nothing in the shared entry imports (the entry is told by the server).
+    addBuildPlugin({
+      vite: () => ({
+        name: 'tinyzoo:design-chunks',
+        async buildStart() {
+          if (nuxt.options.dev || (this as any).environment?.name !== 'client') return
+          for (const d of designs) {
+            const resolved = await this.resolve(`#build/tz-enclosure/design-${d.scan.id}.mjs`)
+            if (!resolved) throw new Error(`[tinyzoo] design "${d.scan.id}": its client chunk could not be resolved`)
+            this.emitFile({ type: 'chunk', id: resolved.id, name: `design-${designs.indexOf(d)}`, preserveSignature: 'strict' })
+          }
+        },
+      }),
+    })
     addTypeTemplate({
       filename: 'types/tz-enclosure.d.ts',
       getContents: () => [
         "declare module '#tz-enclosure/designs' {",
         `  import type { EnclosureDesign } from ${JSON.stringify(join(runtime, 'app/state'))}`,
-        '  export const designs: Record<string, () => Promise<EnclosureDesign>>',
-        '  export const layouts: Record<string, string[]>',
+        '  export const registry: Record<string, () => Promise<EnclosureDesign>>',
         '}',
         "declare module '#tz-enclosure/server' {",
-        '  export const designs: Record<string, { public: Record<string, unknown>; robotsDisallow: string[]; colorMode?: { preference?: string }; site: Record<string, unknown>; appConfig: Record<string, unknown>; publicFiles: string[]; publicDir: string }>',
+        '  export const designs: Record<string, { public: Record<string, unknown>; robotsDisallow: string[]; colorMode?: { preference?: string }; site: Record<string, unknown>; appConfig: Record<string, unknown>; publicFiles: string[]; publicDir: string; chunk: { file: string; preload: string[] } | null }>',
         '  export const host: { id: string; build?: string }',
         '}',
         'export {}',
         '',
       ].join('\n'),
     }, { nuxt: true, nitro: true })
+    // The page's design is loaded by these (the plugin before the others, and the three slots that run
+    // the design's own app plugins where Nuxt's `enforce` puts them).
     addPlugin({ src: join(runtime, 'app/plugin.ts') })
+    addPlugin({ src: join(runtime, 'app/plugin-pre.ts') })
+    addPlugin({ src: join(runtime, 'app/plugin-main.ts') })
+    addPlugin({ src: join(runtime, 'app/plugin-post.ts') })
     nuxt.hook('app:resolve', (app) => {
       app.mainComponent = join(runtime, 'app/app.vue')
       app.errorComponent = join(runtime, 'app/error.vue')
-      // A design's layouts as `<id>--<name>`; a route middleware picks the page's design's.
-      for (const d of designs) {
-        for (const [name, file] of Object.entries(d.scan.layouts)) app.layouts[`${d.scan.id}--${name}`] = { name: `${d.scan.id}--${name}`, file }
-      }
     })
-    addRouteMiddleware({ name: 'tz-design-layout', path: join(runtime, 'app/layout.global.ts'), global: true })
 
-    // ── pages: every design's under its own prefix; the router of a request has its design's only ──
+    // ── pages: every design's registered under its own prefix (Nuxt's page scan finds their macros and
+    // meta); the shared `routes.mjs` has none of them, each design's chunk has its own ──
     nuxt.hook('pages:extend', (pages) => {
       for (const d of designs) pages.push(...prefixedPages(d.scan.id, d.scan.pages))
     })
@@ -198,37 +286,26 @@ export default defineNuxtModule<DesignsOptions>({
     const routerOptions = addTemplate({
       filename: 'tz-enclosure/router.options.mjs',
       write: true,
-      getContents: () => {
-        const own = designs.filter((d) => d.scan.routerOptions)
-        return [
-          `import { currentDesignId } from ${JSON.stringify(join(runtime, 'app/state'))}`,
-          `import nuxtDefault from ${JSON.stringify(nuxtRouterOptions)}`,
-          ...own.map((d, i) => `import own${i} from ${JSON.stringify(d.scan.routerOptions)}`),
-          `const own = { ${own.map((d, i) => `${JSON.stringify(d.scan.id)}: own${i}`).join(', ')} }`,
-          `const SEP = ${JSON.stringify(SEP)}`,
-          'function strip(route, prefix, id, top) {',
-          '  const path = top ? (route.path.slice(prefix.length) || "/") : route.path',
-          '  const name = typeof route.name === "string" && route.name.startsWith(id + SEP) ? route.name.slice(id.length + SEP.length) : route.name',
-          '  return { ...route, path, name, ...(route.children ? { children: route.children.map((c) => strip(c, prefix, id, false)) } : {}) }',
-          '}',
-          'export default {',
-          '  routes(all) {',
-          '    const id = currentDesignId()',
-          '    const shared = all.filter((r) => !r.path.startsWith("/_d/"))',
-          '    if (!id) return shared',
-          '    const prefix = `/_d/${id}`',
-          '    let mine = all.filter((r) => r.path === prefix || r.path.startsWith(`${prefix}/`)).map((r) => strip(r, prefix, id, true))',
-          '    if (own[id]?.routes) mine = own[id].routes(mine) ?? mine',
-          '    return [...mine, ...shared]',
-          '  },',
-          '  scrollBehavior(to, from, saved) {',
-          '    const o = own[currentDesignId()]',
-          '    return (o?.scrollBehavior ?? nuxtDefault.scrollBehavior).call(this, to, from, saved)',
-          '  },',
-          '}',
-          '',
-        ].join('\n')
-      },
+      getContents: () => [
+        `import { designRouterOptions, loadDesign } from ${JSON.stringify(join(runtime, 'app/load'))}`,
+        `import nuxtDefault from ${JSON.stringify(nuxtRouterOptions)}`,
+        'const copy = (routes) => routes.map((r) => ({ ...r, ...(r.children ? { children: copy(r.children) } : {}) }))',
+        'export default {',
+        // The design is loaded here, before the router is made: its routes come from its own chunk.
+        '  async routes(shared) {',
+        '    const design = await loadDesign()',
+        '    if (!design) return shared',
+        '    let mine = copy(design.routes)',
+        '    if (design.routerOptions?.routes) mine = design.routerOptions.routes(mine) ?? mine',
+        '    return [...mine, ...shared]',
+        '  },',
+        '  scrollBehavior(to, from, saved) {',
+        '    const o = designRouterOptions()',
+        '    return (o?.scrollBehavior ?? nuxtDefault.scrollBehavior).call(this, to, from, saved)',
+        '  },',
+        '}',
+        '',
+      ].join('\n'),
     })
     nuxt.hook('pages:routerOptions', ({ files }) => {
       files.push({ path: routerOptions.dst, optional: true })
@@ -246,22 +323,6 @@ export default defineNuxtModule<DesignsOptions>({
         if (existsSync(ogDir)) addComponentsDir({ path: ogDir, island: true })
       }
     })
-
-    // ── app plugins and route middleware, for their design's pages ──
-    for (const d of designs) {
-      for (const p of d.scan.plugins) {
-        const t = addTemplate({ filename: `tz-enclosure/plugins/${d.scan.id}-${p.name}.mjs`, write: true, getContents: () => appPluginCode(d.scan.id, p, runtime) })
-        addPlugin({ src: t.dst, mode: p.mode === 'all' ? undefined : p.mode })
-      }
-      for (const m of d.scan.middleware) {
-        if (!m.global) {
-          addRouteMiddleware({ name: m.name, path: m.file })
-          continue
-        }
-        const t = addTemplate({ filename: `tz-enclosure/middleware/${d.scan.id}-${m.name}.mjs`, write: true, getContents: () => routeMiddlewareCode(d.scan.id, m.file, runtime) })
-        addRouteMiddleware({ name: `tz-design-${d.scan.id}-${m.name}`, path: t.dst, global: true })
-      }
-    }
 
     // ── the names inside a design's files are its own ──
     let nuxtImports: Unimport | undefined
@@ -339,16 +400,33 @@ export default defineNuxtModule<DesignsOptions>({
     // (the chunks they share among themselves, their stylesheets, the libraries only they load);
     // those are loaded when the design's pages need them, never prefetched. What the app's own entry
     // can reach without going through a design stays as Nuxt has it.
+    //
+    // The same hook records which files belong to which design (see ./assets.ts), the address of each
+    // design's chunk (the server names it in the page) and takes the design's chunk out of the entries
+    // (it is loaded by the page that needs it, never linked from every page).
+    const rootRel = (d: Design) => `${relative(nuxt.options.rootDir, d.scan.root)}/`
     nuxt.hook('build:manifest', (manifest) => {
-      const ofDesign = (key: string, item: { src?: string }) => {
-        let src = `${key} ${item.src ?? ''}`
-        try { src = decodeURIComponent(src) } catch { /* as it is */ }
-        return designs.some((d) => src.includes(`${relative(nuxt.options.rootDir, d.scan.root)}/`) || src.includes(d.scan.root)) || src.includes('tz-enclosure/design-') || src.includes('tz-design-css')
+      const decode = (v: string) => { try { return decodeURIComponent(v) } catch { return v } }
+      const designOf = (key: string, item: { src?: string }): Design | undefined => {
+        const src = decode(`${key} ${item.src ?? ''}`)
+        const own = designs.find((d) => src.includes(`tz-enclosure/design-${d.scan.id}.mjs`) || src.includes(`tz-design-css:${d.scan.id}`))
+        return own ?? designs.find((d) => src.includes(rootRel(d)) || src.includes(`${d.scan.root}/`))
       }
+      const entries = Object.entries(manifest)
+      const chunks = new Map<string, string>()
+      for (const [key, item] of entries) {
+        const d = designOf(key, item)
+        if (d && decode(key + (item.src ?? '')).includes(`tz-enclosure/design-${d.scan.id}.mjs`) && item.file) chunks.set(d.scan.id, key)
+      }
+      for (const d of designs) {
+        if (!chunks.has(d.scan.id)) throw new Error(`[tinyzoo] design "${d.scan.id}": the browser's build has no chunk for it`)
+      }
+      for (const key of chunks.values()) manifest[key]!.isEntry = false
+
       const shared = new Set<string>()
       const walk = (key: string) => {
         const item = manifest[key]
-        if (!item || shared.has(key) || ofDesign(key, item)) return
+        if (!item || shared.has(key) || designOf(key, item)) return
         shared.add(key)
         for (const k of [...(item.imports ?? []), ...(item.dynamicImports ?? []), ...(item.css ?? [])]) walk(k)
       }
@@ -359,10 +437,52 @@ export default defineNuxtModule<DesignsOptions>({
         item.prefetch = false
         item.preload = false
       }
+
+      // Which file names which (public paths: the files are under the build's assets folder).
+      const dir = nuxt.options.app.buildAssetsDir.replace(/^\/+|\/+$/g, '')
+      const pub = (file: string) => `${dir}/${file}`
+      const fileOf = (key: string) => manifest[key]?.file
+      const refs: Record<string, string[]> = {}
+      const roots: Record<string, string[]> = {}
+      const sharedRoots: string[] = []
+      for (const [key, item] of Object.entries(manifest)) {
+        if (!item.file) continue
+        const files = [...(item.imports ?? []), ...(item.dynamicImports ?? [])].map(fileOf).filter(Boolean) as string[]
+        refs[pub(item.file)] = [...new Set([...files, ...(item.css ?? []), ...((item as { assets?: string[] }).assets ?? [])].map(pub))]
+        const d = designOf(key, item)
+        if (d) (roots[d.scan.id] ??= []).push(pub(item.file), ...(item.css ?? []).map(pub), ...((item as { assets?: string[] }).assets ?? []).map(pub))
+        else if (item.isEntry) sharedRoots.push(pub(item.file), ...(item.css ?? []).map(pub), ...((item as { assets?: string[] }).assets ?? []).map(pub))
+      }
+      // What the browser loads with a design's chunk before it can run: the chunks it imports, and what those import.
+      const chunk: typeof built.chunk = {}
+      for (const [id, key] of chunks) {
+        const seen = new Set<string>()
+        const stack = [...(manifest[key]!.imports ?? [])]
+        while (stack.length) {
+          const k = stack.pop()!
+          if (seen.has(k) || !manifest[k]) continue
+          seen.add(k)
+          stack.push(...(manifest[k]!.imports ?? []))
+        }
+        const already = new Set<string>()
+        const first = [...Object.entries(manifest)].filter(([, it]) => it.isEntry && !designOf('', it)).flatMap(([k]) => [k])
+        const todo = [...first]
+        while (todo.length) {
+          const k = todo.pop()!
+          if (already.has(k) || !manifest[k]) continue
+          already.add(k)
+          todo.push(...(manifest[k]!.imports ?? []))
+        }
+        chunk[id] = { file: manifest[key]!.file, preload: [...seen].filter((k) => !already.has(k)).map(fileOf).filter(Boolean) as string[] }
+      }
+      built.chunk = chunk
+      built.refs = refs
+      built.roots = roots
+      built.shared = sharedRoots
     })
 
     // ── a stylesheet file per design, linked on its pages only ──
-    cssPlugin(designs, nuxt)
+    cssNames = cssPlugin(designs, nuxt)
 
     // ── the server ──
     nuxt.options.runtimeConfig.cmsHost = { id: options.host?.id ?? '', build: options.host?.build ?? '' }
@@ -395,6 +515,7 @@ export default defineNuxtModule<DesignsOptions>({
           ...(d.entry.colorMode ? { colorMode: d.entry.colorMode } : {}),
           appConfig: d.appConfig,
           publicFiles: d.publicFiles,
+          chunk: built.chunk[d.scan.id] ?? null,
           // Development: the design's own folder; a built server: its copy next to the server (see `compiled` below).
           publicDir: nuxt.options.dev ? (d.scan.publicDir ?? '') : d.scan.publicDir ? `designs/${d.scan.id}/public` : '',
         })},`),
@@ -420,6 +541,21 @@ export default defineNuxtModule<DesignsOptions>({
       }
       nitro.hooks.hook('rollup:before', (_nitro: unknown, config: { plugins?: unknown }) => {
         const plugins = (Array.isArray(config.plugins) ? config.plugins : [config.plugins].filter(Boolean)) as any[]
+        // Nitro's static handler (the first of the server) gets a wrapper that answers 404 for the files
+        // only some designs' sites may read (runtime/server/assets.ts).
+        plugins.unshift({
+          name: 'tinyzoo:design-static-guard',
+          transform(code: string, id: string) {
+            if (!/[\\/]nitropack[\\/]dist[\\/]runtime[\\/]internal[\\/]static\.mjs$/.test(id.replace(/\?.*$/, ''))) return null
+            if ((code.match(/export default eventHandler\(/g) ?? []).length !== 1) {
+              throw new Error('[tinyzoo] Nitro\'s static handler is not as the designs module expects (one `export default eventHandler(`); it cannot guard the designs\' files')
+            }
+            return {
+              code: `import { guardStatic as __tzGuardStatic } from ${JSON.stringify(join(runtime, 'server/assets'))}\n${code.replace('export default eventHandler(', 'const __tzStatic = eventHandler(')}\nexport default __tzGuardStatic(__tzStatic)\n`,
+              map: null,
+            }
+          },
+        })
         plugins.unshift({
           name: 'tinyzoo:design-server-scope',
           async transform(code: string, id: string) {
@@ -442,6 +578,24 @@ export default defineNuxtModule<DesignsOptions>({
           mkdirSync(dirname(to), { recursive: true })
           cpSync(d.scan.publicDir, to, { recursive: true })
         }
+        // Which of the shared public files belong to one design only (its chunk, the files only it needs,
+        // its stylesheets): the server answers 404 for them on other designs' sites (server/plugin.ts).
+        if (nuxt.options.dev || !Object.keys(built.roots).length) return
+        const publicDir = nitro.options.output.publicDir
+        const files = listFiles(publicDir)
+        const present = new Set(files)
+        const dir = nuxt.options.app.buildAssetsDir.replace(/^\/+|\/+$/g, '')
+        const refs = mergeRefs(built.refs, scanRefs(publicDir, files))
+        const designRoots: Record<string, string[]> = {}
+        for (const d of designs) {
+          const own = [...(built.roots[d.scan.id] ?? []), ...d.css.map((f) => cssNames.get(f)).filter(Boolean).map((f) => `${dir}/${f}`)]
+          designRoots[d.scan.id] = [...new Set(own)].filter((f) => present.has(f))
+        }
+        const { owners, warnings } = assetOwners({ refs, sharedRoots: built.shared.filter((f) => present.has(f)), designRoots })
+        for (const w of warnings) logger.warn(w)
+        mkdirSync(join(nitro.options.output.dir, 'designs'), { recursive: true })
+        writeFileSync(join(nitro.options.output.dir, 'designs', ASSET_OWNERS), JSON.stringify(owners))
+        logger.info(`${Object.keys(owners).length} of ${files.length} public files belong to one design (or two sharing a chunk), the rest are shared`)
       })
     })
 
@@ -459,7 +613,7 @@ export default defineNuxtModule<DesignsOptions>({
  * them, `@import 'tailwindcss'` scans the design's folder only, and an `@source` into a package's
  * folder under node_modules names the enclosure's copy of that package.
  */
-function cssPlugin(designs: Design[], nuxt: any): void {
+function cssPlugin(designs: Design[], nuxt: any): Map<string, string> {
   const files = new Map(designs.flatMap((d) => d.css.map((file) => [file, d] as const)))
   const emitted = new Map<string, string>()
   const designOfCssId = (id: string) => designs.find((d) => id === `\0${CSS_ID}${d.scan.id}`)
@@ -525,4 +679,5 @@ function cssPlugin(designs: Design[], nuxt: any): void {
       },
     }),
   })
+  return emitted
 }

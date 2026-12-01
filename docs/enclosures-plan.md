@@ -229,14 +229,14 @@ How each piece of 5.2 to 5.4 is carried:
 
 | Piece | How |
 |---|---|
-| Pages (5.2) | every design's pages are registered under `/_d/<id>/…` (names `<id>__tzd__<name>`); the router of a request (`router.options` `routes`, per app instance) keeps only its design's, without the prefix, plus tinyzoo's own (the admin). The design's own `router.options` (`scrollBehavior`, `routes`) applies to its pages. The design comes from the site on the server and from `<html data-tz-design>` in the browser. `/_d/**` is excluded from the sitemap. |
+| Pages (5.2) | every design's pages are registered under `/_d/<id>/…` (names `<id>__tzd__<name>`) so Nuxt's page scan finds their macros, but the shared `routes.mjs` holds none of them: each design's routes (its own addresses and names, no prefix) are a template made from Nuxt's own `routes.mjs` template and live in the design's chunk. The router of a request (`router.options` `routes`, awaited in Nuxt's router plugin) loads the design's chunk, then uses its routes plus tinyzoo's own (the admin). The design's own `router.options` (`scrollBehavior`, `routes`) applies to its pages. The design comes from the site on the server and from `<html data-tz-design>` in the browser. `/_d/**` is excluded from the sitemap. |
 | `app.vue`, `error.vue` | the enclosure's own root draws the design's `app.vue` (loaded before anything is drawn) or a plain layout and page; the same for the error page. |
-| Layouts | registered as `<id>--<name>`; a global route middleware gives a design's page its design's layout. |
+| Layouts | in the design's chunk, put into Nuxt's layout table as `<id>--<name>` when the design loads; a global route middleware (added then) gives a design's page its design's layout. |
 | Components, helpers | the kit's scoping, generalised: inside a design its component names (nested folders, Nuxt's naming), `Lazy…` names, `app/composables`, `app/utils`, and `~`, `@`, `~~`, `@@` are its own. `components/global` are registered as `<Id><Name>` (`AlphaBlockHero`); `<CmsBlocks>` puts the design's id in front (provided by the enclosure, nothing changes outside one). |
 | Share images | a design's `components/OgImage` is registered as nuxt-og-image registers a layer's. |
 | `app.config` | read at build time as data (functions refused), laid over the shared one per page in the browser and per request on the server, the way Nuxt merges a site's over its layers'. tinyzoo's own server reads go through `cmsAppConfig()`. |
 | Stylesheets (5.3) | each design's stylesheet is a file of its own, built with Tailwind scanning the design's folder only (`@import 'tailwindcss' source(<design>)`, a `@source` into `node_modules/<pkg>` points at the enclosure's copy), linked only on the design's pages. A design's blocks are registered by its own chunk (not as Nuxt's global components, which would put every design's component names in the shared entry). No prefetch hints for other designs' chunks or stylesheets: the build marks every chunk the shared entry cannot reach without going through a design (the design's own files, the chunks only they share, their stylesheets and libraries) as not prefetched or preloaded. |
-| App plugins, route middleware | wrapped: they run only when the page's design is theirs. Named route middleware keeps its name (two designs with the same name stop the build). |
+| App plugins, route middleware | in the design's chunk, not the entry. Three shared slots (`enforce` pre, none, post) run the design's plugins; its global middleware and named middleware are added to the app when the design loads (named ones are loaded with the chunk, not lazily). |
 | Server middleware, handlers | wrapped: run (or answer, else 404) only for the design's sites. |
 | Nitro plugins | the plugin gets the Nitro app with its hooks guarded: a hook runs only in the work of the design's sites. Using `nitroApp.h3App` or `router` fails at start with the file and the reason. |
 | `server/utils` | auto-imported in the design's own server files only (a Rollup pass before Nitro's own). |
@@ -308,6 +308,41 @@ the five build unchanged, with a warning for the robots marking options.
 Why the lockfile and the pinned versions: the first host build installed newer Vite, Rolldown and
 TypeScript than the sites run with, and the build broke (TypeScript 7 cannot be used by Vue's
 compiler). An enclosure must run what its sites were checked with.
+
+#### What a visitor of one site cannot learn about the others (the design's chunk and the guard)
+
+Goal: nothing the app sends to site A's address names another design (a customer's package name) or
+carries its code. How:
+
+- **One chunk per design.** The design's whole client part (routes, layouts, app plugins, route middleware,
+  global components, app.vue, error.vue, app.config, head, stylesheet addresses) is one module
+  (`#build/tz-enclosure/design-<id>.mjs`) that the browser's production build emits as an entry of its own
+  (`emitFile`, signature kept) and the build takes out of the manifest's entries. The shared entry
+  imports no design: its registry of designs (`#tz-enclosure/designs`) is empty in the browser build and
+  full only in the server bundle (and in `nuxt dev`).
+- **The server names the chunk.** The page says `<html data-tz-design="<id>" data-tz-chunk="/_nuxt/<hash>.js">`
+  and preloads the chunk and what it imports (`render:html`). `app/load.ts` imports it with a dynamic
+  `import(url)` before the router is made (it is awaited in the router options' `routes()`, and by the
+  designs plugin, whichever comes first), registers its layouts, middleware and plugin hooks, and the
+  rest of the page draws as before; hydration is unchanged.
+- **A file guard.** At build, a table `.output/designs/_assets.json` says which public file belongs to which
+  design: the build manifest's links (imports, stylesheets, assets) joined with the names found in the text
+  of every built file, then by reachability: what the shared entry reaches is shared; what only a design's
+  chunk reaches is that design's (a chunk two designs use is theirs two). Nitro's static handler is wrapped
+  when the server is built (a request hook cannot do it: h3 restores the path for every handler) and answers
+  404, as for any missing file, on another design's site or an unknown host. Shared files are served to all.
+  `ASSET_OWNERS` is written only for a production build.
+- **Checked** (five-design pilot): every public file fetched on every host: 104 to 116 answer 404 per host
+  (146 files belong to a design; 6 belong to all five, as only they use them), no 200 response names another
+  site's id, package name, name or phone number; the black-box probe, robots.txt, sitemap, llms.txt,
+  `/_payload.json`, `/__nuxt_error`, islands, og routes, 404 pages, latest.json and the builds' meta are clean.
+  Every address in a page's links answers 200 on its own host.
+- **What can still be learned.** That the app is a shared one: the entry's size and its shared chunks (437 of
+  583 files are shared), the six files only designs use, response times, and the typefaces and font faces of
+  every design (inlined into every page, see 10.8). The number of designs is not served: other designs'
+  files answer exactly as a missing file does, so a guess of a hash gives nothing. A design with a very
+  small or unique shared chunk is not distinguishable either. Route-rule `noScripts` pages of a design
+  (not used by the pilots) would be missing from the shared list Nuxt keeps for the manifest.
 
 ### 10.3 Models may carry different plugins
 

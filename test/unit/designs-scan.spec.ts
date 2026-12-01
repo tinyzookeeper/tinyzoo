@@ -4,8 +4,8 @@ import { dirname, join } from 'node:path'
 import MagicString from '../../packages/cms/node_modules/magic-string'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
-  appPluginCode, checkDesigns, codeProblems, componentName, guardCode, handlerRoute, pascalId, rewriteAliases,
-  rewriteComponents, routeMiddlewareCode, scanDesign, scanPages, serverPluginCode,
+  checkDesigns, codeProblems, componentName, guardCode, handlerRoute, pascalId, rewriteAliases,
+  rewriteComponents, scanDesign, scanPages, serverPluginCode,
 } from '../../packages/cms/designs/scan'
 
 // The designs module's build-time reading of a design's folder (packages/cms/designs/scan.ts):
@@ -439,20 +439,5 @@ describe('the generated code', () => {
     expect(code).toContain('from "/pkg/designs/runtime/server/state"')
     expect(code).toContain('import plugin from "/d/server/plugins/p.ts"')
     expect(code).toContain('designNitroApp(nitroApp, "alpha", "/d/server/plugins/p.ts")')
-  })
-
-  it('an app plugin runs only for its design', () => {
-    const code = appPluginCode('alpha', { file: '/d/app/plugins/a.client.ts', name: 'a', mode: 'client' }, runtime)
-    expect(code).toContain('from "/pkg/designs/runtime/app/state"')
-    expect(code).toContain('import plugin from "/d/app/plugins/a.client.ts"')
-    expect(code).toContain('name: "tz-design:alpha:a"')
-    expect(code).toContain('!== "alpha") return')
-  })
-
-  it('a route middleware runs only for its design', () => {
-    const code = routeMiddlewareCode('alpha', '/d/app/middleware/m.global.ts', runtime)
-    expect(code).toContain('from "/pkg/designs/runtime/app/state"')
-    expect(code).toContain('import middleware from "/d/app/middleware/m.global.ts"')
-    expect(code).toContain('currentDesignId() !== "alpha"')
   })
 })
