@@ -340,7 +340,7 @@ leaves the key out counts as different from one that sets it):
 | `linkChecker`, `skewProtection` | (b) | build or development tools: off when any design turns one off (`false` or `{ enabled: false }`), else (c) |
 | `sitemap`, `seo`, `schemaOrg`, `image` | (c) | read once by the module, not per site (lists, identity, image providers would reach every site) |
 | `robots.sitemap` | (b) | paths on the site's own address (`/sitemap.xml`); an absolute address stops the build |
-| `robots.header`, `robots.robotsDisabledValue` | module default, with a warning | they only say how a site that is not indexed is marked; whether a site is indexed comes from the site, not its design |
+| `robots.header`, `robots.robotsDisabledValue` | kept when every design sets the same (always in a one-site build); otherwise the module default, with a warning | they only say how a site that is not indexed is marked; whether a site is indexed comes from the site, not its design |
 | `robots` (the rest, e.g. `blockNonSeoBots`) | (c) | the module reads them from the process's settings, not the request's |
 | `ui.fonts` | off only when every design turns it off | it only installs @nuxt/fonts; a design that turns it off brings its own font setup, which still works with it on |
 | `ui` (the rest, but `theme.colors`) | (c) | changes how the shared build draws every site |

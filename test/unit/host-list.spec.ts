@@ -236,6 +236,12 @@ describe('mergeDesignOptions', () => {
     expect(m.warnings.join('\n')).toMatch(/robots\.header of "alpha" is not used/)
     expect(m.warnings.join('\n')).toMatch(/robots\.robotsDisabledValue of "beta" is not used/)
     expect(() => mergeDesignOptions([design('alpha', { robots: { sitemap: ['https://a.example/sitemap.xml'] } })], host)).toThrow(/robots\.sitemap of "alpha"/)
+    // One design (a site alone), or designs that agree: its marks are kept.
+    const one = mergeDesignOptions([design('alpha', { robots: { header: false, robotsDisabledValue: 'noindex, nofollow' } })], host)
+    expect(one.options.robots).toEqual({ header: false, robotsDisabledValue: 'noindex, nofollow' })
+    expect(one.warnings.join('\n')).not.toMatch(/robots\./)
+    const agree = mergeDesignOptions([design('alpha', { robots: { header: false } }), design('beta', { robots: { header: false } })], host)
+    expect(agree.options.robots).toEqual({ header: false })
     expect(() => mergeDesignOptions([design('alpha', { robots: { blockNonSeoBots: true } }), design('beta', {})], host)).toThrow(/robots\.blockNonSeoBots/)
   })
 

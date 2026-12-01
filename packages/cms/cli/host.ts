@@ -376,17 +376,24 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
   const robotsOf = (n: Record<string, any>) => (isObject(n.robots) ? n.robots : {})
   // `sitemap` lists paths on the site's own address, so the build lists them all (an absolute address
   // would name one site on every site's robots.txt: refused). `header` and `robotsDisabledValue` only say
-  // how a site that is not to be indexed is marked; an enclosure keeps the module's defaults for every
-  // site (whether a site is indexed comes from the site, not its design) and says so.
+  // how a site that is not to be indexed is marked (whether a site is indexed comes from the site, not its design).
   const PER_SITE_ROBOTS = ['disallow', 'sitemap', 'header', 'robotsDisabledValue']
   const robotsRest = mergeSame('robots', all('robots', (n) => (isObject(n.robots) ? Object.fromEntries(Object.entries(n.robots).filter(([k]) => !PER_SITE_ROBOTS.includes(k))) : n.robots)))
   const disallow = union(designs.map((d) => asList(robotsOf(d.nuxt).disallow)))
   const sitemaps = union(designs.map((d) => asList(robotsOf(d.nuxt).sitemap)))
   for (const d of designs) {
     for (const path of asList(robotsOf(d.nuxt).sitemap) ?? []) if (typeof path !== 'string' || !path.startsWith('/')) throw new HostError(`robots.sitemap of "${d.id}" names ${stable(path)}; in an enclosure it must be a path on the site's own address (like /sitemap.xml).`)
-    for (const key of ['header', 'robotsDisabledValue']) if (robotsOf(d.nuxt)[key] !== undefined) warnings.push(`robots.${key} of "${d.id}" is not used in an enclosure: every site gets the module's default.`)
   }
-  if ((isObject(robotsRest) && Object.keys(robotsRest).length) || disallow.length || sitemaps.length) options.robots = { ...(isObject(robotsRest) ? robotsRest : {}), ...(sitemaps.length ? { sitemap: sitemaps } : {}), ...(disallow.length ? { disallow } : {}) }
+  // `header` and `robotsDisabledValue` are kept when every design sets the same (a build of one design, a site
+  // alone, always does); otherwise every site gets the module's default, and the build says so.
+  const robotsMarks: Record<string, unknown> = {}
+  for (const key of ['header', 'robotsDisabledValue']) {
+    const values = designs.map((d) => robotsOf(d.nuxt)[key])
+    if (values.every((v) => v === undefined)) continue
+    if (values.every((v) => v !== undefined && stable(v) === stable(values[0]))) robotsMarks[key] = values[0]
+    else for (const d of designs) if (robotsOf(d.nuxt)[key] !== undefined) warnings.push(`robots.${key} of "${d.id}" is not used in an enclosure whose designs do not all set the same: every site gets the module's default.`)
+  }
+  if ((isObject(robotsRest) && Object.keys(robotsRest).length) || disallow.length || sitemaps.length || Object.keys(robotsMarks).length) options.robots = { ...(isObject(robotsRest) ? robotsRest : {}), ...robotsMarks, ...(sitemaps.length ? { sitemap: sitemaps } : {}), ...(disallow.length ? { disallow } : {}) }
 
   const cms = pick('cms')
   if (cms.length) {
