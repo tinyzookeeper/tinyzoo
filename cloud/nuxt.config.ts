@@ -42,6 +42,9 @@ export default defineNuxtConfig({
     // NUXT_RESERVED_SLUGS: names no new website may take, separated by commas, on top of the
     // built-in ones (shared/slug.ts): the names under the sites' domain that lead somewhere else.
     reservedSlugs: '',
+    // NUXT_OPERATOR_TOKEN: the bearer token of the operator's routes (/api/operator/**: sites in
+    // enclosures). Empty (the default): those routes answer 404. 32+ characters.
+    operatorToken: '',
     // NUXT_MIGRATIONS_DIR: a folder of SQL migrations to use instead of the bundled ones.
     migrationsDir: '',
     // NUXT_MAX_SITES_PER_USER
@@ -102,6 +105,13 @@ export default defineNuxtConfig({
       domainTarget: '',
       // NUXT_HOSTING_IMPORT_MAX_MB: the largest archive of a website that is taken in (default 2048).
       importMaxMb: '',
+      // Enclosures: shared apps built with `tinyzoo host build`, reading their site directory from
+      // the table tenant_sites (server/hosting/enclosures.ts, shared/enclosures.ts).
+      enclosures: {
+        // NUXT_HOSTING_ENCLOSURES_BUILDS: the folder with one host build per enclosure (<dir>/<enclosure id>):
+        // a site moves in only after that build's own tinyzoo has checked its database.
+        builds: '',
+      },
       pushbase: {
         // NUXT_HOSTING_PUSHBASE_TEMPLATES_DIR: a folder with one standalone project per template (<dir>/<template id>).
         templatesDir: '',

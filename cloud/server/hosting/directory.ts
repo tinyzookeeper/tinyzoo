@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { decryptSiteRow, encryptSiteRow, isDirectorySecret } from '../../shared/directorySecret'
+import { rowsInTheWay } from '../../shared/enclosures'
 import { parseSharedDirectory, sharedDirectoryText, sharedReaderRole, sharedReaderUrl, sqlLiteral, type SharedSiteRow } from '../../shared/sharedHosting'
 import { quoteIdent } from '../../shared/slug'
 import { HostingError } from './types'
@@ -101,6 +102,20 @@ function seal(before: Read, after: SharedSiteRow[], key: string): { list: Shared
   return { list: [...list, ...before.closed.filter((r) => !kept.has(r.id))], written, removed }
 }
 
+/** The rows a change writes anew (new, or different from what was there). */
+function writtenRows(before: Read, rows: SharedSiteRow[]): SharedSiteRow[] {
+  return rows.filter((row) => {
+    const was = before.plain.find((r) => r.id === row.id)
+    return !was || !same(was, row)
+  })
+}
+
+/** A written row whose id or host name is another row's is refused, before anything is stored (shared/enclosures.ts, `rowsInTheWay`). */
+function refuseRowsInTheWay(rows: SharedSiteRow[], written: SharedSiteRow[], otherApps: { id: string; app: string; row: Record<string, unknown> }[]): void {
+  const problems = rowsInTheWay(written as any, rows, otherApps)
+  if (problems.length) throw new HostingError('start_failed', `the site directory refuses the change: ${problems.join('; ')}`)
+}
+
 // ── a file ──────────────────────────────────────────────────────────────────────
 
 // One writer at a time, and the file is read again inside the turn: two sites made at the
@@ -122,6 +137,7 @@ function fileDirectory(opts: DirectoryOptions): SiteDirectory {
         const missing = !existsSync(file)
         const before = read()
         const { rows, changed } = change(before.plain)
+        refuseRowsInTheWay(rows, writtenRows(before, rows), [])
         const after = seal(before, rows, opts.key)
         const rewrite = after.written.length > 0 || after.removed.length > 0
         if (changed || missing || rewrite) writePrivate(file, sharedDirectoryText(after.list))
@@ -148,7 +164,7 @@ function fileDirectory(opts: DirectoryOptions): SiteDirectory {
  * encrypted with the app's other state (app.json). When that was lost the role gets a new
  * password: a process that still runs keeps its open connection, and the next start uses the new one.
  */
-async function ensureReader(role: string, known: DirectoryReader | undefined): Promise<{ reader: DirectoryReader; password: string }> {
+export async function ensureReader(role: string, known: DirectoryReader | undefined): Promise<{ reader: DirectoryReader; password: string }> {
   const pool = usePool()
   const ident = quoteIdent(role)
   const { rows: [db] } = await pool.query<{ name: string }>('select current_database() as name')
@@ -196,6 +212,8 @@ function tableDirectory(opts: DirectoryOptions): SiteDirectory {
         await client.query('select pg_advisory_xact_lock(hashtext($1))', [`tinyzoo-cloud:directory:${opts.appId}`])
         const before = await read(client)
         const { rows, changed } = change(before.plain)
+        const others = (await client.query('select id, template as app, row from tenant_sites where template <> $1', [opts.appId])).rows
+        refuseRowsInTheWay(rows, writtenRows(before, rows), others)
         const after = seal(before, rows, opts.key)
         for (const id of after.written) {
           const row = after.list.find((r) => r.id === id)!

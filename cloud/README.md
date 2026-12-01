@@ -98,6 +98,8 @@ With `NUXT_MAIL_TRANSPORT=log` (the default) e-mails are printed to the server l
 | `NUXT_HOSTING_SHARED_SESSION_COOKIE` | another name for the sites' session cookie, such as `__Host-tinyzoo` (default: empty, tinyzoo's own name). An app's process gets it as `NUXT_SESSION_NAME` the next time the driver starts it |
 | `NUXT_HOSTING_SHARED_DIRECTORY` | where the shared driver keeps the site directory: `file` (default: `sites.json` in each app's folder) or `postgres` (the table `tenant_sites` in the cloud's own database) |
 | `NUXT_HOSTING_SHARED_DIRECTORY_KEY` | encrypts every secret in the site directory, 32+ characters. Required for `postgres`; with `file` it is optional, and without it the file holds the secrets in plain text. Keep it: the process of each app is given it, and a new one makes the stored rows unreadable until they are written again |
+| `NUXT_HOSTING_ENCLOSURES_BUILDS` | the folder with one host build per enclosure (`<folder>/<enclosure id>`, as `tinyzoo host build` wrote it). A site moves into an enclosure only after that build's own tinyzoo has checked its database ("Sites in an enclosure" below) |
+| `NUXT_OPERATOR_TOKEN` | the bearer token of the operator's routes (`/api/operator/**`), 32+ characters. Empty (the default): those routes answer 404 |
 | `NUXT_HOSTING_DOMAIN_TARGET` | where a customer's own domain must lead before it is used: a host name (the target of a CNAME) and/or IP addresses, separated by commas. Without it no domain is ever verified in production |
 | `NUXT_HOSTING_IMPORT_MAX_MB` | the largest archive of a website that is taken in (default 2048) |
 | `TINYZOO_PG_DUMP`, `TINYZOO_PG_RESTORE`, `TINYZOO_PSQL` | the Postgres tools `tinyzoo backup` and `restore` use when a website is moved; handed on to tinyzoo's command line as they are. Unset: the tools on the `PATH`. `scripts/pg-tools` has wrappers that run them inside a Postgres container (`TINYZOO_PG_CONTAINER`) |
@@ -234,6 +236,30 @@ What the shared driver does not do yet:
 **The reader.** An app's process reads the table as a Postgres role of its own, `<prefix>_reader_<app id>`, which the driver makes once: it may sign in, connect to the cloud's database and `SELECT` from `tenant_sites`, and nothing else. It cannot write the table, read another table of the cloud, or connect to a site's database. The right is on the whole table: a reader could read the rows of the other app too (the secrets in them are encrypted), and its process asks only for its own app's. Its password is random and kept, encrypted with `NUXT_CLOUD_SECRET`, in the app's `app.json`.
 
 **What an app's process is given.** Its environment and command line hold no secret of any site: those are in the rows. Three things in its environment are the process's own secrets, and are passed there on purpose: the directory key (`NUXT_CMS_TENANCY_KEY`), with `postgres` the reader's address with its password (`NUXT_CMS_TENANCY_DATABASE_URL`, beside `NUXT_CMS_TENANCY_TEMPLATE`), and the token of its own status route (`NUXT_CMS_TENANCY_OPERATOR_TOKEN`: the driver asks `GET /api/health/sites` what the process serves, to know when a change is in effect). With `file` it gets `NUXT_CMS_TENANCY_FILE` instead of the reader's address. Whoever can read that process's environment can read every row of its app.
+
+#### Sites in an enclosure (experimental)
+
+An enclosure is a shared app built with `tinyzoo host build` from the designs of custom sites (`docs/enclosures-plan.md`). Its process reads its rows from the same table, `tenant_sites`, with the enclosure's id in the column `template`. The account app is the only writer of the table, and it moves a site in exactly as `tinyzoo host add-site` does with a JSON directory: the row and every check are tinyzoo's own (`tinyzoo/host-move`, `packages/cms/cli/host-move.ts`), not a copy. They are:
+
+- the id and the host names are no other site's in the whole table, the cloud's own apps included;
+- the enclosure's build carries the site's design;
+- the site's database is exactly what that build expects, as the build's own tinyzoo sees it: nothing pending, nothing it does not know, nothing out of order, no upgrade step of a newer tinyzoo;
+- the site's database user may run tinyzoo's migration step, which needs `CREATE` on the database at every start;
+- the files' folder is there;
+- the row has a status token and a place for files.
+
+The routes are for whoever runs the platform: they take `Authorization: Bearer <NUXT_OPERATOR_TOKEN>`, read no cookie, and are a **dry run unless `dryRun: false`**. A failed check answers 422 with the reasons, and nothing is written.
+
+| Route | |
+|---|---|
+| `POST /api/operator/enclosures/:id/reader` | the enclosure's environment for its directory: `NUXT_CMS_TENANCY_DATABASE_URL` (a role that may read `tenant_sites` and nothing else), `NUXT_CMS_TENANCY_TEMPLATE`, `NUXT_CMS_TENANCY_KEY`. Made once and shown once; `rotate: true` sets a new password |
+| `GET /api/operator/enclosures/:id/sites` | its rows, passwords and secrets shown by their length only |
+| `POST /api/operator/enclosures/:id/sites` | move a site in: `{ id, design?, env, hosts?, alsoHosts?, publicUrl?, public?, allowMigrate?, dryRun? }`, where `env` is the environment the site runs alone with. Answers what passed, what to know, what stops it, and the row (masked) |
+| `POST /api/operator/enclosures/:id/sites/:site/remove` | take the row out (the enclosure answers 404 for its hosts), or mark it moved with `movedTo` |
+
+Each enclosure's rows are encrypted with a key of its own, made from `NUXT_HOSTING_SHARED_DIRECTORY_KEY` and its id. The reader of an enclosure sees the other rows of the table, but it cannot open their secrets, and the cloud's own apps cannot open its rows. An enclosure's id cannot be one of the cloud's own apps (`templates`, `basic`). The enclosure's process takes a change up within about a second (it looks every second).
+
+The cloud's own apps go through the same check of ids and host names whenever the shared driver writes a row. Without it, a row under an id that another app holds would be taken over, and a host name listed twice stops a process from reading its directory.
 
 #### Custom domains
 
