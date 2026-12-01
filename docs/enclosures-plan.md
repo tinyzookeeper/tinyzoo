@@ -312,8 +312,10 @@ payload (the router is made before the payload is read). Nothing else.
   and `host-build.lock.yaml`, the lockfile the next build starts from. The first build starts from
   the first design's lockfile, and the packages every design names are pinned to the version the
   designs were checked with when they agree.
-- Merging the designs' module options: font families united (a family named twice gets the union of
-  weights and subsets), icon lists united with every design's folder scanned, `ogImage.fontSubsets`
+- Merging the designs' module options: font families united for the build (a family named twice gets
+  the union of weights and subsets; each design's own stylesheets still get the faces it declares, 10.14),
+  icon lists united with every design's folder scanned (the icon server bundle stays on unless every
+  design turns it off), `ogImage.fontSubsets`
   united, equal-or-error for tinyzoo's own `cms` options, and the settings the build holds once decided
   per key (the table below); first-wins with a warning remains only for `fonts` and `icon` options other than
   the ones named above.
@@ -500,7 +502,7 @@ the owner to apply in its repository):
   nuxt-og-image reads one app-wide stylesheet and the app's own `public/`; a share-image component
   that takes its typeface from Tailwind classes or a logo from `public/` needs the design's
   stylesheet and public folder handed to it per design.
-- **A typeface named by two designs is merged** (the host list holds one `fonts.families` entry per
+- **(Done in 10.14: each design's stylesheets get its own faces.)** **A typeface named by two designs is merged** (the host list holds one `fonts.families` entry per
   name, with the union of the designs' weights, styles and subsets): each design's stylesheet now holds
   its own faces and fallback faces of it, but the weights and styles are still the union (a weight
   only one design uses is declared in both stylesheets, never loaded unless used). The arrow after
@@ -658,6 +660,121 @@ block to template pages too.
   page's settings (30 KB on a template page of the mixed host), the SEO modules of the pilots on
   template pages. Per-site plugin settings in the page, and SEO modules per design, are not built.
 - Not tried: `nuxt dev` of the one app after the switch, the Dockerfile of a host with templates.
+
+### 10.14 One set of versions, typefaces per design, per-site extras
+
+Built 2026-12-01 on `feat/enclosures`, local only. The three open points of 10.11 that made the mixed
+host's pictures differ.
+
+**One set of tool versions.** The templates now use what the client designs use: Nuxt UI 4.13.1 (was
+4.9.0), Tailwind 4.3.5 (was 4.3.1), fontaine 1.1.0 and fontless 1.4.0 (were 1.0.3 and 1.3.4), lucide
+icons 1.2.155 (was 1.2.114). fontaine and fontless come with the one install of @nuxt/fonts the whole
+repository shares, so the website, Keeper and the account move with them. Vite 8.4 and Nitro 2.14
+(the host) against 8.3.8 and 2.13.6 (the workspace) still differ: they come with Nuxt's own install,
+and moving them moves every app; no picture depends on them.
+
+The one app's new pictures against the old references (376): 361 identical, 13 within the tolerance,
+2 failing, both from fontaine 1.1: a fallback face now has its family's unicode range, so a glyph the
+family lacks is drawn by the next font in the stack, not by the metric-matched Arial face (Studio
+Tabule's arrows, Salon Zrcadlo's dots between brand names; the same cause as E's arrows in 10.8). The
+icon set adds three (Medical Ciferník's door, Shop Na háčku's icon). Nothing else changed.
+
+**Typefaces per design** (`designs/fonts.ts`, `fontsPerDesign`). A design's entry carries its own
+`fonts` options (the host build passes the design's, the kit a template's), and while @nuxt/fonts
+works on a stylesheet it sees only the families of the design that stylesheet belongs to, exactly as
+declared: weights, styles, subsets, provider or files, Google axes. A family the design does not
+declare is not there, as in its own build. How: @nuxt/fonts looks a family up by name
+(`families.filter(...)`) each time a stylesheet uses it; its stylesheet pass runs inside a context that
+names the stylesheet's designs, and the list answers for them. Which designs a stylesheet belongs to:
+those that list it (a shared one), the design whose folder it is in, the designs that extend the layer
+it is in; none for the app's own and tinyzoo's.
+
+- A stylesheet several designs share, or none owns, that uses a family those designs declare
+  differently stops the build, with the family, the designs and the file. So does a build whose
+  @nuxt/fonts has no stylesheet pass, or does not read the list it is given (a newer @nuxt/fonts).
+  Neither happens with the 25 designs.
+- Google's answers are cached per provider setting (unifont files them under a hash of the provider's
+  options), and Google does not always answer the same files. So the provider keeps the union of the
+  designs' variable axes exactly as before, and a design whose axes for a family differ from it (or that
+  has none) gets its own on that family. A first try moved all axes to the families: every family was
+  fetched again, Google sent newer files for some, and 19 of the one app's pictures changed. Kept as a rule.
+- Share images: nuxt-og-image keeps one set of faces per family name (the last one resolved), so a
+  family two designs declare differently is drawn in a share image with one of their sets. Not
+  checked with pictures; share images are 10.8's open point anyway.
+- In the one app too, each template now gets its own faces (Wedding's Magazín: Hanken Grotesk 400 and
+  500, static, where the merge gave all three templates that name it the variable 400 to 700). Its
+  pictures against the new references: 376, 374 identical, 2 within the tolerance, none failing.
+
+**Per-site extras.** In a multi-model build a page carries the plugin settings of its own site only
+(`pluginsConfigOn` in `shared/plugin-sites.ts`, applied per request by tinyzoo's site plugin): the menu
+items, field renderers, home cards, entry panels and texts of plugins its model lacks are left out of the
+page's public config. In an enclosure the page output of the SEO module (`designs/modules.ts`: the
+packages nuxt-schema-org and nuxt-seo-utils, brought by `@nuxtjs/seo` or listed alone) reaches only
+the sites of designs that list it (`modules` in a design's entry, filled in by the host build): their
+app plugins run on those designs' pages, their Nitro plugins' hooks and their server handlers act for
+those sites (404 or skipped elsewhere). Which designs have which is in the server's bundle only; the
+server says in the page's state which of these modules are on for it (a first build put the design ids
+in the shared chunk of the wrapped plugins: caught by the file sweep, fixed). The icon server bundle
+stays on unless every design turns it off (a client turned it off to keep its icons out of the icon API;
+for the build that sent the templates' icons from their content to the API, a newer drawing).
+
+**Pictures** (the shared font folder, the kept databases; template clock at Wednesday 9.40; the client
+pictures with the browser's clock at a Tuesday 10.00, as the references were taken in opening hours).
+
+- The one app, new versions, against the old references: 2 failing (fontaine) and 3 (icons), see above.
+- The one app with all three changes against the new references: 376, 374 identical, 2 within the
+  tolerance, 0 failing.
+- The mixed host's template pictures against the one app: 376 of 376 identical.
+- The mixed host's client pictures against their references (the five-client enclosure): 27, 22
+  identical, 5 failing, all E's cookie banner title. E declares Hanken Grotesk 400, 500 and 600; the
+  title asks for 700. The five-client enclosure gave E B's real 700 (the old merge); now E's own build and
+  the mixed host both make the bold from 600, the same to the pixel in that place (checked against E's
+  standalone picture). A's and C's pictures are identical again.
+
+**Leaks.** The full sweep of 10.11 on the build with all three changes but the icon rule (every public
+file on one site of each of the 25 designs): every file answers as the table of owners says; the only
+entries are the `/_d/<id>/` 404 pages that repeat the asked path, as before. It caught the ids in the
+shared chunk (above). The icon rule changes no file's owner; the five-client probe on the final build
+gives exactly what it gave in 10.11. From now on the sweep runs on a sample (two templates and the five
+clients).
+
+**Numbers** (same machine, one build or server at a time; 10.11's method):
+
+| | One app (10.11) | Mixed host (10.11) | One app now | Mixed host now |
+|---|---|---|---|---|
+| Build (`nuxt build`, warm font folder) | 49.7 s | 55.9 s | 54.6 s | 59.9 s |
+| Peak memory of a build | 5.7 GB | 5.8 GB | 4.5 GB | 4.3 GB |
+| Sites served | 52 | 57 | 52 | 57 |
+| Memory 30 s after start | 215 MB | 342 MB | 390 MB | 314 MB |
+| Memory after the warm-up | 1 293 MB | 1 135 MB | 1 251 MB | 1 089 MB |
+| Memory 60 s later | 1 156 MB | 770 MB | 100 MB | 684 MB |
+| First answer of a site (median, max) | 176, 405 ms | 209, 416 ms | 178, 383 ms | 206, 683 ms |
+| Template home page, 200 in a row (median of the sites' median / 95th) | 83.0 / 95.8 ms | 114.7 / 127.5 ms | 86.8 / 98.2 ms | 114.4 / 131.1 ms |
+| Template home page (HTML, median) | 153 KB | 189 KB | 158 KB | 160 KB |
+
+The clients in the mixed host answer as before (A 24.7, B 50.7, C 28.2, D 60.3, E 133.7 ms, median of
+200). Memory readings of one process vary by a few hundred MB between runs (10.6; the one app's 100 MB
+60 s later is the system taking pages back, not the process being small).
+
+- **Size: met within 2.2 KB.** A template page in the mixed host is 2.2 KB bigger than in the one app
+  (was 36 KB): no clients' plugin texts, no schema.org block, no canonical or og:url. What is left: about
+  400 bytes of public config the clients' modules add (`seo-utils`, `nuxt-robots` versions and options),
+  prefetch links to the consent and analytics admin chunks (their components are global), and an
+  `og:type` tag and an absolute `og:image` address, which come from a module every design has (not the two
+  scoped packages; not traced yet).
+- **Speed: not met.** A template page answers in a median 114 ms in the mixed host and 87 ms in the one
+  app, the same gap as before the changes (114.7 against 83.0). So the texts and the SEO output were not
+  what made it slower. Not traced yet; candidates are the clients' modules' per-request server work that
+  every site goes through (robots and site config, link checker, the client plugins' guarded hooks) and the
+  larger server bundle.
+
+**Open.**
+
+- A template page is still slower in the mixed host (above).
+- Vite and Nitro versions differ between the workspace and a host (above).
+- Share images of a family two designs declare differently (above).
+- The client picture script has no clock of its own; it got one for this run (`page.clock`), the
+  references did not, so a run outside the clients' opening hours differs in their "open now" lines.
 
 ### 10.9 Decisions taken while he slept
 
