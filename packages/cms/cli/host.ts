@@ -925,6 +925,17 @@ export function siteHostList(id: string, tinyzoo: string, designPackage: string)
   return { format: 'tinyzoo-host', version: 1, id, tinyzoo, designs: [{ id, package: designPackage }] }
 }
 
+/**
+ * The tinyzoo a site's own build uses, for its one-site list: a `file:` tarball the site's package.json
+ * names (a build before a release, whose version number is the released one's) as an absolute spec;
+ * otherwise the installed version.
+ */
+export function siteTinyzooSpec(pkg: Record<string, any>, site: string, installedVersion: string): string {
+  const spec = String(pkg?.dependencies?.tinyzoo ?? pkg?.devDependencies?.tinyzoo ?? '')
+  if (spec.startsWith('file:')) return `file:${resolve(site, spec.slice(5))}`
+  return installedVersion
+}
+
 /** Does this .gitignore keep `.tinyzoo-host` out of git? (A line naming the folder, with or without slashes, or `.tinyzoo-host*`.) */
 export function gitignoreLists(text: string | undefined): boolean {
   return (text ?? '').split(/\r?\n/).some((l) => /^\/?\.tinyzoo-host\*?\/?$/.test(l.trim()))
@@ -945,7 +956,7 @@ export async function hostSite(args: HostBuildArgs, io: HostIo): Promise<void> {
   if (!tinyzoo) {
     const own = join(site, 'node_modules', 'tinyzoo', 'package.json')
     if (!existsSync(own)) throw new HostError(`tinyzoo is not installed in ${site} (no node_modules/tinyzoo): install the site, or pass --tinyzoo <version | file:spec>.`)
-    tinyzoo = String(readJson(own).version)
+    tinyzoo = siteTinyzooSpec(readJson(pkgFile), site, String(readJson(own).version))
   }
 
   const base = join(site, SITE_HOST_FOLDER)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DesignPackError, designIdOf, designPackageJson, extractCarried, siteOverrides, workspaceOverrides } from '../../packages/cms/cli/design-pack'
-import { HostError, gitignoreLists, lockResolution, mergeDependencies, mergeDesignOptions, mergeOverrides, renderAppPackageJson, npmrcFor, parseHostArgs, parseHostList, portableEntry, siteHostList, readDesignMeta, renderCmsConfig, renderNuxtConfig, tokenVariable, type DesignInput } from '../../packages/cms/cli/host'
+import { HostError, gitignoreLists, lockResolution, mergeDependencies, mergeDesignOptions, mergeOverrides, renderAppPackageJson, npmrcFor, parseHostArgs, parseHostList, portableEntry, siteHostList, siteTinyzooSpec, readDesignMeta, renderCmsConfig, renderNuxtConfig, tokenVariable, type DesignInput } from '../../packages/cms/cli/host'
 
 const list = (over: Record<string, unknown> = {}) => ({
   format: 'tinyzoo-host', version: 1, id: 'clients', tinyzoo: '1.18.0',
@@ -415,6 +415,12 @@ describe('lockResolution', () => {
 })
 
 describe('host build --site', () => {
+  it('names the tarball the site installs, not the registry version of the same number', () => {
+    expect(siteTinyzooSpec({ dependencies: { tinyzoo: 'file:../packs/tinyzoo-1.17.0.tgz' } }, '/w/site', '1.17.0')).toBe('file:/w/packs/tinyzoo-1.17.0.tgz')
+    expect(siteTinyzooSpec({ devDependencies: { tinyzoo: 'file:/abs/t.tgz' } }, '/w/site', '1.17.0')).toBe('file:/abs/t.tgz')
+    expect(siteTinyzooSpec({ dependencies: { tinyzoo: '^1.17.0' } }, '/w/site', '1.17.2')).toBe('1.17.2')
+    expect(siteTinyzooSpec({}, '/w/site', '1.17.0')).toBe('1.17.0')
+  })
   it('reads --site with and without a folder', () => {
     expect(parseHostArgs(['--site'])).toMatchObject({ site: '', build: true, packageManager: 'pnpm' })
     expect(parseHostArgs(['--site', '../alpha', '--no-build'])).toMatchObject({ site: '../alpha', build: false })

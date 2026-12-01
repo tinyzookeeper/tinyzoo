@@ -1158,8 +1158,9 @@ multi mode. Self-hosters keep the plain `nuxt build` of the site's repository, u
 **Building it.** `tinyzoo host build --site [<site folder>] [--tinyzoo <version | file:spec>]`
 (ebb2ad95) packs the site as a design (`design pack`), writes the host list of that one design to
 `<site>/.tinyzoo-host/<id>.host.json` and builds it into `<site>/.tinyzoo-host/<id>/`. The list names
-the tinyzoo installed in the site (the CLI that runs is that one, as 10.13 asks); `--tinyzoo` names
-another (a tarball before a release). The plain `tinyzoo host build <that list>` builds into the same
+the tinyzoo installed in the site (the CLI that runs is that one, as 10.13 asks), or the `file:` tarball
+the site's package.json names (a tarball before a release carries the released version number, so the
+number alone would install the registry's); `--tinyzoo` names another. The plain `tinyzoo host build <that list>` builds into the same
 folder again. The command says so when the site's `.gitignore` does not list `.tinyzoo-host`. The build
 folder is a complete Docker build context (the patch of 10.13, ff99ece3): every `file:` tarball is
 copied into its `packs/`, and the Dockerfile is the one tried in 10.13.
