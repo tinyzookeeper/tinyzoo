@@ -23,5 +23,5 @@ export function cmsAsksForFile(pathname: string): boolean {
   return FILE_ENDING.test(name)
 }
 
-/** The 404 a missing file gets: short, plain, the same on every site. */
-export const CMS_MISSING_FILE = { status: 404, text: 'Not found', type: 'text/plain; charset=utf-8' } as const
+/** The 404 a missing file gets: short, plain, the same on every site. A browser must not read it as anything but text. */
+export const CMS_MISSING_FILE = { status: 404, text: 'Not found', type: 'text/plain; charset=utf-8', headers: { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' } } as const

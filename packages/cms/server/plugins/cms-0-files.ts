@@ -18,7 +18,7 @@ import { CMS_MISSING_FILE, cmsAsksForFile } from '../../shared/missing-files'
 function plainMissing(event: any): void {
   const res = event.node.res
   res.statusCode = CMS_MISSING_FILE.status
-  res.setHeader('content-type', CMS_MISSING_FILE.type)
+  for (const [name, value] of Object.entries(CMS_MISSING_FILE.headers)) res.setHeader(name, value)
   res.removeHeader?.('cache-control')
   res.end(event.method === 'HEAD' ? undefined : CMS_MISSING_FILE.text)
 }
@@ -58,7 +58,7 @@ export default defineNitroPlugin((nitroApp) => {
       statusCode: CMS_MISSING_FILE.status,
       statusMessage: 'Not Found',
       body: event.method === 'HEAD' ? '' : CMS_MISSING_FILE.text,
-      headers: { 'content-type': CMS_MISSING_FILE.type },
+      headers: { ...CMS_MISSING_FILE.headers },
     }
   })
 })

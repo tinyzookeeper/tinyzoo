@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cmsAsksForFile } from '../../packages/cms/shared/missing-files'
+import { CMS_MISSING_FILE, cmsAsksForFile } from '../../packages/cms/shared/missing-files'
 
 // A missing file answers a plain 404 at once; a missing page keeps the site's "not found" page
 // (packages/cms/server/plugins/cms-0-files.ts). Only addresses no server route took are asked.
@@ -26,5 +26,11 @@ describe('which addresses ask for a file, not a page', () => {
   it('the query and the hash do not count', () => {
     expect(cmsAsksForFile('/about?x=a.png')).toBe(false)
     expect(cmsAsksForFile('/logo.png?v=2')).toBe(true)
+  })
+})
+
+describe('the plain 404 of a missing file', () => {
+  it('is plain text a browser must not sniff as anything else', () => {
+    expect(CMS_MISSING_FILE.headers).toEqual({ 'content-type': CMS_MISSING_FILE.type, 'x-content-type-options': 'nosniff' })
   })
 })
