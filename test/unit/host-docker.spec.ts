@@ -3,7 +3,7 @@ import { renderDockerfile, tokenVariable } from '../../packages/cms/cli/host'
 
 describe('renderDockerfile', () => {
   const pnpm = renderDockerfile('pnpm', { '@acme': 'https://gitlab.example.com/api/v4/packages/npm/' })
-  const [build, run] = pnpm.split('\nFROM node:24-slim\n')
+  const [build = '', run = ''] = pnpm.split('\nFROM node:24-slim\n')
 
   it('builds from the folder alone: the tarballs of the list are in packs/', () => {
     expect(build).toContain('COPY package.json pnpm-lock.yaml .npmrc ./')
