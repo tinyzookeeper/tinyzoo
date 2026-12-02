@@ -20,7 +20,9 @@ class FakeClient extends EventEmitter {
   connection = { stream: { destroyed: false, destroy() { this.destroyed = true } } }
   /** The next connections fail with this (a database that refuses), until it is cleared. */
   static refuse: Error | null = null
-  connect(cb: (err?: Error) => void) { const refuse = FakeClient.refuse; setImmediate(() => cb(refuse ?? undefined)) }
+  /** How long the next connections take to answer (ms), until it is cleared. */
+  static delay = 0
+  connect(cb: (err?: Error) => void) { const refuse = FakeClient.refuse; if (FakeClient.delay) setTimeout(() => cb(refuse ?? undefined), FakeClient.delay); else setImmediate(() => cb(refuse ?? undefined)) }
   /** Closing takes a moment, as a socket's does. */
   end(cb?: () => void) { setTimeout(() => { this.closed = true; this.emit('end'); cb?.() }, 20) }
   query() { return Promise.resolve({ rows: [] }) }
@@ -58,7 +60,7 @@ async function poolWithOneIdleConnection() {
   return { pool, cap }
 }
 
-afterEach(() => { clients.length = 0; FakeClient.refuse = null })
+afterEach(() => { clients.length = 0; FakeClient.refuse = null; FakeClient.delay = 0 })
 
 describe('the multi-tenant driver gives room back when the pool shows the connection', () => {
   it('one idle connection goes to one caller: the next caller, a moment later, is counted as a new connection', async () => {
@@ -171,6 +173,81 @@ describe('a site whose database cannot be reached fails at once, with 503', () =
       expect(fourth.statusCode).toBe(503)
       expect(gate.down(), 'a stall counts as the database failing').toBe(true)
       expect(stuck.map((c: any) => c.connection.stream.destroyed)).toEqual([true, true, true])
+      for (const c of stuck) c.release(new Error('cut'))
+      await pool.end()
+    }
+    finally { vi.unstubAllEnvs() }
+  })
+
+  it('a busy site whose database answers: a caller that times out in the queue gets 503, and nothing is marked down or cut', async () => {
+    vi.stubEnv('NUXT_CMS_TENANCY_CONNECT_SECONDS', '0.1')
+    try {
+      const { createCmsDb, createCmsDatabaseGate } = await import('../../packages/cms/server/db/driver')
+      const gate = createCmsDatabaseGate({ downMs: 5_000 })
+      const db = createCmsDb('postgres://user:pw@nowhere.invalid/db', {}, { multiTenant: true, beforeConnect: capModel().room, gate })
+      const pool = (db as any).$client
+      const stuck = [await pool.connect(), await pool.connect(), await pool.connect()]
+      // The database answers, a little slowly: the watchdog's check is still out when the fourth caller's wait ends.
+      FakeClient.delay = 40
+      await new Promise((r) => setTimeout(r, 30))
+      // The fourth caller waits its whole connect time in the queue while nothing moves; the database answers (the fake connects).
+      const fourth = await pool.connect().catch((err: any) => err)
+      expect(fourth.statusCode).toBe(503)
+      expect(gate.down(), 'the database answered: not down').toBe(false)
+      expect(stuck.map((c: any) => c.connection.stream.destroyed)).toEqual([false, false, false])
+      // The gate is free again: the next caller is not refused by it.
+      FakeClient.delay = 0
+      expect(() => (gate as any).admit()).not.toThrow()
+      gate.release()
+      for (const c of stuck) c.release()
+      await pool.end()
+    }
+    finally { vi.unstubAllEnvs() }
+  })
+
+  it('a database that is gone trips the gate within about the connect time of the waiting caller', async () => {
+    vi.stubEnv('NUXT_CMS_TENANCY_CONNECT_SECONDS', '0.2')
+    try {
+      const { createCmsDb, createCmsDatabaseGate } = await import('../../packages/cms/server/db/driver')
+      const gate = createCmsDatabaseGate({ downMs: 5_000 })
+      const db = createCmsDb('postgres://user:pw@nowhere.invalid/db', {}, { multiTenant: true, beforeConnect: capModel().room, gate })
+      const pool = (db as any).$client
+      const stuck = [await pool.connect(), await pool.connect(), await pool.connect()]
+      FakeClient.refuse = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })
+      await new Promise((r) => setTimeout(r, 210))
+      const started = Date.now()
+      const fourth = await pool.connect().catch((err: any) => err)
+      const took = Date.now() - started
+      expect(fourth.statusCode).toBe(503)
+      expect(took, 'one connect time, not two').toBeLessThan(400)
+      expect(gate.down()).toBe(true)
+      expect(stuck.map((c: any) => c.connection.stream.destroyed)).toEqual([true, true, true])
+      for (const c of stuck) c.release(new Error('cut'))
+      await pool.end()
+    }
+    finally { vi.unstubAllEnvs() }
+  })
+
+  it('the start-up migration connection is never cut, another stuck connection is', async () => {
+    vi.stubEnv('NUXT_CMS_TENANCY_CONNECT_SECONDS', '0.05')
+    try {
+      const { createCmsDb, createCmsDatabaseGate, cmsWithoutStatementLimits } = await import('../../packages/cms/server/db/driver')
+      const gate = createCmsDatabaseGate({ downMs: 5_000 })
+      const db = createCmsDb('postgres://user:pw@nowhere.invalid/db', {}, { multiTenant: true, beforeConnect: capModel().room, gate })
+      const pool = (db as any).$client
+      let finish: () => void = () => {}
+      const migration = cmsWithoutStatementLimits(db, () => new Promise<void>((resolve) => { finish = resolve }))
+      await new Promise((r) => setTimeout(r, 10))
+      const stuck = [await pool.connect(), await pool.connect()]
+      FakeClient.refuse = new Error('connect ECONNREFUSED')
+      await new Promise((r) => setTimeout(r, 60))
+      const fourth = await pool.connect().catch((err: any) => err)
+      expect(fourth.statusCode).toBe(503)
+      expect(gate.down()).toBe(true)
+      expect(stuck.map((c: any) => c.connection.stream.destroyed)).toEqual([true, true])
+      expect(clients[0].connection.stream.destroyed, 'the migration connection').toBe(false)
+      finish()
+      await migration
       for (const c of stuck) c.release(new Error('cut'))
       await pool.end()
     }

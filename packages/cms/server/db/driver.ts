@@ -109,6 +109,8 @@ export async function cmsWithoutStatementLimits<T>(db: any, fn: (db: any) => Pro
   if (!pool || typeof pool.connect !== 'function' || !(options?.statement_timeout || options?.query_timeout)) return fn(db)
   // Through the pool's own `connect`: the process's cap and the site's gate count it as any query's connection.
   const client = await pool.connect()
+  // The stall check (createCmsDb) never cuts it: a long migration is slow on purpose.
+  client.cmsUncut = true
   try {
     if (client.connectionParameters) client.connectionParameters.query_timeout = false
     await client.query('set statement_timeout = 0')
@@ -154,37 +156,46 @@ export function createCmsDb(url: string, schema: Record<string, unknown>, opts: 
   const cutStuck = () => {
     const now = Date.now()
     for (const client of [...((pool as any)._clients ?? [])]) {
-      if (client.cmsBusySince && now - client.cmsBusySince >= connectMs) client.connection?.stream?.destroy?.()
+      if (client.cmsBusySince && !client.cmsUncut && now - client.cmsBusySince >= connectMs) client.connection?.stream?.destroy?.()
     }
   }
+  // Is the database there? A fresh connection asks `select 1` within the connect time. When it
+  // cannot, the database counts as down and the stuck queries are cut (503 now, not at their
+  // timeout); when it answers, the pool is only busy. One check at a time: a caller that asks
+  // while one is out gets the same answer (the error, or undefined when the database answered).
+  let probing: Promise<unknown | undefined> | null = null
+  const probe = (): Promise<unknown | undefined> => {
+    if (probing) return probing
+    const ClientOf = (pool as any).Client
+    const check = new ClientOf({ ...(pool as any).options, connectionTimeoutMillis: connectMs, query_timeout: connectMs })
+    check.on?.('error', () => {})
+    const run = new Promise<void>((resolve, reject) => check.connect((err: unknown) => (err ? reject(err) : resolve())))
+      .then(() => check.query('select 1'))
+      .then(() => {
+        progressAt = Date.now()
+        Promise.resolve(check.end?.()).catch(() => {})
+        return undefined
+      }, (err: unknown) => {
+        check.connection?.stream?.destroy?.()
+        opts.gate?.settled(err)
+        cutStuck()
+        return err ?? new Error('The database did not answer')
+      })
+      .finally(() => { probing = null })
+    probing = run
+    return run
+  }
   // A query busy for the connect time while nothing else moves may be slow, or its database may
-  // be gone. A fresh connection tells them apart: when it cannot ask `select 1` within the connect
-  // time either, the database counts as down and the stuck queries are cut (503 now, not at their
-  // timeout). One check at a time, at most once per connect time, only while something is stuck.
-  let checking = false
+  // be gone. At most one check per connect time, only while something is stuck.
   let checkedAt = 0
   const watchdog = opts.gate
     ? setInterval(() => {
       const now = Date.now()
-      if (checking || now - checkedAt < connectMs || now - progressAt < connectMs) return
+      if (probing || now - checkedAt < connectMs || now - progressAt < connectMs) return
       const busy = ((pool as any)._clients ?? []).some((c: any) => c.cmsBusySince && now - c.cmsBusySince >= connectMs)
       if (!busy) return
-      checking = true
       checkedAt = now
-      const ClientOf = (pool as any).Client
-      const check = new ClientOf({ ...(pool as any).options, connectionTimeoutMillis: connectMs, query_timeout: connectMs })
-      check.on?.('error', () => {})
-      new Promise<void>((resolve, reject) => check.connect((err: unknown) => (err ? reject(err) : resolve())))
-        .then(() => check.query('select 1'))
-        .then(() => {
-          progressAt = Date.now()
-          Promise.resolve(check.end?.()).catch(() => {})
-        }, (err: unknown) => {
-          check.connection?.stream?.destroy?.()
-          opts.gate!.settled(err)
-          cutStuck()
-        })
-        .finally(() => { checking = false; checkedAt = Date.now() })
+      probe().finally(() => { checkedAt = Date.now() })
     }, Math.min(1_000, connectMs))
     : null
   ;(watchdog as any)?.unref?.()
@@ -212,15 +223,19 @@ export function createCmsDb(url: string, schema: Record<string, unknown>, opts: 
         try { connecting = ((room.pool as any).cmsConnect as () => Promise<any>)() }
         finally { process.nextTick(room.taken) }
         if (!gate) return connecting
-        return connecting.then((c) => { gate.settled(); return c }, (err) => {
+        return connecting.then((c) => { gate.settled(); return c }, async (err) => {
           // Waiting in the pool's own queue behind busy connections is not the database failing,
-          // unless nothing moved in the pool all that time (a stall, above). Anything else
-          // (refused, timed out, a broken handshake, a refused login) is: 503 either way.
+          // unless nothing moved in the pool all that time (a stall, above) and a fresh connection
+          // cannot reach the database either. Anything else (refused, timed out, a broken
+          // handshake, a refused login) is: 503 either way.
           const queued = /timeout exceeded when trying to connect/i.test(String((err as Error)?.message ?? ''))
-          if (queued && !stalled()) gate.release()
+          if (!queued) gate.settled(err)
+          else if (!stalled()) gate.release()
           else {
-            gate.settled(err)
-            if (queued) cutStuck()
+            // The probe settles the gate and cuts the stuck connections itself when the database does not answer.
+            try { await probe() }
+            catch { /* a probe that threw says nothing */ }
+            finally { gate.release() }
           }
           throw new CmsDatabaseUnavailableError(undefined, err)
         })
