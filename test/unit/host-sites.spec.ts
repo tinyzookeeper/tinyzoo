@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   camelOf, checkBuild, checkLocalFiles, compareVersions, directoryConflicts, envFromRow, envLine, envPart, envValue,
   HostSitesError, judgeSchema, maskedRow, openRow, readDirectoryFile, readStatusOutput, rowFromEnv, sealRow,
-  writeDirectoryFile, type DirectoryRow, type SchemaState,
+  removeSite, writeDirectoryFile, type DirectoryRow, type SchemaState,
 } from '../../packages/cms/cli/host-sites'
 
 // `tinyzoo host add-site` / `remove-site` (packages/cms/cli/host-sites.ts): a site's environment
@@ -197,7 +197,7 @@ describe('the checks', () => {
     expect(readStatusOutput(statusText(6, 1, 1, 0, '\nNote: the database has 2 migrations this code does not know — a newer version of the site ran here.'), 1))
       .toMatchObject({ applied: 6, pending: 1, stepsApplied: 1, stepsPending: 0, unknown: 2, outOfOrder: false, empty: false })
     expect(readStatusOutput(statusText(0, 6, 0, 1), 1)).toMatchObject({ empty: true, pending: 6, stepsPending: 1 })
-    expect(readStatusOutput('Out of order — these migrations…', 1).outOfOrder).toBe(true)
+    expect(readStatusOutput('Migrations: 6 applied, 0 pending\nOut of order — these migrations…', 1).outOfOrder).toBe(true)
   })
 
   it('lets a database move only when the shared app would change nothing in it', () => {
@@ -209,5 +209,41 @@ describe('the checks', () => {
     expect(judge(readStatusOutput(statusText(0, 6, 0, 1), 1)).problems).toEqual([expect.stringMatching(/empty: is it the right one/)])
     expect(judge(readStatusOutput(statusText(0, 6, 0, 1), 1), [], true)).toMatchObject({ problems: [], notes: [expect.stringMatching(/a new site/)] })
     expect(judge(readStatusOutput('✗ could not read the database: refused', 2)).problems[0]).toMatch(/cannot be read: ✗ could not read the database: refused/)
+  })
+})
+
+
+describe('remove-site', () => {
+  function setup() {
+    const d = folder()
+    const file = join(d, 'sites.json')
+    writeFileSync(file, JSON.stringify({ sites: [rowFromEnv({ env: env(), id: 'alpha', design: 'alpha' }).row] }))
+    const log: string[] = []
+    const io = { cwd: d, env: {}, log: (line: string) => { log.push(line) } }
+    return { d, file, log, io }
+  }
+
+  it('refuses to take the row out when the database was not checked against the site\'s own build', async () => {
+    const { d, file, io } = setup()
+    const before = readFileSync(file, 'utf8')
+    await expect(removeSite([file, '--id', 'alpha', '--env-out', join(d, 'out.env')], io)).rejects.toThrow(/database was not checked.*--skip-schema-check/s)
+    expect(readFileSync(file, 'utf8')).toBe(before)
+  })
+
+  it('goes on with --skip-schema-check, and says so', async () => {
+    const { d, file, log, io } = setup()
+    await removeSite([file, '--id', 'alpha', '--env-out', join(d, 'out.env'), '--skip-schema-check'], io)
+    expect(log.join('\n')).toMatch(/not checked/)
+    expect(JSON.parse(readFileSync(file, 'utf8')).sites).toEqual([])
+  })
+
+  it('names the settings of the shared app it does not copy into the site\'s environment', async () => {
+    const { d, file, log, io } = setup()
+    writeFileSync(join(d, 'process.env'), 'NUXT_CMS_TENANCY_FILE=/srv/sites.json\nNUXT_CMS_TENANCY_KEY=abc\nDATABASE_URL=postgres://shared/x\nNUXT_SESSION_NAME=__Host-tinyzoo\n')
+    await removeSite([file, '--id', 'alpha', '--env-out', join(d, 'out.env'), '--process-env', join(d, 'process.env'), '--skip-schema-check'], io)
+    const out = readFileSync(join(d, 'out.env'), 'utf8')
+    expect(out).not.toMatch(/TENANCY|shared\/x/)
+    expect(out).toContain('NUXT_SESSION_NAME=__Host-tinyzoo')
+    expect(log.join('\n')).toMatch(/left out.*DATABASE_URL.*NUXT_CMS_TENANCY_FILE.*NUXT_CMS_TENANCY_KEY/s)
   })
 })

@@ -123,6 +123,7 @@ Run from the root of the website. Commands:
                             --keep-row            write the environment only; the row stays until the site answers alone
                             --moved-to <url>      keep the row as moved: the shared app sends its visitors there
                             --force               replace an env file that is there already
+                            --skip-schema-check   take the row out although the site's database was not checked, or does not fit, its own build
                             --dry-run             check and show the environment with its secrets hidden, write nothing
 
   help, --help, -h   this text
