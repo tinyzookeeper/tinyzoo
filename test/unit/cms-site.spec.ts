@@ -320,6 +320,16 @@ describe('multi mode: the site directory', () => {
     expect(s.cmsSiteById('nobody')).toBeNull()
   })
 
+  it('the process\'s own address (an IP, localhost, none) is told apart from a host name that is no site', async () => {
+    const s = await load('multi', three())
+    for (const host of ['127.0.0.1:3000', '10.1.2.3', '[::1]:3000', '[fd00::5]', 'localhost:3000', 'LOCALHOST', '', undefined]) {
+      expect(s.cmsProcessHost(host), String(host)).toBe(true)
+    }
+    for (const host of ['removed-site.example', 'nobody.localhost:3000', 'site-a.example', '127.0.0.1.nip.io']) {
+      expect(s.cmsProcessHost(host), host).toBe(false)
+    }
+  })
+
   it('the host a request names is its Host header; a forwarded host counts only when the deployment says a proxy sets it', async () => {
     const s = await load('multi', three())
     expect(s.cmsRequestHost({ host: 'Site-A.example:443', forwarded: 'site-b.example' })).toBe('site-a.example')
@@ -348,10 +358,11 @@ describe('multi mode: the site directory', () => {
     expect(() => s.cmsSiteForHost('site-a.example')).toThrow(message)
   })
 
-  it('refuses to work without the directory file, or with a relative path to it', async () => {
+  it('refuses a relative path to the directory file, and a process with neither a file nor a site of its own environment', async () => {
     const s = await load('multi', three())
     vi.stubEnv('NUXT_CMS_TENANCY_FILE', '')
-    expect(() => s.cmsAllSites()).toThrow(/set NUXT_CMS_TENANCY_FILE/)
+    // No file and no database named: the directory is the one site of the environment (test/unit/cms-site-environment.spec.ts), which here has no database address.
+    expect(() => s.cmsAllSites()).toThrow(/NUXT_CMS_TENANCY_FILE \/ NUXT_CMS_TENANCY_DATABASE_URL/)
     vi.stubEnv('NUXT_CMS_TENANCY_FILE', 'sites.json')
     expect(() => s.cmsAllSites()).toThrow(/must be an absolute path/)
     vi.stubEnv('NUXT_CMS_TENANCY_FILE', join(dir, 'missing.json'))
@@ -572,6 +583,25 @@ describe('multi mode: secrets of a directory row, extra hosts, a moved site, idl
     expect(s.cmsSiteOwnsHost(a, 'site-b.example')).toBe(false)
     expect(s.cmsSiteOwnsHost(a, '')).toBe(false)
     const clash = await load('multi', [row('site-a', { alsoHosts: ['site-b.example'] }), row('site-b')])
+    expect(() => clash.cmsAllSites()).toThrow(/lists the host site-b\.example twice/)
+  })
+
+  it('the old addresses of a site (config.redirectHosts, a list or a text) are served as the site, so the page redirect can answer them; a host is still one site\'s only', async () => {
+    const s = await load('multi', [
+      row('site-a', { config: { redirectHosts: ['Old-A.example:8080', 'older-a.example'] } }),
+      row('site-b', { config: { redirectHosts: 'old-b.example, older-b.example' } }),
+    ])
+    expect(s.cmsSiteForHost('old-a.example')).toMatchObject({ main: false, served: true, site: { id: 'site-a' } })
+    expect(s.cmsSiteForHost('older-b.example')).toMatchObject({ main: false, served: true, site: { id: 'site-b' } })
+    const a = s.cmsSiteById('site-a')!
+    expect(s.cmsSiteOwnsHost(a, 'OLDER-a.example')).toBe(true)
+    expect(s.cmsSiteOwnsHost(a, 'old-b.example')).toBe(false)
+    // The row's setting is the site's own: a site without it has none, whatever the process holds.
+    const bare = await load('multi', [row('site-a')])
+    const m = bare.cmsSiteById('site-a')!
+    expect(bare.runInCmsSite(m, () => bare.cmsSettings().redirectHosts)).toBe('')
+    expect(s.runInCmsSite(a, () => s.cmsSettings().redirectHosts)).toEqual(['Old-A.example:8080', 'older-a.example'])
+    const clash = await load('multi', [row('site-a', { config: { redirectHosts: ['site-b.example'] } }), row('site-b')])
     expect(() => clash.cmsAllSites()).toThrow(/lists the host site-b\.example twice/)
   })
 
@@ -963,5 +993,27 @@ describe('single mode with the switch (NUXT_CMS_CUSTOM_TYPES=on): the one site i
     s.cmsRetireCurrentSite()
     expect(oldCheck()).toBe(true)
     expect(s.cmsSiteRetiredCheck()()).toBe(false)
+  })
+})
+
+describe('the site\'s own public settings (experimental)', () => {
+  it('a row\'s public object is carried as it is; a row without one has an empty object; the single site has {}', async () => {
+    const s = await load('multi', [row('site-a', { public: { siteUrl: 'https://a.example', noindex: true, nested: { x: 1 } } }), row('site-b'), row('site-c', { public: null })])
+    expect(s.cmsSiteById('site-a')!.public).toEqual({ siteUrl: 'https://a.example', noindex: true, nested: { x: 1 } })
+    expect(s.cmsSiteById('site-b')!.public).toEqual({})
+    expect(s.cmsSiteById('site-c')!.public).toEqual({})
+    expect(s.runInCmsSite(s.cmsSiteById('site-a')!, () => s.useCmsSite().public.noindex)).toBe(true)
+    expect((await load('single')).useCmsSite().public).toEqual({})
+  })
+
+  it('is not decrypted and not part of the site\'s settings', async () => {
+    const s = await load('multi', [row('site-a', { public: { token: 'enc-looking-text' } })])
+    expect(s.cmsSiteById('site-a')!.public).toEqual({ token: 'enc-looking-text' })
+    expect(s.runInCmsSite(s.cmsSiteById('site-a')!, () => (s.cmsSettings() as any).public)).toBeUndefined()
+  })
+
+  it.each([['a string', 'x'], ['a number', 3], ['a list', [1]], ['true', true]])('%s is refused', async (_what, value) => {
+    const s = await load('multi', [row('site-a', { public: value })])
+    expect(() => s.cmsAllSites()).toThrow(/site site-a: "public" must be an object/)
   })
 })

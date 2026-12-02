@@ -82,7 +82,7 @@ export function cmsSocketHooksInSite<T extends SocketHooks>(hooks: T, opts: { wr
     ...hooks,
     upgrade(request: any) {
       const host = cmsRequestHost({ host: request.headers?.get?.('host'), forwarded: request.headers?.get?.('x-forwarded-host') })
-      const found = host ? cmsSiteForHost(host) : null
+      const found = cmsSiteForHost(host)
       // A host that only redirects to the site's own has no socket: there is nothing for a socket to follow.
       if (!found || !found.served || found.site.state === 'moved') throw new Response('No website at this address', { status: 404 })
       const site = found.site

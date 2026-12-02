@@ -1,8 +1,9 @@
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
 import {
-  buildRegistry, defineCmsPlugin, defineEntity, defineModels, f, DEFAULT_MODEL, isCmsModels, modelMigrationsAsset, modelPluginsProblem, modelsOf,
+  buildRegistry, defineCmsPlugin, defineEntity, defineModels, f, DEFAULT_MODEL, isCmsModels, modelMigrationsAsset, modelPluginsProblem, modelPluginsUnion, modelsOf,
 } from 'tinyzoo'
+import { analyticsPlugin } from 'tinyzoo/analytics'
 import { consentPlugin } from 'tinyzoo/consent'
 import { formsPlugin } from 'tinyzoo/forms'
 
@@ -102,21 +103,38 @@ describe('modelPluginsProblem', () => {
   })
   it('is null for the same plugins as different instances with the same options', () => {
     expect(modelPluginsProblem([named('a', formsPlugin(), consentPlugin()), named('b', formsPlugin(), consentPlugin())])).toBeNull()
-    // Another order is another plan: the build registers them in order.
-    expect(modelPluginsProblem([named('a', formsPlugin(), consentPlugin()), named('b', consentPlugin(), formsPlugin())])).toMatch(/different order/)
   })
-  it('names both models and their plugins when the sets differ', () => {
-    const message = modelPluginsProblem([named('shop', formsPlugin()), named('blog', formsPlugin(), consentPlugin())])!
+  it('allows a plugin only some models have when it brings only what is switched off per site', () => {
+    expect(modelPluginsProblem([named('a', consentPlugin()), named('b', formsPlugin(), consentPlugin())])).toBeNull()
+    const same = modelPluginsUnion([named('a', consentPlugin()), named('b', formsPlugin(), consentPlugin())])
+    expect(same.plugins.map((p) => p.name)).toEqual(['consent', 'forms'])
+    expect([...same.partial]).toEqual([['forms', ['a']]])
+  })
+  it('registers the union in order of first appearance', () => {
+    const union = modelPluginsUnion([named('a', consentPlugin()), named('b', formsPlugin(), consentPlugin())])
+    expect(union.problem).toBeNull()
+    expect(union.plugins.map((p) => p.name)).toEqual(['consent', 'forms'])
+  })
+  it('allows a plugin only some models have whatever it brings (pages, nav items, widgets, app and server plugins)', () => {
+    const union = modelPluginsUnion([named('shop', consentPlugin()), named('blog', analyticsPlugin(), consentPlugin())])
+    expect(union.problem).toBeNull()
+    expect([...union.partial]).toEqual([['analytics', ['shop']]])
+  })
+  it('refuses a shared plugin whose plan differs, naming the plugin and the two models', () => {
+    const message = modelPluginsProblem([named('shop', optioned('one')), named('blog', formsPlugin(), optioned('two'))])!
+    expect(message).toContain('"texty"')
     expect(message).toContain('"shop"')
     expect(message).toContain('"blog"')
-    expect(message).toMatch(/shop: forms@[\w.-]+;/)
-    expect(message).toMatch(/blog: forms@[\w.-]+, consent@[\w.-]+\)/)
-    expect(message).not.toContain('registered with options')
+  })
+  it('refuses two plugins in a different relative order', () => {
+    const message = modelPluginsProblem([named('a', formsPlugin(), consentPlugin()), named('b', consentPlugin(), formsPlugin())])!
+    expect(message).toMatch(/are in a different order in the content model "b" than in "a"/)
   })
   it('says it is the options when the names and versions are equal', () => {
     const message = modelPluginsProblem([named('shop', optioned('one')), named('blog', optioned('two'))])!
     expect(message).toContain('"shop"')
     expect(message).toContain('"blog"')
+    expect(message).toContain('"texty"')
     expect(message).toMatch(/registered with options that change what the build registers/)
   })
   it('names the model whose plugins cannot be collected', () => {

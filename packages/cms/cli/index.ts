@@ -27,6 +27,11 @@
  *   tinyzoo pull              → make this site's content a copy of that site's (preview, backup, files,
  *                               --dry-run, --only a,b; cli/pull.ts)
  *   tinyzoo push              → fill that site, while it has no content, with this one's (cli/pull.ts)
+ *   tinyzoo design pack      → (experimental) a custom site as a design package, an npm tarball (cli/design-pack.ts)
+ *   tinyzoo host build <list> → (experimental) one app that carries the designs of a host list, installed and built (cli/host.ts);
+ *                               `--site [<dir>]` builds one site as an app of one site
+ *   tinyzoo host add-site | remove-site <sites.json> → (experimental) move a site that runs alone into a shared app and
+ *                               back out: its row of the site directory from its environment and back (cli/host-sites.ts)
  *   tinyzoo init <dir>        → a new website with the CMS inside (the starter: pages, news,
  *                               menus, a contact form, cs/en), ready for `pnpm install`
  *                               (--languages cs,en,de  --presets news,forms,redirects,search,analytics|none
@@ -140,6 +145,10 @@ switch (cmd) {
   case 'logout': process.exitCode = await transferCommand('logout', process.argv.slice(3)); break
   case 'pull': process.exitCode = await transferCommand('pull', process.argv.slice(3)); break
   case 'push': process.exitCode = await transferCommand('push', process.argv.slice(3)); break
+  case 'design': process.exitCode = await (await import('./design-pack')).designCommand(process.argv.slice(3), { cwd, env: process.env, log: (line) => console.log(line) }); break
+  case 'host': process.exitCode = /^(add|remove)-site$/.test(process.argv[3] ?? '')
+    ? await (await import('./host-sites')).hostSitesCommand(process.argv.slice(3), { cwd, env: process.env, log: (line) => console.log(line) })
+    : await (await import('./host')).hostCommand(process.argv.slice(3), { cwd, env: process.env, log: (line) => console.log(line) }); break
   case 'backup': await (await import('./backup')).backup(process.argv.slice(3)); break
   case 'restore': await (await import('./backup')).restore(process.argv.slice(3)); break
   case 'help': case '--help': case '-h': process.stdout.write(usage()); break

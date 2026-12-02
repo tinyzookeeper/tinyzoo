@@ -48,6 +48,7 @@ beforeEach(() => {
   fetched.length = 0
   remote.fetchRemoteLogo.mockReset()
   vi.stubGlobal('useAppConfig', () => ({ cms: { admin: { ...admin } } }))
+  vi.stubGlobal('cmsAppConfig', () => ({ cms: { admin: { ...admin } } }))
   vi.stubGlobal('useRuntimeConfig', () => runtime)
   vi.stubGlobal('$fetch', fakeFetch)
   sources.resetBrandSources()

@@ -30,6 +30,7 @@
     "nuxt-auth-utils": "^0.6.2",
     "pg": "^8.16.3",
     "tailwindcss": "^4.3.1",
+    "tinyzoo": "workspace:*",
     "zod": "^4.0.0"
   },
   "devDependencies": {

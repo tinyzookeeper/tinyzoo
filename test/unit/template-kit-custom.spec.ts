@@ -6,12 +6,12 @@ import {
   customBlockPlan, customCards, customChosenEntries, customEntryHref, customEntryView, customFactHref, customFieldText, customPageFor, customShow, customTable,
   type CustomPage, type CustomType, type CustomTypeField,
 } from '../../templates/kit/app/utils/customTypes'
-import { customPrefixProblems, exportedTypeNames } from '../../templates/kit/design-build'
+import { customPrefixProblems, exportedTypeNames } from '../../packages/cms/designs/scan'
 import { ENTRY_COLUMNS, ENTRY_LAYOUTS, ENTRY_PICTURES, kitEntryBlocks } from '../../templates/kit/sections'
 import { repoRoot } from '../setup/database'
 
 // What the kit decides about a site's own content types before it draws them
-// (templates/kit/app/utils/customTypes.ts, templates/kit/design-build.ts).
+// (templates/kit/app/utils/customTypes.ts, packages/cms/designs/scan.ts).
 
 const label = (cs: string, en = cs) => ({ cs, en })
 const field = (key: string, type: string, extra: Partial<CustomTypeField> = {}): CustomTypeField => ({ key, type, label: label(key), ...extra })

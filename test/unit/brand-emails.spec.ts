@@ -40,6 +40,7 @@ beforeEach(() => {
   publicUrl = ''
   // A new object each time: cmsAdminTheme keeps the theme for the same config object.
   vi.stubGlobal('useAppConfig', () => ({ cms: { admin: { ...admin } } }))
+  vi.stubGlobal('cmsAppConfig', () => ({ cms: { admin: { ...admin } } }))
   vi.stubGlobal('useRuntimeConfig', () => ({ cms: { publicUrl } }))
   vi.stubGlobal('useCms', () => { throw new Error('no server') })
   vi.stubGlobal('$fetch', fakeFetch)

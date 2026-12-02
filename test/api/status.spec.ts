@@ -33,6 +33,12 @@ describe('the status route', () => {
     expect(s).toMatchObject({ format: 'tinyzoo-status', version: 1 })
     expect(s.tinyzoo).toMatch(/^\d+\.\d+\.\d+/)
     expect(s.node).toBe(process.version)
+    // `host` is for multi-tenant mode only: a single site has none.
+    expect(s.host).toBeUndefined()
+    // The process's own id: the same on every answer until it restarts.
+    expect(s.instance.id).toMatch(/^[0-9a-f-]{36}$/)
+    const again = await anonymous().get<CmsStatus>('/api/health/status', { 'x-api-key': STATUS_TOKEN })
+    expect(again.body.instance.id).toBe(s.instance.id)
     expect(s.site).toMatchObject({ admin: '/admin', auth: 'builtin', locales: ['cs', 'en'] })
     expect(s.site.publicUrl).toMatch(/^http/)
     expect(s.database).toMatchObject({ ok: true })

@@ -3,6 +3,8 @@
 // people come to add), then what needs them ("Waiting for you", "Needs translating"),
 // the cards plugins add (dashboardWidgets), what they touched last, their website and what
 // is coming up. Sections with nothing in them stay away.
+import { piecesOn } from '../../../shared/plugin-sites'
+
 definePageMeta({ layout: 'admin' })
 
 const { t, entitySingular, entityLabel, formatDate, formatDateWith, languageName, locale } = useCmsI18n()
@@ -92,7 +94,8 @@ const summary = computed(() => {
 // Cards plugins add (defineCmsPlugin `dashboardWidgets`), already in their order. A component that
 // is not registered (a typo, a plugin's file gone) is left out rather than drawn as an unknown tag.
 type PluginWidget = { plugin: string; component: string; order: number; adminOnly: boolean }
-const pluginWidgets = (((useRuntimeConfig().public.cmsPlugins as any)?.dashboardWidgets ?? []) as PluginWidget[])
+const pluginsOn = useCmsPluginsOn()
+const pluginWidgets = piecesOn((((useRuntimeConfig().public.cmsPlugins as any)?.dashboardWidgets ?? []) as PluginWidget[]), pluginsOn.value)
   .map((w) => ({ ...w, is: resolveComponent(w.component) }))
   .filter((w) => typeof w.is !== 'string')
 const widgets = computed(() => pluginWidgets.filter((w) => !w.adminOnly || user.value?.role === 'admin'))

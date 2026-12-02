@@ -668,6 +668,8 @@ export interface PluginPlan {
   pages: { name: string; path: string; file: string; plugin: string }[]
   handlers: { method: CmsHttpMethod; route: string; handler: string; plugin: string }[]
   serverPlugins: string[]
+  /** The plugin each of `serverPlugins` belongs to, in the same order. */
+  serverPluginOwners: string[]
   componentDirs: string[]
   composableDirs: string[]
   navItems: { plugin: string; label: LocalizedText; icon?: string; to: string; group: 'content' | 'settings'; adminOnly: boolean }[]
@@ -690,7 +692,7 @@ export interface PluginPlan {
  */
 export function planPlugins(plugins: readonly CmsPlugin[], opts: { exists?: (file: string) => boolean } = {}): PluginPlan {
   const exists = opts.exists ?? (() => true)
-  const plan: PluginPlan = { pages: [], handlers: [], serverPlugins: [], componentDirs: [], composableDirs: [], navItems: [], appPlugins: [], dashboardWidgets: [], entityPanels: [], fields: {}, messages: {}, plugins: [] }
+  const plan: PluginPlan = { pages: [], handlers: [], serverPlugins: [], serverPluginOwners: [], componentDirs: [], composableDirs: [], navItems: [], appPlugins: [], dashboardWidgets: [], entityPanels: [], fields: {}, messages: {}, plugins: [] }
   const names = new Set<string>()
   const taken = new Map<string, string>() // "get /api/cms/_p/x/y" → plugin
   const need = (plugin: string, what: string, file: string) => {
@@ -734,6 +736,7 @@ export function planPlugins(plugins: readonly CmsPlugin[], opts: { exists?: (fil
     for (const file of p.serverPlugins ?? []) {
       need(p.name, 'server plugin', file)
       plan.serverPlugins.push(file)
+      plan.serverPluginOwners.push(p.name)
     }
     for (const app of p.appPlugins ?? []) {
       need(p.name, 'app plugin', app.src)

@@ -126,6 +126,9 @@ describe('a request with no site', () => {
       expect([ready.status, ready.body]).toEqual([200, { ok: true, sites: 2 }])
       const live = await tenantGet(t.unknownUrl, '/api/health/live', cookie)
       expect([live.status, live.body]).toEqual([200, { ok: true }])
+      // A host name that is no site is not ready: 404, as every other route of it.
+      expect((await tenantGet(t.unknownUrl, '/api/health/ready', cookie)).status).toBe(404)
+      expect((await tenantGet(`http://localhost:${t.port}`, '/api/health/ready', cookie)).status).toBe(200)
     }
     // Nothing else is served without a site, with a cookie or without.
     for (const path of ['/api/cms/_auth/me', '/api/health/status', '/api/content/tag']) {
@@ -220,10 +223,12 @@ describe('a site that leaves the directory, and one that joins it, while the ser
     }
     expect(await upgradeStatus(t.a.url, LIVE, { origin: t.a.url, cookie: t.a.cookies.editor })).toBe(404)
     await tab.ended()
-    // The two probes answer for the process under any host that is no site (a platform asks
-    // by IP): they say nothing about the site that left, also when its cookie comes along.
+    // The process's probes answer by IP (a platform asks that way). The site that left is not
+    // ready under its own name (404, so a watcher does not show it up), also when its cookie comes
+    // along; the liveness probe answers for the process under any host.
     expect((await tenantGet(t.ipUrl, '/api/health/ready')).body).toEqual({ ok: true, sites: 1 })
-    expect((await tenantGet(t.a.url, '/api/health/ready', t.a.cookies.admin)).body).toEqual({ ok: true, sites: 1 })
+    const gone = await tenantGet(t.a.url, '/api/health/ready', t.a.cookies.admin)
+    expect([gone.status, gone.text]).toEqual([404, 'No website at this address'])
     expect((await tenantGet(t.a.url, '/api/health/live', t.a.cookies.admin)).body).toEqual({ ok: true })
     // B's socket and B's pages are untouched.
     expect(onB.closed).toBeNull()
@@ -445,6 +450,22 @@ describe('settings a site has in the directory', () => {
     expect((await get(t.a, '/api/content/post', tokenOf('site-a'))).status).toBe(200)
   })
 
+  it('an old address of a site (config.redirectHosts) sends its pages to the site\'s public address (301), and leaves the API, writes and other sites alone', async () => {
+    const a = t.rows[0]
+    await t.writeDirectory(withRow('site-a', { config: { ...a.config, redirectHosts: ['old-a.localhost'] } }))
+    const old = `http://old-a.localhost:${t.port}`
+    await until('the old address to be served', () => tenantGet(old, '/api/health/live'), (r) => r.status === 200)
+    const page = await tenantGet(old, '/blog?page=2', '', { accept: 'text/html' })
+    expect(page.status).toBe(301)
+    expect(page.headers.get('location')).toBe(`${a.publicUrl}/blog?page=2`)
+    expect((await tenantGet(old, '/api/cms/_auth/status')).body.mode).toBe('builtin')
+    expect((await tenantGet(old, '/.well-known/oauth-authorization-server')).status).not.toBe(301)
+    expect((await tenantPost(old, '/api/mcp', {})).status).not.toBe(301)
+    // The site's own host and site B are answered as before.
+    expect((await tenantGet(t.a.url, '/blog', '', { accept: 'text/html' })).status).toBe(200)
+    expect((await tenantGet(t.b.url, '/blog', '', { accept: 'text/html' })).status).toBe(200)
+  })
+
   it('the sender of a site\'s e-mails is its own', async () => {
     await t.writeDirectory(withConfig((id) => {
       const row = t.rows.find((r) => r.id === id)
@@ -480,7 +501,8 @@ describe('starting in multi-tenant mode', () => {
   const refusal = (extra: Record<string, string>) => startServer('', env(extra)).then(async (server) => { await server.stop(); return 'started' }, (err) => String(err.message))
 
   it('the server does not start without a usable site directory, and says why', async () => {
-    expect(await refusal({})).toContain('set NUXT_CMS_TENANCY_FILE to its JSON file')
+    // No file and no database named: one site made from the environment, which has no database address here (tenants-environment.spec.ts).
+    expect(await refusal({})).toContain('for one site, or NUXT_CMS_TENANCY_FILE / NUXT_CMS_TENANCY_DATABASE_URL for a directory of sites')
     expect(await refusal({ NUXT_CMS_TENANCY_FILE: 'sites.json' })).toContain('must be an absolute path')
     const dir = mkdtempSync(join(tmpdir(), 'cms-tenants-bad-'))
     try {

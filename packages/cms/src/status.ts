@@ -17,16 +17,32 @@ export interface CmsStatus {
   tinyzoo: string
   /** The Node.js version (`process.version`), or null on a runtime without one. */
   node: string | null
-  /** The instance that answered: a site with several replicas has one of these per replica. */
+  /**
+   * The instance that answered: a site with several replicas has one of these per replica. In
+   * multi-tenant mode (`host` is set) it is the shared app's process, the same for every site it
+   * serves: its start and memory belong to the app, not to this site alone.
+   */
   instance: {
     /** When it started (ISO 8601). */
     startedAt: string
+    /**
+     * A random id the process makes when it starts: two answers with the same one came from the
+     * same process (several sites of one shared app, or one replica). Absent from a tinyzoo that
+     * predates this key.
+     */
+    id?: string
     /**
      * Its memory now, and the most it may use: what tells a watching tool that a site runs close
      * to the limit its host kills it at. Absent from a tinyzoo before 1.10.
      */
     memory?: CmsStatusMemory
   }
+  /**
+   * Present in multi-tenant mode only (a key added to version 1): the site runs in a shared app
+   * with other sites. Its `content`, `people`, `media`, `database`, `errors` and `analytics` are
+   * still its own; `instance` (start, memory) and `node` are the app's.
+   */
+  host?: CmsStatusHost
   site: {
     /** `cms.publicUrl`, or null when it is not set. */
     publicUrl: string | null
@@ -109,6 +125,21 @@ export interface CmsStatus {
    * sign-in page shows. Absent from a tinyzoo before 1.9.
    */
   brand?: CmsStatusBrand
+}
+
+/** The shared app a site runs in (multi-tenant mode). */
+export interface CmsStatusHost {
+  /**
+   * The enclosure (host list) this process is, or the directory's template/app id
+   * (`NUXT_CMS_TENANCY_TEMPLATE`) when it has no host list, `''` when neither.
+   */
+  id: string
+  /** The site's design: its content model's name. */
+  design: string
+  /** The enclosure's build this process runs, when the build named one. */
+  build?: string
+  /** How many sites the app serves (its site directory), this one included. Absent from a tinyzoo that predates this key. */
+  sites?: number
 }
 
 /** Memory of the instance that answered, in bytes. */

@@ -1,5 +1,5 @@
 import type { CmsRegistry } from 'tinyzoo'
-import { createCmsDb } from '../db/driver'
+import { createCmsDatabaseGate, createCmsDb, type CmsDatabaseGate } from '../db/driver'
 
 /**
  * The current site's database (cmsSite.ts): one connection pool per site, made on first
@@ -11,7 +11,8 @@ import { createCmsDb } from '../db/driver'
 const siteDb = cmsSiteScoped<ReturnType<typeof createCmsDb>>(() => {
   const { reg } = cmsSiteModel()
   if (cmsIsMultiTenant()) {
-    const db = createCmsDb(useCmsSite('a database query').databaseUrl, reg.schema, { multiTenant: true, beforeConnect: roomForConnection })
+    const site = useCmsSite('a database query')
+    const db = createCmsDb(site.databaseUrl, reg.schema, { multiTenant: true, beforeConnect: roomForConnection, gate: gateOf(site.id) })
     const quiet = cmsSiteQuietCheck()
     // Forget this pool for its site (the next query makes a new one), from wherever the cap decides it.
     const forget = bindToCmsSite(() => { if (siteDb.peek() === db) siteDb.reset() })
@@ -25,6 +26,37 @@ const siteDb = cmsSiteScoped<ReturnType<typeof createCmsDb>>(() => {
   if (!url) throw createError({ statusCode: 500, statusMessage: 'No database address: set DATABASE_URL (or NUXT_CMS_DATABASE_URL)' })
   return createCmsDb(url, reg.schema)
 }, { dispose: (db) => { open.pools.delete((db as any).$client); return (db as any).$client?.end?.() } })
+
+/**
+ * Multi-tenant mode: whether each site's database answers (driver.ts `CmsDatabaseGate`). Kept by
+ * site id, not in the site's memory: a site whose row changes or that is unloaded while its
+ * database is down still knows it is down, and a pool closed by the cap hands it to the next one.
+ */
+const gates = cmsProcessWide(new Map<string, CmsDatabaseGate>(), 'whether each site\'s database answers, by site id, kept across its pools and instances')
+
+function gateOf(id: string): CmsDatabaseGate {
+  let gate = gates.get(id)
+  if (!gate) {
+    gate = createCmsDatabaseGate({
+      onDown: (err) => console.error(JSON.stringify({ level: 'error', msg: 'The site\'s database cannot be reached: answering 503 until it can', site: id, error: safeErrorMessage(err) })),
+    })
+    gates.set(id, gate)
+  }
+  return gate
+}
+
+/**
+ * Does the current site's database count as down (a connection failed in the last few seconds)?
+ * Multi-tenant mode only; single mode always says no. `since`: also yes when a connection failed
+ * after that moment (a page whose render met the failure).
+ */
+export function cmsSiteDatabaseDown(since?: number): boolean {
+  if (!cmsIsMultiTenant()) return false
+  const site = currentCmsSite()
+  const gate = site ? gates.get(site.id) : undefined
+  if (!gate) return false
+  return gate.down() || (since !== undefined && gate.failedAt() >= since)
+}
 
 /**
  * Multi-tenant mode: a cap on the connections of all sites of this process together

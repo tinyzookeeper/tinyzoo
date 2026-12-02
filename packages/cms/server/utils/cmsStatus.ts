@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { brandFileUrl, gte, resolveText, sql, type CmsErrorReport, type CmsStatus, type CmsStatusBrand, type CmsStatusCollection, type CmsStatusMemory } from 'tinyzoo'
 import { cmsAdminSettings } from './cmsAdminTheme'
@@ -11,6 +12,9 @@ import { analyticsStatus } from '../../analytics/server/status'
  */
 
 const startedAt = cmsProcessWide(new Date(), 'when this process started')
+// Every site of a shared app reports the same one: a watching tool groups them by it. Not the id
+// the process names itself with on the shared channel (cmsChanges), which stays private.
+const statusInstanceId = cmsProcessWide(randomUUID(), 'the id of this process in the status, shared by its sites')
 
 /** A number from a cgroup file (`max` and anything unreadable: null). */
 function cgroupNumber(...paths: string[]): number | null {
@@ -122,7 +126,7 @@ export async function collectCmsStatus(): Promise<CmsStatus> {
     at: new Date(now).toISOString(),
     tinyzoo: pkg.version,
     node: typeof process !== 'undefined' && process.version ? process.version : null,
-    instance: { startedAt: startedAt.toISOString(), memory: instanceMemory() },
+    instance: { startedAt: startedAt.toISOString(), id: statusInstanceId, memory: instanceMemory() },
     site: {
       publicUrl: String(cms.publicUrl || '').replace(/\/+$/, '') || null,
       admin: `${baseURL}admin`,
@@ -140,6 +144,17 @@ export async function collectCmsStatus(): Promise<CmsStatus> {
     webhooks: { urls: urls.length, signed: !!secret },
     errors: errorsLastDay(now),
     plugins: reg.plugins.map((p) => ({ name: p.name, version: p.version })),
+  }
+  // Which enclosure this process is, which design the site has and how many sites share the
+  // process: multi-tenant mode only.
+  if (cmsIsMultiTenant()) {
+    const build = String((config as any).cmsHost?.build || '')
+    status.host = {
+      id: String((config as any).cmsHost?.id || process.env.NUXT_CMS_TENANCY_TEMPLATE || ''),
+      design: useCmsSite().model,
+      ...(build ? { build } : {}),
+      sites: cmsAllSites().length,
+    }
   }
   // The brand needs no database: it is there even while the database is not.
   try {

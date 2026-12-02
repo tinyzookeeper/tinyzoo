@@ -1,14 +1,16 @@
 // The type check of one design of the one app: the types of the template's own files and the
 // kit's, Vue templates included (vue-tsc 3), as strict as a template's own build checks them.
+// (The kit is the template's layer in the designs module, not a Nuxt layer of the app: what a
+// layer's helpers and components would be to Nuxt's own types is declared here.)
 //
 //   node templates/app/scripts/typecheck.mjs <id>      (a template's `pnpm typecheck` runs this)
 //
 // All designs in one TypeScript project would clash: each has its own `wordsOf`, `BlockOf` and
 // <AtelierHero>. So each design gets a project of its own: the app prepared with only this design
 // (in a build folder of its own, so several checks can run side by side), plus what Nuxt does
-// for a template's own build and the one app does by itself at build time: the design's helpers
-// (app/utils, app/composables) as globals, its components under the names its files use, and
-// `#site` as its folder.
+// for a template's own build and the one app does by itself at build time: the helpers of the
+// design and of the kit (app/utils, app/composables) as globals, their components under the
+// names their files use (the design's replace the kit's of a name), and `#site` as its folder.
 //
 // The block components take their props from the generated client (app/lib/cms-content.ts), so
 // renaming a field in cms.config.ts and running the `cms:client` script makes the check fail
@@ -28,7 +30,10 @@ if (!id || !existsSync(join(templatesDir, id, 'looks.ts'))) {
   console.error('usage: typecheck.mjs <template id>   (a folder of templates/ with looks.ts)')
   process.exit(2)
 }
-const { scanDesign } = await import(join(kitDir, 'design-build.ts'))
+// tinyzoo's designs module reads a design's folder the way the app does at build time (it is TypeScript: jiti).
+const tinyzooDir = dirname(createRequire(join(kitDir, 'package.json')).resolve('tinyzoo/package.json'))
+const { createJiti } = createRequire(join(tinyzooDir, 'package.json'))('jiti')
+const { scanDesign, withLayers } = await createJiti(import.meta.url, { interopDefault: true, fsCache: false }).import(join(tinyzooDir, 'designs', 'scan.ts'))
 const { createUnimport, scanDirExports } = createRequire(join(kitDir, 'package.json'))('unimport')
 
 const root = join(templatesDir, id)
@@ -48,21 +53,29 @@ mkdirSync(out, { recursive: true })
 const rel = (file) => { const r = relative(out, file).split('\\').join('/'); return r.startsWith('.') ? r : `./${r}` }
 const noExt = (file) => file.replace(/\.(ts|mts|js|mjs)$/, '')
 
-// Its helpers, as Nuxt declares a template's own: globals.
-const helpers = await scanDirExports(['app/composables', 'app/utils'].map((d) => join(root, d)), { filePatterns: ['*.{ts,js,mjs,mts}', '*/index.{ts,js,mjs,mts}'] })
+// Its helpers and the kit's, as Nuxt declares a template's own: globals. Where both have a name the
+// design's wins (the kit's is left out), and both come before Nuxt's and Nitro's.
+const scanHelpers = (dir) => scanDirExports(['app/composables', 'app/utils'].map((d) => join(dir, d)), { filePatterns: ['*.{ts,js,mjs,mts}', '*/index.{ts,js,mjs,mts}'] })
+const own = await scanHelpers(root)
+const taken = new Set(own.map((i) => i.as ?? i.name))
+const helpers = [...own, ...(await scanHelpers(kitDir)).filter((i) => !taken.has(i.as ?? i.name))]
 // (the vueTemplate addon declares them for Vue templates too, as Nuxt does)
 const imports = await createUnimport({ imports: helpers, addons: { vueTemplate: true } }).generateTypeDeclarations({ resolvePath: (i) => rel(noExt(i.from)) })
-writeFileSync(join(out, 'imports.d.ts'), imports)
+// `import type { SiteForm } from '#imports'` names a helper file's types too: Nuxt's own `#imports`
+// lists the files of its layers' folders, so the module is extended with these.
+const named = helpers.map((i) => `export ${i.type ? 'type ' : ''}{ ${i.name}${i.as && i.as !== i.name ? ` as ${i.as}` : ''} } from ${JSON.stringify(rel(noExt(i.from)))}`)
+writeFileSync(join(out, 'imports.d.ts'), `${imports}\ndeclare module '#imports' {\n${named.map((l) => `  ${l}`).join('\n')}\n}\n`)
 
-// Its components under the names its files use (a kit component of the same name is left as the
-// kit's: the template's has the same props, by the kit's rule).
+// Its components and the kit's under the names their files use (a component of the design replaces
+// the kit's of a name; one Nuxt itself declares is left as Nuxt's).
 const nuxtComponents = readFileSync(join(buildDir, 'types', 'components.d.ts'), 'utf8')
 const known = new Set([...nuxtComponents.matchAll(/^\s+'?(\w+)'?:/gm)].map((m) => m[1]))
-const own = scanDesign(id, root).components.filter((c) => !known.has(c.name))
+// (a share-image component, `OgImage/…`, is declared by nuxt-og-image)
+const components = withLayers(scanDesign(id, root), [scanDesign('kit', kitDir)]).components.filter((c) => c.kind !== 'og' && !known.has(c.name))
 writeFileSync(join(out, 'components.d.ts'), [
   'declare module \'vue\' {',
   '  export interface GlobalComponents {',
-  ...own.map((c) => `    '${c.name}': typeof import(${JSON.stringify(rel(c.file))})['default']`),
+  ...components.map((c) => `    '${c.name}': typeof import(${JSON.stringify(rel(c.file))})['default']`),
   '  }',
   '}',
   'export {}',

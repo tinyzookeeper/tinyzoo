@@ -16,7 +16,13 @@ class FakeClient extends EventEmitter {
   _queryable = true
   _ending = false
   constructor() { super(); clients.push(this) }
-  connect(cb: (err?: Error) => void) { setImmediate(() => cb()) }
+  /** What the pool destroys to end a connection whose query hangs. */
+  connection = { stream: { destroyed: false, destroy() { this.destroyed = true } } }
+  /** The next connections fail with this (a database that refuses), until it is cleared. */
+  static refuse: Error | null = null
+  /** How long the next connections take to answer (ms), until it is cleared. */
+  static delay = 0
+  connect(cb: (err?: Error) => void) { const refuse = FakeClient.refuse; if (FakeClient.delay) setTimeout(() => cb(refuse ?? undefined), FakeClient.delay); else setImmediate(() => cb(refuse ?? undefined)) }
   /** Closing takes a moment, as a socket's does. */
   end(cb?: () => void) { setTimeout(() => { this.closed = true; this.emit('end'); cb?.() }, 20) }
   query() { return Promise.resolve({ rows: [] }) }
@@ -54,7 +60,7 @@ async function poolWithOneIdleConnection() {
   return { pool, cap }
 }
 
-afterEach(() => { clients.length = 0 })
+afterEach(() => { clients.length = 0; FakeClient.refuse = null; FakeClient.delay = 0 })
 
 describe('the multi-tenant driver gives room back when the pool shows the connection', () => {
   it('one idle connection goes to one caller: the next caller, a moment later, is counted as a new connection', async () => {
@@ -102,5 +108,244 @@ describe('the multi-tenant driver gives room back when the pool shows the connec
     await pool.end()
     // The cap counts a closed pool's connections until `end()` has finished (cmsDb.ts, `closing`).
     expect(clients.map((c) => c.closed)).toEqual([true, true])
+  })
+})
+
+describe('a site whose database cannot be reached fails at once, with 503', () => {
+  it('after one failed connection, the next queries fail without waiting until one caller finds it back', async () => {
+    const { createCmsDb, createCmsDatabaseGate, cmsDatabaseUnavailable } = await import('../../packages/cms/server/db/driver')
+    let now = 1_000
+    const downs: unknown[] = []
+    const gate = createCmsDatabaseGate({ downMs: 5_000, now: () => now, onDown: (err) => downs.push(err) })
+    const cap = capModel()
+    const db = createCmsDb('postgres://user:pw@nowhere.invalid/db', {}, { multiTenant: true, beforeConnect: cap.room, gate })
+    const pool = (db as any).$client
+
+    FakeClient.refuse = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), { code: 'ECONNREFUSED' })
+    const first = await pool.connect().catch((err: any) => err)
+    expect(first.statusCode).toBe(503)
+    expect(cmsDatabaseUnavailable(first)).toBe(true)
+    // What drizzle throws wraps it: still found along the causes.
+    expect(cmsDatabaseUnavailable({ message: 'Failed query', cause: first })).toBe(true)
+    expect(gate.down()).toBe(true)
+    expect(downs, 'told once, when it went down').toHaveLength(1)
+
+    // Within the window: no new connection is tried, and the cap is not asked for room.
+    const tried = clients.length
+    const asked = cap.state.reservations + cap.state.grants
+    const again = await pool.connect().catch((err: any) => err)
+    expect(again.statusCode).toBe(503)
+    expect(clients.length).toBe(tried)
+    expect(cap.state.reservations + cap.state.grants).toBe(asked)
+
+    // After the window, one caller tries; another caller in the same moment still fails at once.
+    now += 5_001
+    FakeClient.refuse = null
+    const probe = pool.connect()
+    const meanwhile = await pool.connect().catch((err: any) => err)
+    expect(meanwhile.statusCode).toBe(503)
+    const client = await probe
+    expect(gate.down()).toBe(false)
+    expect(gate.failedAt()).toBe(1_000)
+    client.release()
+    // Up again: the next caller connects as always.
+    ;(await pool.connect()).release()
+    expect(downs).toHaveLength(1)
+    await pool.end()
+  })
+
+  it('a database that stops answering under open connections: a caller that waited with nothing moving trips it, and the stuck connections are cut', async () => {
+    vi.stubEnv('NUXT_CMS_TENANCY_CONNECT_SECONDS', '0.05')
+    try {
+      const { createCmsDb, createCmsDatabaseGate } = await import('../../packages/cms/server/db/driver')
+      const gate = createCmsDatabaseGate({ downMs: 5_000 })
+      const cap = capModel()
+      const db = createCmsDb('postgres://user:pw@nowhere.invalid/db', {}, { multiTenant: true, beforeConnect: cap.room, gate })
+      const pool = (db as any).$client
+      // Three connections handed out whose queries never come back (the pool's maximum).
+      const stuck = [await pool.connect(), await pool.connect(), await pool.connect()]
+      expect(gate.down()).toBe(false)
+      // The database is gone: new connections fail too.
+      FakeClient.refuse = new Error('connect ETIMEDOUT')
+      await new Promise((r) => setTimeout(r, 60))
+      // A fourth caller waits in the pool's queue; nothing comes back in its whole connect time.
+      const fourth = await pool.connect().catch((err: any) => err)
+      expect(fourth.statusCode).toBe(503)
+      expect(gate.down(), 'a stall counts as the database failing').toBe(true)
+      expect(stuck.map((c: any) => c.connection.stream.destroyed)).toEqual([true, true, true])
+      for (const c of stuck) c.release(new Error('cut'))
+      await pool.end()
+    }
+    finally { vi.unstubAllEnvs() }
+  })
+
+  it('a busy site whose database answers: a caller that times out in the queue gets 503, and nothing is marked down or cut', async () => {
+    vi.stubEnv('NUXT_CMS_TENANCY_CONNECT_SECONDS', '0.1')
+    try {
+      const { createCmsDb, createCmsDatabaseGate } = await import('../../packages/cms/server/db/driver')
+      const gate = createCmsDatabaseGate({ downMs: 5_000 })
+      const db = createCmsDb('postgres://user:pw@nowhere.invalid/db', {}, { multiTenant: true, beforeConnect: capModel().room, gate })
+      const pool = (db as any).$client
+      const stuck = [await pool.connect(), await pool.connect(), await pool.connect()]
+      // The database answers, a little slowly: the watchdog's check is still out when the fourth caller's wait ends.
+      FakeClient.delay = 40
+      await new Promise((r) => setTimeout(r, 30))
+      // The fourth caller waits its whole connect time in the queue while nothing moves; the database answers (the fake connects).
+      const fourth = await pool.connect().catch((err: any) => err)
+      expect(fourth.statusCode).toBe(503)
+      expect(gate.down(), 'the database answered: not down').toBe(false)
+      expect(stuck.map((c: any) => c.connection.stream.destroyed)).toEqual([false, false, false])
+      // The gate is free again: the next caller is not refused by it.
+      FakeClient.delay = 0
+      expect(() => (gate as any).admit()).not.toThrow()
+      gate.release()
+      for (const c of stuck) c.release()
+      await pool.end()
+    }
+    finally { vi.unstubAllEnvs() }
+  })
+
+  it('a database that is gone trips the gate within about the connect time of the waiting caller', async () => {
+    vi.stubEnv('NUXT_CMS_TENANCY_CONNECT_SECONDS', '0.2')
+    try {
+      const { createCmsDb, createCmsDatabaseGate } = await import('../../packages/cms/server/db/driver')
+      const gate = createCmsDatabaseGate({ downMs: 5_000 })
+      const db = createCmsDb('postgres://user:pw@nowhere.invalid/db', {}, { multiTenant: true, beforeConnect: capModel().room, gate })
+      const pool = (db as any).$client
+      const stuck = [await pool.connect(), await pool.connect(), await pool.connect()]
+      FakeClient.refuse = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })
+      await new Promise((r) => setTimeout(r, 210))
+      const started = Date.now()
+      const fourth = await pool.connect().catch((err: any) => err)
+      const took = Date.now() - started
+      expect(fourth.statusCode).toBe(503)
+      expect(took, 'one connect time, not two').toBeLessThan(400)
+      expect(gate.down()).toBe(true)
+      expect(stuck.map((c: any) => c.connection.stream.destroyed)).toEqual([true, true, true])
+      for (const c of stuck) c.release(new Error('cut'))
+      await pool.end()
+    }
+    finally { vi.unstubAllEnvs() }
+  })
+
+  it('the start-up migration connection is never cut, another stuck connection is', async () => {
+    vi.stubEnv('NUXT_CMS_TENANCY_CONNECT_SECONDS', '0.05')
+    try {
+      const { createCmsDb, createCmsDatabaseGate, cmsWithoutStatementLimits } = await import('../../packages/cms/server/db/driver')
+      const gate = createCmsDatabaseGate({ downMs: 5_000 })
+      const db = createCmsDb('postgres://user:pw@nowhere.invalid/db', {}, { multiTenant: true, beforeConnect: capModel().room, gate })
+      const pool = (db as any).$client
+      let finish: () => void = () => {}
+      const migration = cmsWithoutStatementLimits(db, () => new Promise<void>((resolve) => { finish = resolve }))
+      await new Promise((r) => setTimeout(r, 10))
+      const stuck = [await pool.connect(), await pool.connect()]
+      FakeClient.refuse = new Error('connect ECONNREFUSED')
+      await new Promise((r) => setTimeout(r, 60))
+      const fourth = await pool.connect().catch((err: any) => err)
+      expect(fourth.statusCode).toBe(503)
+      expect(gate.down()).toBe(true)
+      expect(stuck.map((c: any) => c.connection.stream.destroyed)).toEqual([true, true])
+      expect(clients[0]!.connection.stream.destroyed, 'the migration connection').toBe(false)
+      finish()
+      await migration
+      for (const c of stuck) c.release(new Error('cut'))
+      await pool.end()
+    }
+    finally { vi.unstubAllEnvs() }
+  })
+
+  it('one query stuck with nothing else moving: a fresh connection checks the database, and when it cannot answer the stuck query is cut', async () => {
+    vi.stubEnv('NUXT_CMS_TENANCY_CONNECT_SECONDS', '0.05')
+    try {
+      const { createCmsDb, createCmsDatabaseGate } = await import('../../packages/cms/server/db/driver')
+      const gate = createCmsDatabaseGate({ downMs: 5_000 })
+      const db = createCmsDb('postgres://user:pw@nowhere.invalid/db', {}, { multiTenant: true, beforeConnect: capModel().room, gate })
+      const pool = (db as any).$client
+      const stuck = await pool.connect()
+      // The database is gone: the check's connection is refused.
+      FakeClient.refuse = new Error('connect ECONNREFUSED')
+      await new Promise((r) => setTimeout(r, 200))
+      expect(gate.down()).toBe(true)
+      expect(stuck.connection.stream.destroyed).toBe(true)
+      stuck.release(new Error('cut'))
+      await pool.end()
+    }
+    finally { vi.unstubAllEnvs() }
+  })
+
+  it('one slow query on a database that answers is left alone', async () => {
+    vi.stubEnv('NUXT_CMS_TENANCY_CONNECT_SECONDS', '0.05')
+    try {
+      const { createCmsDb, createCmsDatabaseGate } = await import('../../packages/cms/server/db/driver')
+      const gate = createCmsDatabaseGate({ downMs: 5_000 })
+      const db = createCmsDb('postgres://user:pw@nowhere.invalid/db', {}, { multiTenant: true, beforeConnect: capModel().room, gate })
+      const pool = (db as any).$client
+      const slow = await pool.connect()
+      await new Promise((r) => setTimeout(r, 200))
+      expect(gate.down()).toBe(false)
+      expect(slow.connection.stream.destroyed).toBe(false)
+      // The checks' own connections were closed again.
+      expect(clients.length).toBeGreaterThan(1)
+      expect(clients.slice(1).every((c) => c.closed || c.connection.stream.destroyed)).toBe(true)
+      slow.release()
+      await pool.end()
+    }
+    finally { vi.unstubAllEnvs() }
+  })
+
+  it('waiting in the queue while connections do come back is not a failure', async () => {
+    vi.stubEnv('NUXT_CMS_TENANCY_CONNECT_SECONDS', '0.05')
+    try {
+      const { createCmsDb, createCmsDatabaseGate } = await import('../../packages/cms/server/db/driver')
+      const gate = createCmsDatabaseGate({ downMs: 5_000 })
+      const cap = capModel()
+      const db = createCmsDb('postgres://user:pw@nowhere.invalid/db', {}, { multiTenant: true, beforeConnect: cap.room, gate })
+      const pool = (db as any).$client
+      const busy = [await pool.connect(), await pool.connect(), await pool.connect()]
+      // One of them comes back halfway through the next caller's wait... and is taken by another caller first.
+      const other = pool.connect()
+      setTimeout(() => busy[0].release(), 25)
+      const waited = pool.connect().catch((err: any) => err)
+      const [got, late] = await Promise.all([other, waited])
+      expect(late.statusCode).toBe(503)
+      expect(gate.down(), 'the pool moved: busy, not down').toBe(false)
+      expect(busy.slice(1).map((c: any) => c.connection.stream.destroyed)).toEqual([false, false])
+      got.release(); busy[1].release(); busy[2].release()
+      await pool.end()
+    }
+    finally { vi.unstubAllEnvs() }
+  })
+
+  it('a failed retry keeps it down for another window; a refusal of the cap says nothing about the database', async () => {
+    const { createCmsDatabaseGate, CmsDatabaseUnavailableError } = await import('../../packages/cms/server/db/driver')
+    let now = 0
+    const gate = createCmsDatabaseGate({ downMs: 1_000, now: () => now })
+    gate.admit()
+    gate.settled(new Error('timeout'))
+    expect(() => gate.admit()).toThrow(CmsDatabaseUnavailableError)
+    now = 1_001
+    gate.admit()
+    expect(gate.down(), 'one caller is trying: the others need not').toBe(true)
+    gate.release()
+    // The window is over and nobody is trying: the next caller may (pages are not refused any more).
+    expect(gate.down()).toBe(false)
+    gate.admit()
+    gate.settled(new Error('timeout again'))
+    now = 1_500
+    expect(() => gate.admit()).toThrow(CmsDatabaseUnavailableError)
+    now = 2_002
+    gate.admit()
+    gate.settled()
+    expect(gate.down()).toBe(false)
+    expect(() => gate.admit()).not.toThrow()
+  })
+
+  it('a statement cut off by its timeout, or a server shutting down, counts as away; a wrong query does not', async () => {
+    const { cmsDatabaseUnavailable } = await import('../../packages/cms/server/db/driver')
+    expect(cmsDatabaseUnavailable({ cause: { code: '57014', message: 'canceling statement due to statement timeout' } })).toBe(true)
+    expect(cmsDatabaseUnavailable({ cause: { code: '57P01' } })).toBe(true)
+    expect(cmsDatabaseUnavailable({ cause: new Error('Connection terminated unexpectedly') })).toBe(true)
+    expect(cmsDatabaseUnavailable({ cause: { code: '42P01', message: 'relation "x" does not exist' } })).toBe(false)
+    expect(cmsDatabaseUnavailable(new Error('boom'))).toBe(false)
   })
 })

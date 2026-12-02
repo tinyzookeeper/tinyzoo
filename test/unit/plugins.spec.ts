@@ -321,6 +321,7 @@ describe('planPlugins: what the build registers', () => {
     ])
     expect(plan.navItems.map((n) => [n.to, n.group, n.adminOnly])).toEqual([['/admin/p/shop', 'content', false], ['/admin/shop_settings', 'settings', true]])
     expect(plan.serverPlugins).toEqual([`${home}/nitro.ts`])
+    expect(plan.serverPluginOwners).toHaveLength(1)
     expect(plan.componentDirs).toEqual([`${home}/components`])
     expect(plan.fields).toEqual({ color: { edit: 'ShopColor', cell: 'ShopColorCell', plugin: 'shop' } })
     expect(plan.messages.shop!.cs).toEqual({ title: 'Obchod' })
@@ -354,7 +355,7 @@ describe('planPlugins: what the build registers', () => {
   })
 
   it('has nothing to register for no plugins', () => {
-    expect(planPlugins([])).toEqual({ pages: [], handlers: [], serverPlugins: [], componentDirs: [], composableDirs: [], navItems: [], appPlugins: [], dashboardWidgets: [], entityPanels: [], fields: {}, messages: {}, plugins: [] })
+    expect(planPlugins([])).toEqual({ pages: [], handlers: [], serverPlugins: [], serverPluginOwners: [], componentDirs: [], composableDirs: [], navItems: [], appPlugins: [], dashboardWidgets: [], entityPanels: [], fields: {}, messages: {}, plugins: [] })
   })
 
   it('plans the forms plugin: its public endpoints keep their address', () => {

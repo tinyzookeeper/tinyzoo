@@ -69,7 +69,7 @@ export const ACCOUNT_CALLBACK_PATH = '/api/cms/_auth/account/callback'
 export function accountCallbackAddress(event: any): string {
   const configured = accountSiteAddress(String(cmsSettings().publicUrl || ''))
   if (configured) return configured + ACCOUNT_CALLBACK_PATH
-  if (!cmsIsMultiTenant() && (import.meta.dev || process.env.NODE_ENV !== 'production' || process.env.CMS_ALLOW_REQUEST_ORIGIN === '1')) {
+  if (cmsSiteMayUseRequestOrigin() && (import.meta.dev || process.env.NODE_ENV !== 'production' || process.env.CMS_ALLOW_REQUEST_ORIGIN === '1')) {
     return getRequestURL(event).origin + ACCOUNT_CALLBACK_PATH
   }
   throw createError({ statusCode: 500, statusMessage: 'cms.publicUrl (NUXT_CMS_PUBLIC_URL) must be set to sign in with the account' })

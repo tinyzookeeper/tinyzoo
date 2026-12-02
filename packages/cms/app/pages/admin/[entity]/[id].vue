@@ -9,6 +9,7 @@
 // (and after a create→redirect), rather than reusing a stale component instance.
 import type { LiveChange } from '../../../composables/useCmsLive'
 import { cmsValueSet } from '../../../../shared/builder-values'
+import { piecesOn } from '../../../../shared/plugin-sites'
 
 definePageMeta({ layout: 'admin', key: (route) => route.fullPath })
 const route = useRoute()
@@ -492,7 +493,7 @@ const showAside = computed(() => !wide.value || arrangement.value !== 'write' ||
 // the entry, not part of it, so none until it is saved. A component that is not registered (a
 // typo, a plugin's file gone) is left out rather than drawn as an unknown tag.
 type PluginPanel = { plugin: string; component: string; label: any; entities: string[] | null }
-const pluginPanels = (((useRuntimeConfig().public.cmsPlugins as any)?.entityPanels ?? []) as PluginPanel[])
+const pluginPanels = piecesOn((((useRuntimeConfig().public.cmsPlugins as any)?.entityPanels ?? []) as PluginPanel[]), useCmsPluginsOn().value)
   .filter((p) => !p.entities || p.entities.includes(entity.value))
   .map((p) => ({ ...p, is: resolveComponent(p.component) }))
   .filter((p) => typeof p.is !== 'string')

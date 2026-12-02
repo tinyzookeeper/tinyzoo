@@ -202,6 +202,60 @@ export const CLI_COMMANDS: CliCommand[] = [
       ['--remove', 'remove the registration'],
     ],
   },
+  {
+    name: 'design pack',
+    summary: "(experimental) make the site in this folder a design package: an npm tarball, without changing how the site builds alone",
+    flags: [
+      ['--id <id>', "the design's id (default: package.json tinyzoo.design, else the package name without scope and -web)"],
+      ['--version <v>', "the package's version (default: package.json's, else 0.0.0-<time of packing>)"],
+      ['--out <dir>', 'where the tarball goes (default .output/design)'],
+    ],
+  },
+  {
+    name: 'host build',
+    args: '<list.json>',
+    summary: '(experimental) one app that carries the design packages of a host list: write it, install it, build it, record what went in',
+    flags: [
+      ['--site [<dir>]', "instead of a list: build this site (default: this folder) as an app of one site: pack it as a design, write its list to <site>/.tinyzoo-host/<id>.host.json, build"],
+      ['--tinyzoo <v>', "with --site: the tinyzoo to build with, a version or file:<tarball> (default: the one installed in the site)"],
+      ['--out <dir>', 'the app folder (default .tinyzoo-host/<id> next to the list; with --site <site>/.tinyzoo-host/<id>)'],
+      ['--no-build', 'write and install, do not run nuxt build'],
+      ['--package-manager <pm>', 'pnpm or npm (default pnpm)'],
+    ],
+  },
+  {
+    name: 'host add-site',
+    summary: '(experimental) move a site that runs alone into a shared app: its row of the site directory, made from its environment, after the checks',
+    flags: [
+      ['<sites.json>', "the site directory file (the shared app's NUXT_CMS_TENANCY_FILE)"],
+      ['--build <dir>', "the shared app's host build: it must carry the site's design, and the site's database must be what it expects"],
+      ['--env <file>', 'the environment the site runs alone with (database, secret, address, files, status token)'],
+      ['--id <id>', "the site's id in the directory"],
+      ['--design <id>', "the site's design in the build (default: the id)"],
+      ['--host <name>', "the site's host names, its own first (default: the host of its address)"],
+      ['--also-host <name>', 'host names it is also served at without a redirect'],
+      ['--public-url <url>', "the site's address (default NUXT_CMS_PUBLIC_URL of the env file)"],
+      ['--public <json>', "the site's runtimeConfig.public values (default: NUXT_PUBLIC_* of the env file)"],
+      ['--allow-migrate', 'let the shared app migrate the database on its first request (a new site, or one that is behind)'],
+      ['--dry-run', 'check and show the row, write nothing'],
+    ],
+  },
+  {
+    name: 'host remove-site',
+    summary: '(experimental) move a site out of a shared app: its environment written back from its row, and the row taken out',
+    flags: [
+      ['<sites.json>', 'as for host add-site'],
+      ['--id <id>', "the site's id in the directory"],
+      ['--env-out <file>', 'write the environment the site runs alone with (secrets in it; never printed)'],
+      ['--process-env <file>', "the shared app's own settings to add to it (migrations at start, the cookie's name, mail)"],
+      ['--site <dir>', "the site's own folder, built: its database must be what its own build expects"],
+      ['--keep-row', 'write the environment only; the row stays until the site answers alone'],
+      ['--moved-to <url>', 'keep the row as moved: the shared app sends its visitors there'],
+      ['--force', 'replace an env file that is there already'],
+      ['--skip-schema-check', "take the row out although the site's database was not checked, or does not fit, its own build"],
+      ['--dry-run', 'check and show the environment with its secrets hidden, write nothing'],
+    ],
+  },
 ]
 
 /** The help text. */

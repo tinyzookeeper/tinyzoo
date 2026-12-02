@@ -14,6 +14,7 @@ export const WORDS: Record<string, Words> = { cs }
 export const wordsOf = (code: string): Words => WORDS[code] ?? WORDS[DEFAULT_LANGUAGE]!
 
 /** Every address is a page built from blocks: nothing in the garage has a page of its own. */
+// tinyzoo: shared-ok never changed: no entry of this template has a page of its own
 export const ENTRY_PAGES: EntryPage[] = []
 
 /** A page's block of one type, typed from the generated client. */

@@ -25,8 +25,9 @@ export default defineNitroPlugin((nitroApp) => {
     const method: string | null = event?.method ?? null
     const path: string | null = event?.path ? String(event.path).split('?')[0] ?? null : null
     const userId: string | null = event?.context?.cmsUser?.id ?? null
-    // Multi mode: which site it was (none for an error outside a site).
-    const site = cmsIsMultiTenant() ? { site: currentCmsSite()?.id ?? null } : {}
+    // Multi mode: which site it was (none for an error outside a site). The hook runs after the
+    // request's work has left its site, so the request's own note of it (cms-0-site) comes second.
+    const site = cmsIsMultiTenant() ? { site: currentCmsSite()?.id ?? event?.context?.cmsSite ?? null } : {}
     if (expected) {
       console.info(JSON.stringify({ level: 'info', msg: error?.statusMessage || 'Request refused', status, requestId, method, path, user: userId, ...site }))
       return

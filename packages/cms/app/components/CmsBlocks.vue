@@ -8,17 +8,19 @@
 //
 //   <CmsBlocks :blocks="page.sections" />
 //   <CmsBlocks :blocks="page.sections" prefix="Section" />   // → <SectionHero>
-import { defineComponent, Fragment, getCurrentInstance, h, onBeforeUnmount, onMounted, onUpdated, resolveDynamicComponent, shallowRef, watch } from 'vue'
+import { defineComponent, Fragment, getCurrentInstance, h, inject, onBeforeUnmount, onMounted, onUpdated, resolveDynamicComponent, shallowRef, watch } from 'vue'
 import type { ComponentPublicInstance, PropType } from 'vue'
 import type { CmsBlock } from '../../src/blocks'
 import type { CmsBlocksProps } from '../../src/frontend'
 import { cmsBuilderBlocks, cmsBuilderInstances, cmsBuilderMarkers, cmsBuilderOn, cmsBuilderWords } from '../builder/state'
 
+// In an enclosure a design provides its prefix (`AlphaBlock…`); outside one nothing is provided.
+const designPrefix = inject<string>('tinyzoo:blocks-design', '')
 const props = withDefaults(defineProps<CmsBlocksProps>(), { prefix: 'Block' })
 const pascal = (s: string) => s.replace(/(^|[-_])(\w)/g, (_m, _s, c: string) => c.toUpperCase())
 function componentFor(type: string) {
   if (!renderableBlockType(type)) return null
-  const name = props.prefix + pascal(type)
+  const name = designPrefix + props.prefix + pascal(type)
   const c = resolveDynamicComponent(name)
   if (typeof c === 'string') {
     if (import.meta.dev) console.warn(`[CmsBlocks] no component "${name}" for block type "${type}" (add components/${props.prefix.toLowerCase()}s/${pascal(type)}.vue and make it global)`)

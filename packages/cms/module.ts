@@ -6,7 +6,7 @@ import type { ModuleDependencies, Nuxt } from 'nuxt/schema'
 import { createJiti } from 'jiti'
 import { docsUrl } from './src/docs'
 import { MODEL_FILE_ASSET, MODEL_FILE_NAME } from './src/model-file'
-import { modelMigrationsAsset, modelPluginsProblem, modelsOf } from './src/models'
+import { modelMigrationsAsset, modelPluginsUnion, modelsOf } from './src/models'
 import { collectPlugins, planPlugins } from './src/plugin'
 import { prepareStaticImages, STATIC_IMAGES_BASE, type StaticImageManifest } from './src/staticImages'
 
@@ -236,29 +236,28 @@ export interface CmsModuleOptions {
 
 /**
  * The content models of the host's `cms.config.ts` (one, unless it exports `defineModels`) and
- * the plugins to register: those of the first model, which are the same for every model (checked
- * here). A plugin is `export const plugins = [...]` plus the ones an entity registers by itself,
- * see `collectPlugins`. The config is read at build time with jiti, exactly as the CLI reads it,
+ * the plugins to register: those of the one model, or the union of the models' plugins (checked
+ * here, see `modelPluginsUnion`; `partial` names the plugins some models lack).
+ * A plugin is `export const plugins = [...]` plus the ones an entity registers by itself, see `collectPlugins`. The config is read at build time with jiti, exactly as the CLI reads it,
  * because the admin pages, server routes and components a plugin brings have to be registered
  * before the build starts.
  */
-async function loadModels(configPath: string, alias: Record<string, string>): Promise<{ models: ReturnType<typeof modelsOf>['models']; plugins: ReturnType<typeof collectPlugins> }> {
-  if (!existsSync(configPath)) return { models: new Map(), plugins: [] }
+async function loadModels(configPath: string, alias: Record<string, string>): Promise<{ models: ReturnType<typeof modelsOf>['models']; plugins: ReturnType<typeof collectPlugins>; partial: Set<string> }> {
+  if (!existsSync(configPath)) return { models: new Map(), plugins: [], partial: new Set() }
   let models: ReturnType<typeof modelsOf>['models']
-  let plugins: ReturnType<typeof collectPlugins>
+  let union: ReturnType<typeof modelPluginsUnion>
   try {
     const jiti = createJiti(configPath, { alias, interopDefault: true, moduleCache: false, fsCache: false })
     models = modelsOf(await jiti.import<Record<string, any>>(configPath)).models
     if (!models.size) throw new Error('the config has no content model: no entities, and defineModels() has no models')
-    plugins = collectPlugins([...models.values()][0]!.config)
+    union = modelPluginsUnion(models.values())
   }
   catch (err: any) {
     throw new Error(`[tinyzoo] could not read the plugins from ${configPath}: ${err?.message ?? err}`, { cause: err })
   }
-  // The build registers each plugin's pages, routes, components and texts once, so every model must have the same plugins.
-  const problem = modelPluginsProblem(models.values())
-  if (problem) throw new Error(`[tinyzoo] ${problem}`)
-  return { models, plugins }
+  // The build registers each plugin's pages, routes, components and texts once, for all models.
+  if (union.problem) throw new Error(`[tinyzoo] ${union.problem}`)
+  return { models, plugins: union.plugins, partial: new Set(union.partial.keys()) }
 }
 
 /** `cms.sitemap.paths` checked at build time: each is an address starting with one "/" (or a map of them per language). */
@@ -412,7 +411,7 @@ export default defineNuxtModule<CmsModuleOptions>({
     // Bundle the host's migrations as server assets so they ship with .output.
     const migrationsDir = resolve(nuxt.options.rootDir, options.migrations?.dir || 'server/db/migrations')
     // The content models (one, unless the config exports defineModels) and the plugins, read once.
-    const { models, plugins } = await loadModels(configPath, nuxt.options.alias as Record<string, string>)
+    const { models, plugins, partial } = await loadModels(configPath, nuxt.options.alias as Record<string, string>)
     // Each named model has its own migrations folder, bundled under its own name; a missing one is a build error.
     const modelMigrations = [...models.values()].filter((m) => m.migrations !== null).map((m) => {
       const dir = resolve(nuxt.options.rootDir, m.migrations!)
@@ -497,13 +496,72 @@ export {}
     const plan = planPlugins(plugins, { exists: existsSync })
     if (plan.pages.length) {
       extendPages((pages) => {
-        for (const page of plan.pages) pages.push({ name: page.name, path: page.path, file: page.file })
+        // A page of a plugin that not every model has says whose it is: it answers 404 on a site whose model lacks the plugin.
+        for (const page of plan.pages) pages.push({ name: page.name, path: page.path, file: page.file, ...(partial.has(page.plugin) ? { meta: { cmsPlugin: page.plugin } } : {}) })
       })
     }
-    for (const h of plan.handlers) addServerHandler({ method: h.method, route: h.route, handler: h.handler })
-    for (const file of plan.serverPlugins) addServerPlugin(file)
+    // A handler of a plugin that not every model has answers 404 on a site whose model lacks it
+    // (a small generated wrapper; Nitro does not auto-import into the build folder, hence the imports).
+    plan.handlers.forEach((h, i) => {
+      if (!partial.has(h.plugin)) return addServerHandler({ method: h.method, route: h.route, handler: h.handler })
+      const wrapper = addTemplate({
+        filename: `tinyzoo-plugin-handlers/${i}-${h.plugin}.mjs`,
+        write: true,
+        getContents: () => [
+          `import { createError, defineEventHandler, useCms } from '#imports'`,
+          `import original from ${JSON.stringify(h.handler)}`,
+          `export default defineEventHandler((event) => {`,
+          `  if (!useCms().reg.plugins.some((p) => p.name === ${JSON.stringify(h.plugin)})) throw createError({ statusCode: 404, statusMessage: 'Not Found' })`,
+          `  return original(event)`,
+          `})`,
+          ``,
+        ].join('\n'),
+      })
+      addServerHandler({ method: h.method, route: h.route, handler: wrapper.dst })
+    })
+    // A Nitro plugin of a plugin that not every model has: its hooks run only in the work of sites whose model has it.
+    plan.serverPlugins.forEach((file, i) => {
+      const owner = plan.serverPluginOwners[i]!
+      if (!partial.has(owner)) return addServerPlugin(file)
+      const wrapper = addTemplate({
+        filename: `tinyzoo-plugin-server/${i}-${owner}.mjs`,
+        write: true,
+        getContents: () => [
+          `import { cmsPluginOn, defineNitroPlugin } from '#imports'`,
+          `import { pluginNitroApp } from ${JSON.stringify(join(layerDir, 'shared/plugin-sites'))}`,
+          `import plugin from ${JSON.stringify(file)}`,
+          `export default defineNitroPlugin((nitroApp) => plugin(pluginNitroApp(nitroApp, () => cmsPluginOn(${JSON.stringify(owner)}))))`,
+          ``,
+        ].join('\n'),
+      })
+      addServerPlugin(wrapper.dst)
+    })
     // After the site's and tinyzoo's own, so a plugin's app plugin can use what they provide.
-    for (const app of plan.appPlugins) addPlugin({ src: app.src, mode: app.mode }, { append: true })
+    // One of a plugin that not every model has runs only on pages of sites whose model has it (the
+    // server's answer is in the payload: app/plugins/cms-0-site-plugins.ts).
+    plan.appPlugins.forEach((app, i) => {
+      if (!partial.has(app.plugin)) return addPlugin({ src: app.src, mode: app.mode }, { append: true })
+      const wrapper = addTemplate({
+        filename: `tinyzoo-plugin-app/${i}-${app.plugin}.mjs`,
+        write: true,
+        getContents: () => [
+          `import { defineNuxtPlugin, useState } from '#imports'`,
+          `import { applyPlugin } from '#app/nuxt'`,
+          `import original from ${JSON.stringify(app.src)}`,
+          `export default defineNuxtPlugin({`,
+          `  name: ${JSON.stringify(`tinyzoo:plugin:${app.plugin}:${i}`)},`,
+          `  async setup(nuxtApp) {`,
+          `    const on = useState('cms-plugins-on')`,
+          `    if (on.value && !on.value.includes(${JSON.stringify(app.plugin)})) return`,
+          `    if (original.hooks) nuxtApp.hooks.addHooks(original.hooks)`,
+          `    await applyPlugin(nuxtApp, original)`,
+          `  },`,
+          `})`,
+          ``,
+        ].join('\n'),
+      })
+      addPlugin({ src: wrapper.dst, mode: app.mode }, { append: true })
+    })
     for (const path of plan.componentDirs) addComponentsDir({ path, pathPrefix: false, global: true })
     for (const path of plan.composableDirs) addImportsDir(path)
     // What the admin needs to know about plugins: the sidebar entries, the field renderers, the

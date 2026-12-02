@@ -287,6 +287,8 @@ export async function startTenants(suffix: string, env: Record<string, string> =
     NUXT_APP_SECRET: APP_SECRET,
     NUXT_CMS_MAIL_TRANSPORT: 'file',
     NUXT_CMS_STORAGE_UPLOAD_RATE_PER_MIN: '1000',
+    // No warm start (it asks every site once after the start: connections, renders) unless a file asks for it.
+    NUXT_CMS_TENANCY_WARM: 'off',
     ...(redis ? { NUXT_CMS_REDIS_URL: redis.url, NUXT_CMS_REDIS_PREFIX: redis.prefix } : {}),
     ...env, ...extra,
   })

@@ -40,7 +40,7 @@ if (plain.value) {
 <template>
   <div>
     <SiteDraftNote v-if="isDraft" />
-    <CmsBlocks v-if="page" :blocks="page.sections" :prefix="design.blockPrefix" />
+    <CmsBlocks v-if="page" :blocks="page.sections" />
     <component :is="design.entry ?? KitEntry" v-else-if="entry && entryPage" :kind="kind" :part="entryPage.part" :entry="entry" />
     <LazyKitCustomEntry v-else-if="customEntry && customType" :entry="customEntry" :type="customType" />
   </div>

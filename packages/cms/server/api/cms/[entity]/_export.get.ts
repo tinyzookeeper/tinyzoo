@@ -44,7 +44,7 @@ export default defineEventHandler(async (event) => {
 
   // In the admin's language: column names as labelled, choices by their names, yes/no,
   // local dates; Czech and German Excel expect ";" between columns.
-  const admin = ((useAppConfig() as any)?.cms?.admin ?? {}) as Record<string, any>
+  const admin = ((cmsAppConfig() as any)?.cms?.admin ?? {}) as Record<string, any>
   const locale = String(getCookie(event, 'cms_admin_locale') || admin.defaultLocale || 'en')
   const lang = locale.toLowerCase().split('-')[0]
   const timeZone = String(admin.timeZone || 'Europe/Prague')

@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
-import { isAbsolute } from 'node:path'
+import { isIP } from 'node:net'
+import { isAbsolute, resolve } from 'node:path'
 
 /**
  * The site a piece of server work belongs to.
@@ -16,6 +17,12 @@ import { isAbsolute } from 'node:path'
  * work outside a request names it (`runInCmsSite`, `forEachCmsSite`). Work that has no site
  * gets an error from `useCmsSite()`, and with it from `useCms()`, `useCmsStorage()` and
  * every `cmsSiteScoped` value: there is no default site in multi mode.
+ *
+ * Multi mode has three sources for its directory (see "the site directory" below): a JSON file, a
+ * table in Postgres, or, when neither is named, ONE site made from the process's own environment
+ * (the same settings the site reads alone: DATABASE_URL, NUXT_APP_SECRET, NUXT_CMS_*). That one
+ * answers under every host name, so a site that runs alone in production can be the shared app's
+ * only site with the environment it has today, and no directory to write.
  *
  * Everything a site owns in memory is declared with `cmsSiteScoped`; state shared by the
  * whole process on purpose with `cmsProcessWide`. A unit test (test/unit/module-state.spec.ts)
@@ -58,6 +65,11 @@ export interface CmsSite {
   model: string
   /** The site's settings, laid over `runtimeConfig.cms` (only the keys in SITE_SETTINGS). */
   config: Record<string, any>
+  /**
+   * The site's own `runtimeConfig.public` values, laid over the build's and its design's defaults
+   * by tinyzoo's designs module (experimental). A plain JSON object; not encrypted.
+   */
+  public: Record<string, unknown>
 }
 
 export class CmsNoSiteError extends Error {
@@ -126,7 +138,7 @@ export function cmsSiteCounted(): boolean {
 }
 
 /** The one site of single mode. Its database, files and settings come from the environment, where they always did. */
-const SINGLE: CmsSite = Object.freeze({ id: 'default', hosts: [], alsoHosts: [], publicUrl: '', state: 'active', databaseUrl: '', secret: '', model: 'default', config: {} }) as CmsSite
+const SINGLE: CmsSite = Object.freeze({ id: 'default', hosts: [], alsoHosts: [], publicUrl: '', state: 'active', databaseUrl: '', secret: '', model: 'default', config: {}, public: {} }) as CmsSite
 const SINGLE_INSTANCE = newInstance(SINGLE)
 
 /**
@@ -428,6 +440,8 @@ export function cmsPeekInSite<T>(site: CmsSite, fn: () => T): T | undefined {
  */
 const SITE_SETTINGS = [
   'publicUrl',
+  // The site's old addresses: a page asked for there is sent to `publicUrl` (middleware/cms-0-hosts.ts).
+  'redirectHosts',
   'auth.setupToken',
   // Sign-in with the account (the cloud app): each site is a client of its own.
   'auth.account.issuer', 'auth.account.clientId', 'auth.account.clientSecret',
@@ -441,6 +455,8 @@ const SITE_SETTINGS = [
   'storage.s3.prefix', 'storage.maxSizeMb', 'storage.maxBytes',
   'mail.from', 'mail.file.dir',
 ] as const
+/** The settings a directory row may hold, by path (`tinyzoo host add-site` reads them from a site's own environment). */
+export const cmsSiteSettingPaths: readonly string[] = SITE_SETTINGS
 /** Of those, the ones that keep the process's value when the site has none (not secrets, not places). */
 const SITE_SETTINGS_INHERITED = new Set<string>(['storage.driver', 'storage.s3.region', 'storage.s3.delivery', 'storage.maxSizeMb', 'storage.maxBytes', 'mail.from', 'mail.file.dir'])
 
@@ -479,15 +495,19 @@ export function cmsSettings(): Record<string, any> {
 
 // ── the site directory (multi mode) ────────────────────────────────────────────
 //
-// Where the sites of this process are listed. Two sources:
+// Where the sites of this process are listed. Three sources:
 //   - a JSON file (NUXT_CMS_TENANCY_FILE): `{ "sites": [ row, … ] }`, reread when it changes;
 //   - a table in Postgres (NUXT_CMS_TENANCY_DATABASE_URL, with NUXT_CMS_TENANCY_TEMPLATE
 //     naming which rows are this app's): `tenant_sites (id text primary key, template text,
 //     row jsonb, updated_at timestamptz)`, read with a role that may only read it, and looked
-//     at again every second (NUXT_CMS_TENANCY_POLL_MS).
+//     at again every second (NUXT_CMS_TENANCY_POLL_MS);
+//   - neither of those named: a directory of ONE site made from the process's environment
+//     (`cmsEnvironmentSite`), read once at start. It has no hosts: it answers under every host
+//     name, IP and `localhost` included, as a site alone does (there is no other site to leak to).
 // A row is `id`, `hosts`, `alsoHosts`, `publicUrl`, `state`, `movedTo`, `databaseUrl`, `secret`,
 // `model` (the content model the site uses: a name from the build's `defineModels`, or `default`
-// for the app's own cms.config.ts when the row has none) and `config`; the same in the JSON file
+// for the app's own cms.config.ts when the row has none), `config` and `public` (the site's own
+// `runtimeConfig.public` values, a plain object, not encrypted; experimental); the same in the JSON file
 // and in the `row` jsonb of `tenant_sites`.
 // A row's secrets (`databaseUrl`, `secret`, and any text inside `config`) may be encrypted
 // (`enc:v1:…`, AES-256-GCM with a key made from NUXT_CMS_TENANCY_KEY). With the key set,
@@ -552,10 +572,29 @@ export function cmsRequestHost(headers: { host?: unknown; forwarded?: unknown })
   return cmsNormalHost(headers.host)
 }
 
+/**
+ * Is `host` the process's own address rather than a website's: an IP address, `localhost`, or
+ * none at all? The platform's health checks ask that way (multi mode): they get the process's
+ * answer, while a host name that is no site (a site that was removed) gets 404.
+ */
+export function cmsProcessHost(host: unknown): boolean {
+  const name = cmsNormalHost(host)
+  if (!name || name === 'localhost') return true
+  return isIP(name.replace(/^\[|\]$/g, '')) !== 0
+}
+
 /** Is `host` one the site is reached at (its own, a redirecting one, or one it is also served at)? */
 export function cmsSiteOwnsHost(site: CmsSite, host: unknown): boolean {
+  if (cmsSiteAnswersAnyHost()) return true
   const name = cmsNormalHost(host)
-  return !!name && (site.hosts.includes(name) || site.alsoHosts.includes(name))
+  return !!name && (site.hosts.includes(name) || site.alsoHosts.includes(name) || redirectHostsOf(site).includes(name))
+}
+
+/** The old addresses a row names in `config.redirectHosts` (a list, or one text with commas), as host names. */
+function redirectHostsOf(site: Pick<CmsSite, 'config'>): string[] {
+  const value = site.config?.redirectHosts
+  const parts = Array.isArray(value) ? value : String(value ?? '').split(',')
+  return [...new Set(parts.map(cmsNormalHost).filter(Boolean))]
 }
 
 // The secrets of a row.
@@ -574,6 +613,11 @@ export function cmsEncryptDirectorySecret(plain: string, key: string = String(pr
   const cipher = createCipheriv('aes-256-gcm', createHash('sha256').update(key, 'utf8').digest(), iv)
   const body = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])
   return ENCRYPTED + Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url')
+}
+
+/** Decrypt a secret of a directory row (`tinyzoo host remove-site` writes it back into a site's own environment). Plain text comes back as it is. */
+export function cmsDecryptDirectorySecret(value: string, key: string = String(process.env.NUXT_CMS_TENANCY_KEY || '')): string {
+  return decryptSecret(value, key ? createHash('sha256').update(key, 'utf8').digest() : null, 'a secret of the site directory')
 }
 
 function decryptSecret(value: string, key: Buffer | null, what: string): string {
@@ -595,6 +639,110 @@ function decryptDeep(value: unknown, key: Buffer | null, what: string): unknown 
   if (Array.isArray(value)) return value.map((v) => decryptDeep(v, key, what))
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, decryptDeep(v, key, `${what}.${k}`)]))
   return value
+}
+
+// ── a site made from the environment ───────────────────────────────────────────
+
+/** `storage.s3.accessKeyId` → `STORAGE_S3_ACCESS_KEY_ID` (how Nuxt maps runtime config to the environment). */
+export function envPart(path: string): string {
+  return path.split('.').map((part) => part.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()).join('_')
+}
+
+/** `SITE_URL` → `siteUrl`. */
+export function camelOf(snake: string): string {
+  return snake.toLowerCase().replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase())
+}
+
+/** A value from the environment as Nuxt reads it: JSON, a number or true/false when it is one, else the text. */
+export function envValue(text: string): unknown {
+  const t = text.trim()
+  if (t === 'true') return true
+  if (t === 'false') return false
+  if (/^-?\d+(\.\d+)?$/.test(t) && String(Number(t)) === t) return Number(t)
+  if ((t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']'))) {
+    try { return JSON.parse(t) } catch { /* text */ }
+  }
+  return text
+}
+
+/**
+ * The per-site settings (`SITE_SETTINGS`, but `publicUrl`) a site reads from its environment, one
+ * `NUXT_CMS_<PATH>` variable each. `used` names the variables that were read. With `cms` (the
+ * process's `runtimeConfig.cms`, which is what a site alone reads: its nuxt.config `cms` options
+ * with the environment over them), a setting is taken from there first, and from the environment
+ * only where the runtime config does not hold it.
+ */
+export function cmsSiteConfigFromEnv(env: Record<string, string | undefined>, cms?: Record<string, any>): { config: Record<string, any>; used: string[] } {
+  const config: Record<string, any> = {}
+  const used: string[] = []
+  for (const path of SITE_SETTINGS) {
+    if (path === 'publicUrl') continue
+    const name = `NUXT_CMS_${envPart(path)}`
+    let value = cms ? readPath(cms, path) : undefined
+    if (value === undefined || value === null || value === '') {
+      const text = env[name]
+      if (text === undefined || text === '') continue
+      used.push(name)
+      value = envValue(text)
+    }
+    else if (env[name] !== undefined && env[name] !== '') used.push(name)
+    const parts = path.split('.')
+    let at = config
+    for (const part of parts.slice(0, -1)) at = (at[part] ??= {})
+    at[parts.at(-1)!] = value
+  }
+  return { config, used }
+}
+
+/** A site's own `runtimeConfig.public` values from `NUXT_PUBLIC_*` (flat keys: `NUXT_PUBLIC_SITE_URL` → `siteUrl`). */
+export function cmsPublicFromEnv(env: Record<string, string | undefined>): { public: Record<string, unknown>; used: string[] } {
+  const settings: Record<string, unknown> = {}
+  const used: string[] = []
+  for (const [name, value] of Object.entries(env)) {
+    if (!name.startsWith('NUXT_PUBLIC_') || value === undefined || value === '') continue
+    used.push(name)
+    settings[camelOf(name.slice('NUXT_PUBLIC_'.length))] = envValue(value)
+  }
+  return { public: settings, used }
+}
+
+/** The id of the site made from the environment: the id single mode gives its one site. Nothing persistent holds it (the shared store's keys carry the database's name too, and a site alone has none), it shows in logs and in the operator's list. */
+const ENVIRONMENT_SITE_ID = 'default'
+
+const ONE_SITE_OR_A_DIRECTORY = 'set DATABASE_URL (or NUXT_CMS_DATABASE_URL) and NUXT_APP_SECRET for one site, or NUXT_CMS_TENANCY_FILE / NUXT_CMS_TENANCY_DATABASE_URL for a directory of sites'
+
+/** Which content model the one site uses: the build's `default`, else its only model, as a site alone has it. */
+function environmentModel(names: string[] | null): string {
+  if (!names || !names.length || names.includes('default')) return 'default'
+  if (names.length === 1) return names[0]!
+  throw new Error(`[tinyzoo] this build carries several content models (${names.join(', ')}) and none of its own, so the site made from the environment cannot tell which to use: name the site's model in a directory (NUXT_CMS_TENANCY_FILE)`)
+}
+
+/**
+ * The one site of a multi-tenant process that has no directory: what the same site would read alone.
+ * Its database from `NUXT_CMS_DATABASE_URL` or `DATABASE_URL`, its secret from `NITRO_APP_SECRET` or
+ * `NUXT_APP_SECRET`, its address from `cms.publicUrl` (NUXT_CMS_PUBLIC_URL), its settings from
+ * `cms` (the process's runtime config, see `cmsSiteConfigFromEnv`), its public values from
+ * `NUXT_PUBLIC_*`. A missing address is allowed, as alone: the site then takes the address a request
+ * came to where alone would (`cmsSiteMayUseRequestOrigin`). A local folder for files is the one alone
+ * has (`.cms-uploads` in the working directory), made absolute, as a site of a directory needs.
+ */
+export function cmsEnvironmentSite(env: Record<string, string | undefined>, cms: Record<string, any> = {}, models: string[] | null = knownModels.names): CmsSite {
+  const databaseUrl = env.NUXT_CMS_DATABASE_URL || env.DATABASE_URL || ''
+  if (!/^postgres(ql)?:\/\//.test(databaseUrl)) throw new Error(`[tinyzoo] multi-tenant mode has no site directory and no database address for one site: ${ONE_SITE_OR_A_DIRECTORY}`)
+  const secret = env.NITRO_APP_SECRET || env.NUXT_APP_SECRET || ''
+  if (secret.length < 32) throw new Error(`[tinyzoo] multi-tenant mode has no site directory and no app secret of at least 32 characters for one site: ${ONE_SITE_OR_A_DIRECTORY}`)
+  const publicUrl = String(cms.publicUrl || env.NUXT_CMS_PUBLIC_URL || '').trim().replace(/\/+$/, '')
+  if (publicUrl && !/^https?:\/\//.test(publicUrl)) throw new Error(`[tinyzoo] NUXT_CMS_PUBLIC_URL must be the site's address (http:// or https://), got ${publicUrl}`)
+  const { config } = cmsSiteConfigFromEnv(env, cms)
+  const storage = (config.storage ??= {})
+  if (!storage.driver || storage.driver === 'local') storage.local = { ...storage.local, dir: resolve(process.cwd(), storage.local?.dir || '.cms-uploads') }
+  return { id: ENVIRONMENT_SITE_ID, hosts: [], alsoHosts: [], publicUrl, state: 'active', databaseUrl, secret, model: environmentModel(models), config, public: cmsPublicFromEnv(env).public }
+}
+
+function environmentDirectory(): Directory {
+  const site = cmsEnvironmentSite(process.env, (useRuntimeConfig().cms ?? {}) as Record<string, any>)
+  return { byId: new Map([[site.id, site]]), byHost: new Map(), stamp: 'environment', checkedAt: Date.now() }
 }
 
 function parseSite(raw: any, index: number, key: Buffer | null): CmsSite {
@@ -629,7 +777,9 @@ function parseSite(raw: any, index: number, key: Buffer | null): CmsSite {
     else if (!have.includes(named)) throw new Error(`[tinyzoo] site ${id}: "model" names "${named}", which this build does not have (it has: ${have.join(', ')})`)
   }
   const config = (raw.config && typeof raw.config === 'object' ? decryptDeep(raw.config, key, `site ${id}: config`) : {}) as Record<string, any>
-  return { id, hosts, alsoHosts, publicUrl, state, ...(state === 'moved' ? { movedTo } : {}), databaseUrl, secret, model: named, config }
+  if (raw.public !== undefined && raw.public !== null && (typeof raw.public !== 'object' || Array.isArray(raw.public))) throw new Error(`[tinyzoo] site ${id}: "public" must be an object (the site's own runtimeConfig.public values)`)
+  const publicSettings = { ...(raw.public ?? {}) } as Record<string, unknown>
+  return { id, hosts, alsoHosts, publicUrl, state, ...(state === 'moved' ? { movedTo } : {}), databaseUrl, secret, model: named, config, public: publicSettings }
 }
 
 function buildDirectory(list: unknown[], stamp: string): Directory {
@@ -646,6 +796,9 @@ function buildDirectory(list: unknown[], stamp: string): Directory {
     }
     site.hosts.forEach((host, i) => add(host, { main: i === 0, served: i === 0 }))
     site.alsoHosts.forEach((host) => add(host, { main: false, served: true }))
+    // Old addresses: served (not sent to the public address for everything), so the page redirect
+    // (middleware/cms-0-hosts.ts) answers them as it does in single mode and the API stays reachable.
+    redirectHostsOf(site).filter((host) => !site.hosts.includes(host) && !site.alsoHosts.includes(host)).forEach((host) => add(host, { main: false, served: true }))
   })
   return { byId, byHost, stamp, checkedAt: Date.now() }
 }
@@ -666,23 +819,38 @@ function adoptDirectory(next: Directory): Directory {
   return next
 }
 
-function directorySource(): 'file' | 'postgres' {
-  return process.env.NUXT_CMS_TENANCY_DATABASE_URL ? 'postgres' : 'file'
+function directorySource(): 'file' | 'postgres' | 'environment' {
+  if (process.env.NUXT_CMS_TENANCY_DATABASE_URL) return 'postgres'
+  return process.env.NUXT_CMS_TENANCY_FILE ? 'file' : 'environment'
+}
+
+/**
+ * Is the directory the one site made from the environment (multi mode, no file, no database)?
+ * Then that site answers under every host name, and wherever a site alone may use the address
+ * a request came to (when it has no public address), so may it.
+ */
+export function cmsSiteAnswersAnyHost(): boolean {
+  return cmsTenancyMode() === 'multi' && directorySource() === 'environment'
+}
+
+/** May the current site take its address from the request when it has no public address? Single mode, and the site made from the environment, as alone; a row of a directory always has its own address. */
+export function cmsSiteMayUseRequestOrigin(): boolean {
+  return cmsTenancyMode() === 'single' || cmsSiteAnswersAnyHost()
 }
 
 function directoryFile(): string {
   const file = String(process.env.NUXT_CMS_TENANCY_FILE || '')
-  if (!file) throw new Error('[tinyzoo] multi-tenant mode needs the site directory: set NUXT_CMS_TENANCY_FILE to its JSON file (or NUXT_CMS_TENANCY_DATABASE_URL to its database)')
   if (!isAbsolute(file)) throw new Error(`[tinyzoo] NUXT_CMS_TENANCY_FILE must be an absolute path, got ${file}`)
   return file
 }
 
 /**
- * The directory. From a file: reread when the file changed (checked at most twice a
+ * The directory. From the environment: made once, at the first look. From a file: reread when the file changed (checked at most twice a
  * second); a file that cannot be read keeps the last good directory and says so. From
  * Postgres: the copy kept in memory by `cmsDirectoryReady()` and its poll.
  */
 function useDirectory(): Directory {
+  if (directorySource() === 'environment') return directory ??= environmentDirectory()
   if (directorySource() === 'postgres') {
     if (!directory) throw new Error('[tinyzoo] the site directory has not been read from its database yet')
     return directory
@@ -736,20 +904,20 @@ async function readRemoteDirectory(): Promise<void> {
 
 /** Read the directory in Postgres again now (the poll does it every second by itself). One read at a time. */
 export function cmsReloadDirectory(): Promise<void> {
-  if (cmsTenancyMode() === 'single' || directorySource() === 'file') { if (cmsTenancyMode() === 'multi') useDirectory(); return Promise.resolve() }
+  if (cmsTenancyMode() === 'single' || directorySource() !== 'postgres') { if (cmsTenancyMode() === 'multi') useDirectory(); return Promise.resolve() }
   remote.reading ??= readRemoteDirectory().finally(() => { remote.reading = null })
   return remote.reading
 }
 
 /**
- * Resolves when the directory can be used. A file: at once (or throws what is wrong with
+ * Resolves when the directory can be used. A file, or the environment: at once (or throws what is wrong with
  * it). Postgres: after the first read, tried again every two seconds until it works; from
  * then on the directory is read again every second, and a read that fails keeps the last
  * good one (each reason is logged once, and again after a minute).
  */
 export function cmsDirectoryReady(): Promise<void> {
   if (cmsTenancyMode() === 'single') return Promise.resolve()
-  if (directorySource() === 'file') { useDirectory(); return Promise.resolve() }
+  if (directorySource() !== 'postgres') { useDirectory(); return Promise.resolve() }
   remote.ready ??= context.exit(() => (async () => {
     for (;;) {
       try { await cmsReloadDirectory(); break }
@@ -773,13 +941,15 @@ export function cmsDirectoryReady(): Promise<void> {
   return remote.ready
 }
 
-/** Is the directory in memory (always, for a file; after the first read, for Postgres)? */
+/** Is the directory in memory (always, for a file or the environment; after the first read, for Postgres)? */
 export function cmsDirectoryLoaded(): boolean {
-  return cmsTenancyMode() === 'single' || directorySource() === 'file' || !!directory
+  return cmsTenancyMode() === 'single' || directorySource() !== 'postgres' || !!directory
 }
 
 /** The site a host name belongs to (multi mode), and the address to redirect to when the host is an alias. */
 export function cmsSiteForHost(host: unknown): { site: CmsSite; main: boolean; served: boolean } | null {
+  // The site made from the environment is every host's: a name, an IP, localhost, no Host header at all.
+  if (cmsSiteAnswersAnyHost()) return { site: useDirectory().byId.values().next().value!, main: true, served: true }
   const name = cmsNormalHost(host)
   return name ? (useDirectory().byHost.get(name) ?? null) : null
 }

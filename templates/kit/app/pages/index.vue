@@ -11,7 +11,7 @@ if (!page.value) useHead({ title: () => settings.value?.metaTitle || name.value 
 <template>
   <div>
     <SiteDraftNote v-if="isDraft" />
-    <CmsBlocks v-if="page" :blocks="page.sections" :prefix="design.blockPrefix" />
+    <CmsBlocks v-if="page" :blocks="page.sections" />
     <div v-else class="mx-auto max-w-2xl px-5 py-24 text-center">
       <h1 class="text-3xl">{{ words.welcomeTitle }}</h1>
       <p class="mt-3">

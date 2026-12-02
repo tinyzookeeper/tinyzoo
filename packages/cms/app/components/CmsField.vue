@@ -17,6 +17,7 @@
 // key (not useId): pages that await data render ids differently on the server and
 // in the browser, which left server-rendered labels pointing at nothing.
 import type { Ref } from 'vue'
+import { fieldsOn } from '../../shared/plugin-sites'
 const props = defineProps<{
   field: any; entity: string; error?: string; placement?: 'main' | 'sidebar'; idPrefix?: string; hideOptional?: boolean
   /** A details row: the label on the left, a quiet control on the right (the writing editor's details). */
@@ -38,7 +39,7 @@ provide('cmsReadOnly', readOnly)
 const readOnlyProp = computed(() => readOnly.value || undefined)
 
 const appConfig = useAppConfig()
-const pluginFields = (useRuntimeConfig().public.cmsPlugins as any)?.fields as Record<string, { edit?: string }> | undefined
+const pluginFields = fieldsOn((useRuntimeConfig().public.cmsPlugins as any)?.fields as Record<string, { edit?: string; plugin: string }> | undefined, useCmsPluginsOn().value)
 const override = computed(() => ((appConfig.cms as any)?.fields?.[props.field.type]?.edit ?? pluginFields?.[props.field.type]?.edit) as string | undefined)
 const component = computed(() => resolveComponent(override.value || props.field.ui?.edit || 'CmsFieldText'))
 

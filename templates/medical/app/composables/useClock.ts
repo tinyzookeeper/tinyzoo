@@ -10,7 +10,9 @@
 // the moment (the wall clock of the practice's town): what the comparisons with the designs use.
 import type { Moment } from '../utils/site'
 
+// tinyzoo: shared-ok the browser's only: changed in onMounted, which never runs on the server
 let timer: ReturnType<typeof setInterval> | undefined
+// tinyzoo: shared-ok the browser's only: changed in onMounted, which never runs on the server
 let users = 0
 
 export function useClock() {
