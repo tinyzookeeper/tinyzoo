@@ -3,9 +3,11 @@
 // what Nuxt's `deriveSecret` does with the runtime config's `appSecret`. A shared app's `appSecret` is
 // the app's own, so without this it would sign with another key and refuse an address made by the site
 // alone (a preview kept by a social network). This makes the same key from the site's own secret.
+import { cmsProcessWide } from './cmsSite'
+
 export const CMS_OG_IMAGE_SECRET_PURPOSE = 'nuxt-og-image:url-signing'
 
-const made = new Map<string, string>()
+const made = cmsProcessWide(new Map<string, string>(), 'a key made from a site secret is the same for every site that has that secret: only a cache')
 
 /** The share-image signing key of a site whose secret is `secret`; the same one the site makes alone. */
 export async function cmsOgImageKey(secret: string): Promise<string> {
