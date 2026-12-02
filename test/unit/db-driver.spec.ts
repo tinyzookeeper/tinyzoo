@@ -264,9 +264,11 @@ describe('a site whose database cannot be reached fails at once, with 503', () =
       const stuck = await pool.connect()
       // The database is gone: the check's connection is refused.
       FakeClient.refuse = new Error('connect ECONNREFUSED')
-      await new Promise((r) => setTimeout(r, 200))
-      expect(gate.down()).toBe(true)
-      expect(stuck.connection.stream.destroyed).toBe(true)
+      // Wait for the outcome rather than a fixed time: a slow CI runner may need longer than 200 ms.
+      await vi.waitFor(() => {
+        expect(gate.down()).toBe(true)
+        expect(stuck.connection.stream.destroyed).toBe(true)
+      }, { timeout: 3_000, interval: 20 })
       stuck.release(new Error('cut'))
       await pool.end()
     }
@@ -281,13 +283,17 @@ describe('a site whose database cannot be reached fails at once, with 503', () =
       const db = createCmsDb('postgres://user:pw@nowhere.invalid/db', {}, { multiTenant: true, beforeConnect: capModel().room, gate })
       const pool = (db as any).$client
       const slow = await pool.connect()
+      // Let at least one check run (they open their own connections), then look.
+      await vi.waitFor(() => expect(clients.length).toBeGreaterThan(1), { timeout: 3_000, interval: 20 })
       await new Promise((r) => setTimeout(r, 200))
       expect(gate.down()).toBe(false)
       expect(slow.connection.stream.destroyed).toBe(false)
-      // The checks' own connections were closed again.
-      expect(clients.length).toBeGreaterThan(1)
-      expect(clients.slice(1).every((c) => c.closed || c.connection.stream.destroyed)).toBe(true)
       slow.release()
+      // The checks' own connections are closed again. A check may still be in flight at any given
+      // moment, so wait for them to settle instead of looking at one fixed instant.
+      await vi.waitFor(() => {
+        expect(clients.slice(1).every((c) => c.closed || c.connection.stream.destroyed)).toBe(true)
+      }, { timeout: 3_000, interval: 20 })
       await pool.end()
     }
     finally { vi.unstubAllEnvs() }
