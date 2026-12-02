@@ -15,6 +15,8 @@ export function cmsAsksForFile(pathname: string): boolean {
   const path = String(pathname || '').split(/[?#]/)[0]!
   const last = path.slice(path.lastIndexOf('/') + 1)
   if (!last || last.startsWith('_payload.')) return false
+  // Nitro's renderer answers a missing favicon with a blank image: browsers ask for it on every site.
+  if (path === '/favicon.ico') return false
   let name = last
   try { name = decodeURIComponent(last) }
   catch { /* a broken escape: as it is */ }
