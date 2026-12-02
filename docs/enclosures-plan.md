@@ -1561,3 +1561,107 @@ The fallback faces' `unicode-range` comes from fontless 1.4.0 (a dependency of @
 which the lockfile took in when the templates moved to the client sites' tool versions (25f49445);
 the release has 1.3.4. A fallback face then covers only the characters its family has (10.8 notes the
 same for E's arrows). Left as it is: no picture differs.
+
+### 10.17 The release from npm, and a shared app on Pushbase
+
+Tried 2026-12-02 with tinyzoo 1.18.0 as published on npm.
+
+**The upgrade from the registry** (A, 10.5: a copy of its folder with its own lockfile, `pnpm up tinyzoo@1.18.0
+@tinyzoo/client@1.18.0`, then `tinyzoo upgrade`; compared with its 1.17.0 build with the kit of 10.15 and 10.16):
+
+| | Result |
+|---|---|
+| `tinyzoo upgrade` | `package.json` and the lockfile only; no schema change |
+| Type check | one error, the same on 1.17.0 (a component of the site, not tinyzoo) |
+| Lockfile | 2 145 lines of diff (the tarball install of 10.16: 1 012). The registry install also took newer versions inside their ranges: `@tiptap/*` 3.34.0 → 3.35.1 (about 33 packages), `@hocuspocus/*` 4.8.0 → 4.9.0, `ioredis` 6.1.0, `nodemailer` 10.6.2, `@nuxtjs/sitemap` 9.3.0, `image-size` 2.3.0 and a few more; five packages added beside an older copy (`@nuxt/kit` 4.7.1, …). The three optional peers of 10.16 move here too |
+| Build | 25.2 s, 4.59 GB peak (1.17.0: 24.3 s, 4.90 GB) |
+| Pages, files byte for byte, content rows, sign-in | 8 pages, 132 of 132 files, 23 of 23 rows; the same |
+| Pictures with a fixed clock | 7 of 7 identical |
+| Health, status, headers | the same but the intended differences of 10.16 (`instance.id`; the sitemap's cache counter) |
+| Every built `/_nuxt/` file | 359 of 359 answer 200 |
+| Bundle | client JS +2.7 KB (10.16 predicted a few hundred bytes; the newer packages above), CSS the same, `.output` +3.6 MB |
+
+Every difference is one of 10.16's intended ones.
+
+**The shared app on Pushbase.** A host build of tinyzoo 1.18.0 from the registry, three hosted templates
+(Photographer, Wedding, Trades, from the release commit's checkout) and A packed as a design, deployed as
+it is (`pushbase deploy --dir <build> --preset dockerfile`) to a new project: 2 CPUs, 768 MiB, the
+platform's read-only file system with a writable `/tmp`, password protection with `/api/health` left open.
+The directory in Postgres (the first time outside a laptop): `tenant_sites` in a database of its own,
+read by a role that may only read it, rows encrypted with `NUXT_CMS_TENANCY_KEY`. Each site has its own
+database and user on the workspace's shared Postgres (A's: a dump of its content), and its own folder in
+one bucket with a key that sees only that folder (`services keys … create <folder>`; A's files copied in).
+The templates were seeded over HTTP into the running app.
+
+A Pushbase app has one platform host name (`<project>.pushbase.app`; a second one is refused, other names
+need DNS). So the sites took turns on that name: a directory write moves the name to another site.
+
+| | Result |
+|---|---|
+| Upload (154 MB, all templates' seed photographs included) | 40 s |
+| First deploy (image build and rollout) | 4 min 10 s |
+| Every site, in turn: home, sitemap pages, robots.txt, `/llms.txt`, a missing page 404, a missing file plain 404, `/admin/login`, a picture from its own bucket folder, live and ready, status 401 without a token and with another site's, 200 with its own (`host.design` its own), signing in, a wrong password 401 | all pass (A 22 of 22, each template the same) |
+| Sessions across sites, on the same host name and cookie name | each site's session 401 on each of the others |
+| The name moved to another site (a directory write) | 1.5–3.7 s until the new site answers, the write through a tunnel included |
+| No site for the name | pages, ready and the sitemap 404; `/api/health/live` 200 |
+| The name in A's `config.redirectHosts` | pages, robots.txt, the sitemap and `/llms.txt` 301 to A's public address with path and query; the API, `/_nuxt/`, `/.well-known/` and a sign-in answer on the old name |
+| A directory naming one host twice | refused; the last good directory stays (logged) |
+| A site added while running (an empty database) | served 1.3 s after the write, migrations included; removed: 404 within 0.95 s |
+| A site whose database refuses (wrong password) | 503 in 70 ms; the others untouched |
+| Restart (`pushbase restart`) | new instance within seconds; 190 of 190 requests during the roll answered 200, the slowest 2.6 s (the first page of a cold site) |
+| Redeploy (the same folder) | 1 min 52 s in all (upload 38 s, build and rollout 73 s); 246 of 246 requests 200 during it, the slowest 2.9 s |
+| `X-Forwarded-Host` / `Forwarded` sent by a client, with `NUXT_CMS_TENANCY_FORWARDED_HOST=true` | no effect: the gateway keeps `Host` and a client cannot pick a site. The setting is not needed on Pushbase |
+| `/api/health/sites` with the operator token | answers on the platform host name |
+| Memory after the warm-up, the seeding and a flood | 233–247 MB resident (the status); the platform's peak 394 MiB of 768 MiB (51 %) |
+| CPU (the platform, 24 h) | peak 0.69 cores (5-minute average), throttled 4.9 % of the time |
+| Page time, A, the median of five, against A's own live app (1 CPU, Node 22) | 185–221 ms against 395–434 ms to the first byte |
+
+**A flood of one site** (20 loops on the Trades home page for 20 s, after a quiet 20 s): 4.7 pages a second,
+each in 5.4 s (median); all 200. Meanwhile the process's own `/api/health/live` went from 25 to 82 ms
+(median) and the site's `robots.txt` from 29 to 49 ms. The other sites' pages could not be timed during
+the flood: they need a host name of their own (above). The local measurement of 10.13 (1.13–1.25 times
+slower on 2 CPUs) stands until then.
+
+**Found.**
+
+- **A host name that moves to another site keeps the old site's sitemap for up to an hour.**
+  @nuxtjs/sitemap caches by host name; `invalidateSitemap` clears it only on a content change. Seen when
+  the name went from one site to the next: the next site served the first one's `sitemap.xml` (the same
+  bytes, `x-sitemap-cache-remaining` counting down). A name changes sites when a site is removed and
+  another takes its name, or on a move between enclosures that keeps the process. Fix: clear the cached
+  sitemaps when the directory changes which site a name belongs to (or key the cache by site).
+- `NUXT_SESSION_PASSWORD` is no longer read (the log says so); the sites still carry it. Harmless.
+- The pages of a site are about twice as fast here as on its own app; not looked into (2 CPUs and Node 24
+  against 1 CPU and Node 22 are the obvious differences).
+
+**Not done, and why** (what the Pushbase CLI cannot do; the console can):
+
+- **Rollback to the previous deployment**: the CLI has no rollback (the console or the platform's MCP
+  `rollback`). A redeploy was timed instead.
+- **Several host names on one app without DNS**: refused for `*.pushbase.app`; another name needs a DNS
+  record (and a domain proof) per name, or a wildcard name. Until then the flood cannot be timed site
+  against site on the platform.
+- **Removing a domain, stopping an environment, deleting a project or a service**: not in the CLI. A
+  site's switch to a new project (moving its domain from the old project to the new one, and back) and
+  stopping the old one are console steps today.
+- **Liveness on `/api/health/live`**: the platform's liveness check is TCP only and not configurable, so
+  a hung event loop with an open port is not restarted.
+- Keeper: the app was added and removed again (uptime and the certificate only; no status token was
+  handed over). Keeper sees the site that has the name at that moment, through the open `/api/health`.
+
+**The Pushbase checklist of 10.13, as it went:**
+
+- [x] Build: the host build folder as it is, `--preset dockerfile` (deploy it from outside a git
+      checkout: inside one, an ignored folder packs as "nothing to deploy").
+- [x] Environment: `NUXT_APP_SECRET`, `NUXT_CMS_TENANCY_DATABASE_URL` (a read-only role),
+      `NUXT_CMS_TENANCY_TEMPLATE`, `NUXT_CMS_TENANCY_KEY`, `NUXT_CMS_TENANCY_OPERATOR_TOKEN`,
+      `NUXT_CMS_TENANCY_MAX_CONNECTIONS` (20), `NUXT_CMS_MIGRATIONS_ON_START=true`, `NUXT_SITE_INDEXABLE`.
+      `NUXT_CMS_TENANCY_FORWARDED_HOST` stays unset.
+- [x] Media: one bucket, a folder and a folder key per site, `prefix: '<folder>/'`, delivery `proxy`.
+- [x] Memory: 768 MiB holds four sites with room (peak 51 %); 512 MiB would do for four.
+- [x] CPU: 2.
+- [ ] Health: liveness over HTTP is not offered (above).
+- [ ] Domains: one name per app without DNS (above).
+- [x] Databases: a database and user each on the shared server; a project not linked to a Postgres
+      server still reaches it over the network (a wrong password came back as such, not as a timeout).
+- [ ] Rollback: console only (above).
