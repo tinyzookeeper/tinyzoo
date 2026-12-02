@@ -275,6 +275,12 @@ function copyTree(src: string, dest: string) {
 
 /** Put the design's files into `dir`. */
 export function stageDesign(root: string, dir: string, pkg: Record<string, any>) {
+  // Nuxt auto-imports shared/utils on its own, but a design carries only app/, server/ and public/:
+  // what a page uses from shared/ would be missing in an enclosure.
+  const shared = join(root, 'shared')
+  if (existsSync(shared) && readdirSync(shared, { recursive: true, withFileTypes: true }).some((e) => e.isFile() && !excluded(e.name))) {
+    throw new DesignPackError('shared/ is not carried by a design: move its code to app/utils (and import it by path in server files) or to server/utils.')
+  }
   for (const folder of ['app', 'server', 'public']) if (existsSync(join(root, folder))) copyTree(join(root, folder), join(dir, folder))
   for (const file of ['cms.config.ts', 'nuxt.config.ts']) {
     if (!existsSync(join(root, file))) throw new DesignPackError(`${file} is not in ${root}: run this in a site's root folder.`)

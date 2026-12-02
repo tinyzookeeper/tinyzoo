@@ -6,7 +6,7 @@
 // browser's build gets an empty table, so no page names a design): the server says which of these
 // modules are on for the page in its state, and the browser reads that.
 import type { NuxtApp } from '#app'
-import { useState } from '#imports'
+import { tryUseNuxtApp, useState } from '#imports'
 import { scoped } from '#tz-enclosure/modules'
 import { currentDesignId } from './state'
 
@@ -16,7 +16,10 @@ export const MODULES_ON_STATE = 'tz-design-modules'
 export function designModulesOn(nuxtApp: NuxtApp): string[] {
   // A build where every design has the same modules has nothing to say (and the page carries nothing).
   if (import.meta.server && !Object.keys(scoped).length) return []
-  const state = nuxtApp.runWithContext(() => useState<string[] | null>(MODULES_ON_STATE, () => null))
+  const read = () => useState<string[] | null>(MODULES_ON_STATE, () => null)
+  // Inside a plugin's setup the app is already the current one. Entering it again would clear it on
+  // the way out, and the plugin's code after its first await would run without its app.
+  const state = tryUseNuxtApp() === nuxtApp ? read() : nuxtApp.runWithContext(read)
   if (import.meta.server && !state.value) {
     const id = currentDesignId(nuxtApp)
     state.value = Object.entries(scoped as Record<string, string[]>).filter(([, ids]) => ids.includes(id)).map(([pkg]) => pkg)
