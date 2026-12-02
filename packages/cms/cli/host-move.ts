@@ -16,10 +16,10 @@
  * Loaded by the account app's server too: no import of tinyzoo's config loading or its CLI
  * helpers (./db.ts), only node:*, `pg` (when a database is read) and the directory's own helpers.
  */
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, resolve, sep } from 'node:path'
 import { camelOf, cmsDecryptDirectorySecret, cmsEncryptDirectorySecret, cmsNormalHost, cmsPublicFromEnv, cmsSiteConfigFromEnv, envPart, envValue } from '../server/utils/cmsSite'
 
 export class HostSitesError extends Error {
@@ -73,7 +73,25 @@ const IGNORED_PREFIX = ['SEED_']
 const CARRIED = new Set(['DATABASE_URL', 'NUXT_CMS_DATABASE_URL', 'NUXT_APP_SECRET', 'NITRO_APP_SECRET', 'NUXT_CMS_PUBLIC_URL'])
 
 /** The config paths that are secrets: encrypted in the row when the directory has a key. */
-const SECRET_PATHS = new Set(['auth.setupToken', 'auth.account.clientSecret', 'status.token', 'content.token', 'webhooks.secret', 'storage.s3.secretAccessKey'])
+const SECRET_PATHS = new Set(['auth.setupToken', 'auth.account.clientSecret', 'status.token', 'content.token', 'webhooks.secret', 'webhooks.urls', 'storage.s3.accessKeyId', 'storage.s3.secretAccessKey'])
+
+/**
+ * Apply `fn` to every secret of a config (a copy of it): a text, or each text of a list
+ * (`webhooks.urls`, whose addresses may carry a token). Anything else is left as it is.
+ */
+function mapSecrets(config: Record<string, any>, fn: (value: string) => string): Record<string, any> {
+  const copy = structuredClone(config)
+  for (const path of SECRET_PATHS) {
+    const parts = path.split('.')
+    let at: any = copy
+    for (const part of parts.slice(0, -1)) at = at && typeof at === 'object' ? at[part] : undefined
+    const last = parts.at(-1)!
+    if (!at || typeof at !== 'object') continue
+    if (typeof at[last] === 'string') at[last] = fn(at[last])
+    else if (Array.isArray(at[last])) at[last] = at[last].map((v: unknown) => (typeof v === 'string' ? fn(v) : v))
+  }
+  return copy
+}
 
 export interface RowFromEnv {
   row: DirectoryRow
@@ -140,6 +158,12 @@ export function rowFromEnv(input: {
   return { row, notCarried, ignored, problems }
 }
 
+/**
+ * Settings of the shared app's own process that a site running alone must not get: where the
+ * site directory is (and the key of it), and a database (the site's own comes from its row).
+ */
+export const leftOutOfProcessEnv = (name: string): boolean => name.startsWith('NUXT_CMS_TENANCY_') || name === 'DATABASE_URL' || name === 'NUXT_CMS_DATABASE_URL'
+
 /** The environment the site runs alone with, from its row (decrypted). Process settings are the caller's (`processEnv`). */
 export function envFromRow(row: DirectoryRow, processEnv: Record<string, string> = {}): string {
   const lines = [
@@ -162,7 +186,7 @@ export function envFromRow(row: DirectoryRow, processEnv: Record<string, string>
     if (value === undefined || value === null) continue
     lines.push(envLine(`NUXT_PUBLIC_${envPart(key)}`, envText(value)))
   }
-  const shared = Object.entries(processEnv).filter(([k]) => !lines.some((l) => l.startsWith(`${k}=`)))
+  const shared = Object.entries(processEnv).filter(([k]) => !leftOutOfProcessEnv(k) && !lines.some((l) => l.startsWith(`${k}=`)))
   if (shared.length) {
     lines.push('', '# From the shared app\'s environment (one value for all its sites there):')
     for (const [k, v] of shared) lines.push(envLine(k, v))
@@ -173,14 +197,7 @@ export function envFromRow(row: DirectoryRow, processEnv: Record<string, string>
 /** A copy of the row with its secrets as the directory holds them: encrypted with `key` when there is one. */
 export function sealRow(row: DirectoryRow, key: string | undefined): DirectoryRow {
   if (!key) return row
-  const config = structuredClone(row.config ?? {})
-  for (const path of SECRET_PATHS) {
-    const parts = path.split('.')
-    let at: any = config
-    for (const part of parts.slice(0, -1)) at = at?.[part]
-    const last = parts.at(-1)!
-    if (at && typeof at[last] === 'string' && at[last] && !at[last].startsWith('enc:v1:')) at[last] = cmsEncryptDirectorySecret(at[last], key)
-  }
+  const config = mapSecrets(row.config ?? {}, (v) => (!v || v.startsWith('enc:v1:') ? v : cmsEncryptDirectorySecret(v, key)))
   return { ...row, databaseUrl: cmsEncryptDirectorySecret(row.databaseUrl, key), secret: cmsEncryptDirectorySecret(row.secret, key), config }
 }
 
@@ -195,31 +212,87 @@ export function openRow(row: DirectoryRow, key: string | undefined): DirectoryRo
   return { ...row, databaseUrl: open(row.databaseUrl), secret: open(row.secret), config: open(row.config ?? {}) }
 }
 
-/** The row as it may be printed: passwords and secrets shown by their length only. */
-export function maskedRow(row: DirectoryRow): DirectoryRow {
-  const hide = (v: string) => (v.startsWith('enc:v1:') ? 'enc:v1:…' : `…(${v.length} characters)`)
-  const config = structuredClone(row.config ?? {})
-  for (const path of SECRET_PATHS) {
-    const parts = path.split('.')
-    let at: any = config
-    for (const part of parts.slice(0, -1)) at = at?.[part]
-    const last = parts.at(-1)!
-    if (at && typeof at[last] === 'string') at[last] = hide(at[last])
+const hideValue = (v: unknown): string => (typeof v !== 'string' ? '…' : v.startsWith('enc:v1:') ? 'enc:v1:…' : `…(${v.length} characters)`)
+
+/** A database address without its password: in the userinfo, or in a `password=` / `sslpassword=` setting. A value that does not parse is hidden whole. */
+function maskedUrl(value: unknown): string {
+  if (typeof value !== 'string') return hideValue(value)
+  if (value.startsWith('enc:v1:')) return hideValue(value)
+  try {
+    const url = new URL(value)
+    if (url.password) url.password = '***'
+    for (const name of [...url.searchParams.keys()]) if (/password/i.test(name)) url.searchParams.set(name, '***')
+    return url.toString()
   }
-  // postgres://user:password@host… → postgres://user:***@host…
-  const databaseUrl = row.databaseUrl.startsWith('enc:v1:') ? hide(row.databaseUrl) : row.databaseUrl.replace(/^(\w+:\/\/[^:/@]+:)[^@]*@/, '$1***@')
-  return { ...row, databaseUrl, secret: hide(row.secret), config }
+  catch { return hideValue(value) }
 }
 
-/** What stops a row from joining the directory: an id or a host another row has. */
-export function directoryConflicts(rows: DirectoryRow[], row: DirectoryRow): string[] {
+/** The row as it may be printed: passwords and secrets shown by their length only. */
+export function maskedRow(row: DirectoryRow): DirectoryRow {
+  return { ...row, databaseUrl: maskedUrl(row.databaseUrl), secret: hideValue(row.secret), config: mapSecrets(row.config ?? {}, hideValue) }
+}
+
+// ── what two rows must not share ─────────────────────────────────────────────
+
+/** `host:port/database` of a postgres address, for comparing: user, password and settings do not matter. null when it is not one. */
+export function databasePlace(url: unknown): string | null {
+  if (typeof url !== 'string') return null
+  try {
+    const u = new URL(url)
+    if (u.protocol !== 'postgres:' && u.protocol !== 'postgresql:') return null
+    const name = decodeURIComponent(u.pathname.replace(/^\//, ''))
+    if (!u.hostname || !name) return null
+    return `${u.hostname.toLowerCase()}:${u.port || '5432'}/${name}`
+  }
+  catch { return null }
+}
+
+const localFolderOf = (row: Partial<DirectoryRow>): string | null => {
+  const storage = row.config?.storage
+  const dir = storage?.driver !== 's3' ? storage?.local?.dir : undefined
+  return typeof dir === 'string' && dir ? resolve(dir) : null
+}
+
+const s3PlaceOf = (row: Partial<DirectoryRow>): { endpoint: string; bucket: string; prefix: string } | null => {
+  const storage = row.config?.storage
+  const s3 = storage?.driver === 's3' ? storage.s3 : undefined
+  if (!s3 || typeof s3.bucket !== 'string' || !s3.bucket) return null
+  const endpoint = typeof s3.endpoint === 'string' ? s3.endpoint.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '') : ''
+  const prefix = typeof s3.prefix === 'string' ? s3.prefix.split('/').filter(Boolean).join('/') : ''
+  return { endpoint, bucket: s3.bucket, prefix }
+}
+
+/** The folders of two rows: the same, or one inside the other. */
+const foldersOverlap = (a: string, b: string): boolean => a === b || a.startsWith(b.endsWith(sep) ? b : b + sep) || b.startsWith(a.endsWith(sep) ? a : a + sep)
+/** Prefixes of one bucket: the same, or one starts the other; an empty prefix is the whole bucket. */
+const prefixesOverlap = (a: string, b: string): boolean => !a || !b || a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
+
+/**
+ * What stops a row from joining the directory: an id or a host another row has, and a database,
+ * a files' folder or a place in a bucket that another row has (two sites on one database or one
+ * folder would read and delete each other's content). A row is compared with every other row
+ * (the one of its own id is its old version, not a rival). Rows whose addresses are sealed
+ * (`enc:v1:`) cannot be compared by them: the caller hands over the rows it can open.
+ */
+export function directoryConflicts(rows: (Partial<DirectoryRow> & { id: string })[], row: DirectoryRow): string[] {
   const problems: string[] = []
   if (rows.some((r) => r.id === row.id)) problems.push(`the directory has a site "${row.id}" already`)
   const mine = [...row.hosts, ...(row.alsoHosts ?? [])].map(cmsNormalHost)
+  const myDatabase = databasePlace(row.databaseUrl)
+  const myFolder = localFolderOf(row)
+  const myBucket = s3PlaceOf(row)
   for (const other of rows) {
     if (other.id === row.id) continue
     for (const host of [...(other.hosts ?? []), ...(other.alsoHosts ?? [])].map(cmsNormalHost)) {
       if (mine.includes(host)) problems.push(`the host ${host} is the site "${other.id}"'s`)
+    }
+    const theirDatabase = databasePlace(other.databaseUrl)
+    if (myDatabase && theirDatabase === myDatabase) problems.push(`the database ${myDatabase} is the site "${other.id}"'s too: two sites on one database would share their content`)
+    const theirFolder = localFolderOf(other)
+    if (myFolder && theirFolder && foldersOverlap(myFolder, theirFolder)) problems.push(`the files' folder ${myFolder} is the same as, inside or around the site "${other.id}"'s (${theirFolder}): two sites would share their files`)
+    const theirBucket = s3PlaceOf(other)
+    if (myBucket && theirBucket && myBucket.endpoint === theirBucket.endpoint && myBucket.bucket === theirBucket.bucket && prefixesOverlap(myBucket.prefix, theirBucket.prefix)) {
+      problems.push(`the files' place in the bucket ${myBucket.bucket}${myBucket.prefix ? ` under ${myBucket.prefix}` : ''} overlaps the site "${other.id}"'s${theirBucket.prefix ? ` (under ${theirBucket.prefix})` : ' (the whole bucket)'}: two sites would share their files`)
     }
   }
   return problems
@@ -266,6 +339,11 @@ export interface SchemaState {
 }
 
 export function readStatusOutput(text: string, exit: number): SchemaState {
+  // An exit of 0 or 1 is a database that was read: its output says how many migrations it has. Anything else (a crash, a changed output) is not a pass.
+  if (exit !== 2 && !/Migrations: \d+ applied/.test(text)) {
+    const last = text.trim().split('\n').at(-1) ?? ''
+    return readStatusOutput(`could not read the database's migrations${last ? ` (tinyzoo status said: ${last})` : ''}`, 2)
+  }
   const num = (re: RegExp, at = 1) => Number(text.match(re)?.[at] ?? 0)
   return {
     exit,
@@ -280,11 +358,25 @@ export function readStatusOutput(text: string, exit: number): SchemaState {
   }
 }
 
+/** How long `tinyzoo status` may take, in milliseconds. */
+export const SCHEMA_CHECK_TIMEOUT_MS = 60_000
+
+/** Kill the child and what it started (tsx runs the command in a child of its own): its process group. */
+function killGroup(pid: number | undefined): void {
+  if (!pid) return
+  try { process.kill(-pid, 'SIGKILL') }
+  catch { try { process.kill(pid, 'SIGKILL') } catch { /* gone already */ } }
+}
+
+const lengthOfTime = (ms: number) => (ms < 1000 ? `${ms} ms` : `${Math.round(ms / 1000)} s`)
+
 /**
  * The database seen by the shared app's own tinyzoo, with the design's migrations as the build
- * carries them: `tinyzoo status` of the build, run in the design's folder.
+ * carries them: `tinyzoo status` of the build, run in the design's folder. A child process the
+ * caller waits for without blocking (the account app serves other requests meanwhile); one that
+ * does not finish within `timeoutMs` is killed and the check fails.
  */
-export function schemaAsTheBuildSees(buildDir: string, designDir: string, databaseUrl: string): SchemaState {
+export async function schemaAsTheBuildSees(buildDir: string, designDir: string, databaseUrl: string, timeoutMs: number = SCHEMA_CHECK_TIMEOUT_MS): Promise<SchemaState> {
   const bin = join(buildDir, 'node_modules', '.bin')
   const cli = join(buildDir, 'node_modules', 'tinyzoo', 'cli', 'index.ts')
   if (!existsSync(cli)) throw new HostSitesError(`the build has no tinyzoo of its own (${cli}): build it again`)
@@ -294,15 +386,29 @@ export function schemaAsTheBuildSees(buildDir: string, designDir: string, databa
   // tinyzoo's command line needs none of them, so it runs with an empty one.
   const neutral = mkdtempSync(join(tmpdir(), 'tinyzoo-status-'))
   writeFileSync(join(neutral, 'tsconfig.json'), '{}\n')
-  const res = spawnSync(join(bin, 'tsx'), ['--tsconfig', join(neutral, 'tsconfig.json'), cli, 'status'], { cwd: designDir, env, encoding: 'utf8' })
-  rmSync(neutral, { recursive: true, force: true })
-  if (res.error) throw new HostSitesError(`could not run the build's tinyzoo: ${res.error.message}`)
-  return readStatusOutput(`${res.stdout ?? ''}${res.stderr ?? ''}`, res.status ?? 2)
+  try {
+    const child = spawn(join(bin, 'tsx'), ['--tsconfig', join(neutral, 'tsconfig.json'), cli, 'status'], { cwd: designDir, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    let text = ''
+    child.stdout.setEncoding('utf8').on('data', (d: string) => { text += d })
+    child.stderr.setEncoding('utf8').on('data', (d: string) => { text += d })
+    const done = await new Promise<{ code: number | null; error?: Error; timedOut: boolean }>((resolveDone) => {
+      let timedOut = false
+      const timer = setTimeout(() => { timedOut = true; killGroup(child.pid) }, timeoutMs)
+      child.once('error', (error) => { clearTimeout(timer); resolveDone({ code: null, error, timedOut }) })
+      child.once('close', (code) => { clearTimeout(timer); resolveDone({ code, timedOut }) })
+    })
+    if (done.timedOut) throw new HostSitesError(`the database check did not finish within ${lengthOfTime(timeoutMs)} (is the database reachable?)`)
+    if (done.error) throw new HostSitesError(`could not run the build's tinyzoo: ${done.error.message}`)
+    return readStatusOutput(text, done.code ?? 2)
+  }
+  finally {
+    rmSync(neutral, { recursive: true, force: true })
+  }
 }
 
 /** The same, from a site's own folder (its own tinyzoo, its own migrations): for the way out. */
-export function schemaAsTheSiteSees(siteDir: string, databaseUrl: string): SchemaState {
-  return schemaAsTheBuildSees(siteDir, siteDir, databaseUrl)
+export function schemaAsTheSiteSees(siteDir: string, databaseUrl: string, timeoutMs?: number): Promise<SchemaState> {
+  return schemaAsTheBuildSees(siteDir, siteDir, databaseUrl, timeoutMs)
 }
 
 const parseVersion = (v: string) => (v.match(/^(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number) ?? null) as [number, number, number] | null
@@ -413,7 +519,7 @@ export function describeDatabase(url: string): string {
 
 /** What the checks read from outside: replaced in tests, the real ones by default. */
 export interface MoveInReaders {
-  schema: (buildDir: string, designDir: string, databaseUrl: string) => SchemaState | Promise<SchemaState>
+  schema: (buildDir: string, designDir: string, databaseUrl: string, timeoutMs?: number) => SchemaState | Promise<SchemaState>
   newerSteps: (databaseUrl: string, version: string) => Promise<{ id: string; since: string }[]>
   rights: (databaseUrl: string) => Promise<string[]>
   files: (dir: string) => { problems: string[]; files: number }
@@ -436,7 +542,7 @@ export interface MoveInCheck {
  * rows of every app in it). Never throws for a check that fails: it is a problem in the result.
  */
 export async function checkMoveIn(
-  input: { made: RowFromEnv; rows: Pick<DirectoryRow, 'id' | 'hosts' | 'alsoHosts'>[]; buildDir: string; design: string; allowMigrate?: boolean },
+  input: { made: RowFromEnv; rows: (Partial<DirectoryRow> & { id: string })[]; buildDir: string; design: string; allowMigrate?: boolean; timeoutMs?: number },
   readers: Partial<MoveInReaders> = {},
 ): Promise<MoveInCheck> {
   const read: MoveInReaders = { schema: schemaAsTheBuildSees, newerSteps: stepsNewerThan, rights: databaseRights, files: checkLocalFiles, ...readers }
@@ -446,7 +552,7 @@ export async function checkMoveIn(
 
   // 1. The row: an id tinyzoo reads, and one that, with the host names, is no other site's.
   if (!SITE_ID.test(row.id)) out.problems.push(`"${row.id}" is not a site id: 1-63 characters of a-z, 0-9, - and _, starting with a letter or digit`)
-  out.problems.push(...directoryConflicts(input.rows as DirectoryRow[], row))
+  out.problems.push(...directoryConflicts(input.rows, row))
 
   // 2. The build carries the design.
   try {
@@ -460,7 +566,7 @@ export async function checkMoveIn(
   // 3. The database is what the build expects (only when the build could be read: its own tinyzoo says).
   if (out.build && /^postgres(ql)?:\/\//.test(row.databaseUrl)) {
     try {
-      const state = await read.schema(input.buildDir, out.build.designDir, row.databaseUrl)
+      const state = await read.schema(input.buildDir, out.build.designDir, row.databaseUrl, input.timeoutMs)
       let newer: { id: string; since: string }[] = []
       if (state.exit !== 2) newer = await read.newerSteps(row.databaseUrl, out.build.tinyzoo).catch((err) => { out.problems.push(`the database cannot be read: ${errorText(err)}`); return [] })
       const judged = judgeSchema(state, newer, { tinyzoo: out.build.tinyzoo, allowMigrate: !!input.allowMigrate, who: 'the shared app' })

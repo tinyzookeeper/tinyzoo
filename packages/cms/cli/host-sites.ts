@@ -27,7 +27,7 @@ import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from '
 import { join, resolve } from 'node:path'
 import { parseEnv } from 'node:util'
 import {
-  checkMoveIn, envFromRow, errorText, HostSitesError, judgeSchema, maskedRow, openRow, rowFromEnv, schemaAsTheSiteSees, sealRow, stepsNewerThan,
+  checkMoveIn, envFromRow, errorText, HostSitesError, judgeSchema, leftOutOfProcessEnv, maskedRow, openRow, rowFromEnv, schemaAsTheSiteSees, sealRow, stepsNewerThan,
   type DirectoryRow,
 } from './host-move'
 
@@ -36,7 +36,7 @@ import {
 export * from './host-move'
 
 export const ADD_SITE_USAGE = 'usage: tinyzoo host add-site <sites.json> --build <app dir> --env <file> --id <id> [--design <id>] [--host <name>]… [--also-host <name>]… [--public-url <url>] [--public <json>] [--allow-migrate] [--dry-run]   (experimental)'
-export const REMOVE_SITE_USAGE = 'usage: tinyzoo host remove-site <sites.json> --id <id> [--env-out <file>] [--process-env <file>] [--site <dir>] [--keep-row] [--moved-to <url>] [--force] [--dry-run]   (experimental)'
+export const REMOVE_SITE_USAGE = 'usage: tinyzoo host remove-site <sites.json> --id <id> [--env-out <file>] [--process-env <file>] [--site <dir>] [--keep-row] [--moved-to <url>] [--force] [--skip-schema-check] [--dry-run]   (experimental)'
 
 
 // ── the directory file ───────────────────────────────────────────────────────
@@ -152,7 +152,7 @@ export async function addSite(argv: string[], io: HostSitesIo): Promise<void> {
 }
 
 export async function removeSite(argv: string[], io: HostSitesIo): Promise<void> {
-  const flags = parseFlags(argv, ['--id', '--env-out', '--site', '--moved-to', '--process-env'], ['--keep-row', '--force', '--dry-run'], REMOVE_SITE_USAGE)
+  const flags = parseFlags(argv, ['--id', '--env-out', '--site', '--moved-to', '--process-env'], ['--keep-row', '--force', '--skip-schema-check', '--dry-run'], REMOVE_SITE_USAGE)
   const file = resolve(io.cwd, flags.positional[0]!)
   const id = one(flags, '--id')
   if (!id) throw new HostSitesError(REMOVE_SITE_USAGE, 2)
@@ -174,22 +174,29 @@ export async function removeSite(argv: string[], io: HostSitesIo): Promise<void>
   catch (err) { throw new HostSitesError(errorText(err)) }
   const problems: string[] = []
 
-  // The site's own build, if given: the database is what it expects.
+  // The site's own build, if given: the database is what it expects. Without it, or when it does
+  // not fit, the row stays unless the operator says (--skip-schema-check): the shared app may have
+  // migrated the database, and the site alone would then refuse to start on it.
+  const skipCheck = flags.switches.has('--skip-schema-check')
+  const stop = (reason: string) => { if (skipCheck) say(`  ! ${reason} (--skip-schema-check)`); else problems.push(`${reason}; pass --skip-schema-check to move it out anyway`) }
   const siteDir = one(flags, '--site')
   if (siteDir) {
     const abs = resolve(io.cwd, siteDir)
     const own = JSON.parse(readFileSync(join(abs, 'node_modules', 'tinyzoo', 'package.json'), 'utf8')).version as string
-    const state = schemaAsTheSiteSees(abs, row.databaseUrl)
+    const state = await schemaAsTheSiteSees(abs, row.databaseUrl)
     const newer = state.exit === 2 ? [] : await stepsNewerThan(row.databaseUrl, own)
     const judged = judgeSchema(state, newer, { tinyzoo: own, allowMigrate: false, who: 'the site' })
-    problems.push(...judged.problems)
+    for (const p of judged.problems) stop(p)
     for (const n of judged.notes) say(`  ! ${n}`)
     if (!judged.problems.length) say(`  ✓ the database fits the site's own build (tinyzoo ${own}): ${state.applied} migrations, nothing pending or unknown`)
   }
-  else say('  ! the site\'s own folder was not given (--site): its database is not checked against its own build')
+  else stop('the site\'s own folder was not given (--site): its database was not checked against its own build')
 
   const processEnv = one(flags, '--process-env')
-  const env = envFromRow(row, processEnv ? readEnvFile(resolve(io.cwd, processEnv)) : {})
+  const sharedEnv = processEnv ? readEnvFile(resolve(io.cwd, processEnv)) : {}
+  const leftOut = Object.keys(sharedEnv).filter(leftOutOfProcessEnv)
+  if (leftOut.length) say(`  ! left out of the site's environment (the shared app's directory and database, not the site's): ${leftOut.join(', ')}`)
+  const env = envFromRow(row, sharedEnv)
   if (envOut) {
     const out = resolve(io.cwd, envOut)
     if (existsSync(out) && !flags.switches.has('--force')) problems.push(`${out} is there already (--force replaces it)`)
