@@ -299,7 +299,8 @@ function setupStaticImages(options: CmsModuleOptions, nuxt: Nuxt): void {
   const outDir = resolve(nuxt.options.rootDir, 'node_modules/.cache/tinyzoo/images')
   nuxt.hook('nitro:config', (nitro) => {
     nitro.publicAssets ||= []
-    nitro.publicAssets.push({ dir: outDir, baseURL: STATIC_IMAGES_BASE, maxAge: 60 * 60 * 24 * 365 })
+    // fallthrough: in a shared app, a design's own copies (designs/module.ts) answer what this folder lacks.
+    nitro.publicAssets.push({ dir: outDir, baseURL: STATIC_IMAGES_BASE, maxAge: 60 * 60 * 24 * 365, fallthrough: true })
   })
   // Once every module is set up (so @nuxt/image's options are final), before the app's templates
   // are written: the provider reads the list of pictures from one of them.
