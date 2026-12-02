@@ -88,7 +88,8 @@ describe('a plugin\'s server routes (/api/cms/_p/<plugin>/…)', () => {
 
   it('stay closed where the plugin declares nothing: an unknown address, a wrong method', async () => {
     expect((await anonymous().get('/api/cms/_p/events/secret')).status).toBe(401)
-    expect((await anonymous().get('/api/cms/_p/nothing/here')).status).toBe(401)
+    // No plugin of that name in a build with several models: the handler answers 404, not a sign-in request.
+    expect((await anonymous().get('/api/cms/_p/nothing/here')).status).toBe(404)
     // The events plugin has an admin route, so an address it doesn't declare is admin-only.
     expect((await editor.get('/api/cms/_p/events/secret')).status).toBe(403)
     expect((await admin.get('/api/cms/_p/events/secret')).status).toBe(404)
