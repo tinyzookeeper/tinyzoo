@@ -19,18 +19,36 @@
  */
 
 import { allUpgradeSteps, DEFAULT_MODEL, modelMigrationsAsset, isConnectionError, runUpgrade, sqlWithParams, type MigrationJournal, type MigrationSource } from 'tinyzoo'
-import { cmsWithoutStatementLimits } from '../db/driver'
+import { cmsDatabaseUnavailable, cmsWithoutStatementLimits } from '../db/driver'
 import { scrubError } from './cmsScrub'
 
 // Per site: in multi-tenant mode every site has its own database to migrate, and one
 // site's failure is that site's own (it answers 503; the others carry on).
-const migration = cmsSiteScoped(() => ({ ready: Promise.resolve() as Promise<void>, state: 'idle' as 'idle' | 'running' | 'done' | 'failed' }))
+const migration = cmsSiteScoped(() => ({ ready: Promise.resolve() as Promise<void>, state: 'idle' as 'idle' | 'running' | 'done' | 'failed', retryAt: 0 }))
+
+/** How soon after a failure caused by an unreachable database the migrations are tried again (the site's database gate, db/driver.ts, lets one try through about that often). */
+const AWAY_RETRY_MS = 5_000
+
+/**
+ * Multi-tenant mode: a migration that failed because the site's database was away (not because a
+ * migration was wrong) is tried again by the next call after a few seconds, once the site is used.
+ * Without it, a site loaded while its database was down, or made again while the database gate
+ * still counted it as down (a restored password), would keep that one failure for as long as it
+ * stays loaded: "failed" for ever, though the database answers. A migration that failed for
+ * its own reasons has no `retryAt` and stays failed and reported.
+ */
+function retryIfAway(): void {
+  const mine = migration()
+  if (mine.state === 'failed' && mine.retryAt && Date.now() >= mine.retryAt) startCmsMigrations()
+}
 
 /** Resolves once start-up migrations have finished (immediately when disabled). */
 export function cmsMigrationsReady(): Promise<void> {
+  retryIfAway()
   return migration().ready
 }
 export function cmsMigrationState() {
+  retryIfAway()
   return migration().state
 }
 
@@ -38,7 +56,9 @@ export function cmsMigrationState() {
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000, 15_000, 15_000]
 export function startCmsMigrations(): void {
   const mine = migration()
+  const again = mine.retryAt > 0
   mine.state = 'running'
+  mine.retryAt = 0
   const ready = mine.ready = (async () => {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -55,6 +75,11 @@ export function startCmsMigrations(): void {
     mine.state = 'failed'
     if (cmsIsMultiTenant()) {
       // One site of many: it answers 503 until its migrations pass; the process stays up for the others.
+      if (cmsDatabaseUnavailable(err)) {
+        mine.retryAt = Date.now() + AWAY_RETRY_MS
+        if (!again) console.error(`[cms] site ${useCmsSite().id}: migrations could not run, the database cannot be reached — trying again shortly`, scrubError(err))
+        throw err
+      }
       console.error(`[cms] site ${useCmsSite().id}: migrations failed — this site will not serve API requests`, scrubError(err))
       throw err
     }
