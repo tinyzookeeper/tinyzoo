@@ -17,6 +17,9 @@ interface SitemapUrl { loc: string; lastmod?: string; alternatives?: { hreflang:
 export default defineNitroPlugin((nitro) => {
   const hooks = nitro.hooks as any
 
+  // A host name that moves to another site must not be answered from the old site's cached sitemap.
+  onCmsHostsMoved(() => clearCachedByHost())
+
   hooks.hook('site-config:init', ({ siteConfig }: { siteConfig: { push: (c: Record<string, unknown>) => void } }) => {
     // Asked for every request, also the ones with no site (multi-tenant mode: a health check by IP).
     if (!currentCmsSite()) return

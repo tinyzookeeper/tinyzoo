@@ -28,6 +28,7 @@ import { createUnimport, scanDirExports, type Unimport } from 'unimport'
 import { createJiti } from 'jiti'
 import { checkDesigns, customPrefixProblems, exportedTypeNames, guardCode, pascalId, rewriteAliases, rewriteComponents, scanDesign, serverPluginCode, filesUnder, withLayers, type DesignPage, type DesignScan } from './scan'
 import { CUSTOM_PREFIX } from '../src/model-doc'
+import { prepareStaticImages, STATIC_IMAGES_BASE, staticImageFiles } from '../src/staticImages'
 import { ASSET_OWNERS, assetOwners, leakProblems, listFiles, mergeRefs, scanRefs } from './assets'
 import { designFaceFamilies, fontFaceProblems, fontsPerDesign, releaseDesignFonts, type DesignFontOptions } from './fonts'
 import { designOver } from './runtime/merge'
@@ -196,6 +197,25 @@ export default defineNuxtModule<DesignsOptions>({
       const appConfig = await appConfigOf([scan.appConfig, ...layers.map((l) => l.appConfig)], entry.id)
       designs.push({ entry, scan, css, stylesheets, appConfig, publicFiles: scan.publicDir ? filesUnder(scan.publicDir, () => true) : [] })
     }
+    // The pictures of each design's public/ get the smaller copies a site built alone gets
+    // (src/staticImages.ts), filed under the design's own cache folder and carried with its public
+    // files (`_tz/img/…`), so only its sites are served them. The design's pages pick them by the
+    // design's id (app/image/provider.ts). Not in development: the design's own folder is served as it is.
+    const imagesOf = (d: Design) => resolve(nuxt.options.rootDir, 'node_modules/.cache/tinyzoo/images-designs', d.scan.id)
+    nuxt.hook('modules:done', async () => {
+      const o = nuxt.options as { image?: { provider?: string }; cms?: { images?: { static?: boolean } } }
+      if (nuxt.options.dev || o.cms?.images?.static === false || !hasNuxtModule('@nuxt/image', nuxt) || o.image?.provider !== 'tinyzoo') return
+      const manifests: Record<string, Awaited<ReturnType<typeof prepareStaticImages>>> = {}
+      for (const d of designs) {
+        if (!d.scan.publicDir) continue
+        mkdirSync(imagesOf(d), { recursive: true })
+        const manifest = await prepareStaticImages(d.scan.publicDir, imagesOf(d), (m) => logger.info(`design ${d.scan.id}: ${m}`))
+        if (!Object.keys(manifest).length) continue
+        manifests[d.scan.id] = manifest
+        d.publicFiles.push(...staticImageFiles(manifest).map((f) => `${STATIC_IMAGES_BASE.slice(1)}/${f}`))
+      }
+      ;(nuxt as { _tzDesignImages?: unknown })._tzDesignImages = manifests
+    })
     const layerProblems = [...layerScans.values()].flatMap((l) => l.problems)
     const { errors, warnings } = checkDesigns(designs.map((d) => d.scan))
     for (const w of warnings) logger.warn(w)
@@ -764,6 +784,7 @@ export default defineNuxtModule<DesignsOptions>({
           const to = join(nitro.options.output.dir, 'designs', d.scan.id, 'public')
           mkdirSync(dirname(to), { recursive: true })
           cpSync(d.scan.publicDir, to, { recursive: true })
+          if (existsSync(imagesOf(d)) && d.publicFiles.some((f) => f.startsWith(`${STATIC_IMAGES_BASE.slice(1)}/`))) cpSync(imagesOf(d), join(to, STATIC_IMAGES_BASE.slice(1)), { recursive: true })
         }
         // Which of the shared public files belong to one design only (its chunk, the files only it needs,
         // its stylesheets): the server answers 404 for them on other designs' sites (server/plugin.ts).

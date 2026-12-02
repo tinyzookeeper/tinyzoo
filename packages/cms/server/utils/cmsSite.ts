@@ -803,11 +803,21 @@ function buildDirectory(list: unknown[], stamp: string): Directory {
   return { byId, byHost, stamp, checkedAt: Date.now() }
 }
 
+const hostMovedListeners = new Set<(hosts: string[]) => void>()
+
+/** Call `listener` with the host names that a reloaded directory gives to another site, or takes away (caches keyed by host name clear themselves here). Not called for the first read. */
+export function onCmsHostsMoved(listener: (hosts: string[]) => void): void {
+  hostMovedListeners.add(listener)
+}
+
 /** Take a newly read directory into use. A site that left it, or whose row changed, is retired (see SiteInstance). */
 function adoptDirectory(next: Directory): Directory {
   const previous = directory
   directory = next
   if (previous) {
+    // A host name that now belongs to another site (or to none) must not be answered from what was cached for it.
+    const moved = [...previous.byHost].filter(([host, entry]) => next.byHost.get(host)?.site.id !== entry.site.id).map(([host]) => host)
+    if (moved.length) for (const listener of hostMovedListeners) { try { listener(moved) } catch (err) { console.error('[cms] a host-moved listener failed:', (err as Error)?.message ?? err) } }
     for (const [id, old] of previous.byId) {
       const site = next.byId.get(id)
       if (site && JSON.stringify(site) === JSON.stringify(old)) continue

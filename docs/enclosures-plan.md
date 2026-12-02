@@ -502,6 +502,11 @@ the owner to apply in its repository):
 
 ### 10.8 Not done, and known gaps
 
+- **(Done: the designs' pictures.)** A design's `public/` pictures get the smaller WebP copies a site
+  built alone gets (`/_tz/img/<hash>/<width>.webp`): `host build` makes them per design (cache folder
+  `node_modules/.cache/tinyzoo/images-designs/<id>`), carries them in the design's own public folder
+  (served on its sites only, 404 elsewhere), and the design's pages pick them by the design's id
+  (app/image/provider.ts). Not in development, where the design's folder is served as it is.
 - **Share images** render for all five; A's lacks its typeface and its logo (E's has both).
   nuxt-og-image reads one app-wide stylesheet and the app's own `public/`; a share-image component
   that takes its typeface from Tailwind classes or a logo from `public/` needs the design's
@@ -1628,8 +1633,8 @@ slower on 2 CPUs) stands until then.
   @nuxtjs/sitemap caches by host name; `invalidateSitemap` clears it only on a content change. Seen when
   the name went from one site to the next: the next site served the first one's `sitemap.xml` (the same
   bytes, `x-sitemap-cache-remaining` counting down). A name changes sites when a site is removed and
-  another takes its name, or on a move between enclosures that keeps the process. Fix: clear the cached
-  sitemaps when the directory changes which site a name belongs to (or key the cache by site).
+  another takes its name, or on a move between enclosures that keeps the process. Fixed: the directory clears the
+  cached sitemaps and `llms.txt` files (`clearCachedByHost`) when a reload gives a name to another site or takes it away.
 - `NUXT_SESSION_PASSWORD` is no longer read (the log says so); the sites still carry it. Harmless.
 - The pages of a site are about twice as fast here as on its own app; not looked into (2 CPUs and Node 24
   against 1 CPU and Node 22 are the obvious differences).

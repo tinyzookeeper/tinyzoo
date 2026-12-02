@@ -412,6 +412,22 @@ describe('multi mode: the directory changes while the process runs', () => {
     expect(s.runInCmsSite(s.cmsSiteById('site-b')!, () => first())).toBe(kept)
   })
 
+  it('tells the listeners which host names went to another site or were taken away, and only those', async () => {
+    const s = await load('multi', three())
+    const calls: string[][] = []
+    s.onCmsHostsMoved((hosts) => calls.push([...hosts].sort()))
+    s.cmsSiteForHost('site-a.example')
+
+    // B takes A's name; A keeps its other name; C is untouched.
+    await rewrite([row('site-a', { hosts: ['www.site-a.example'] }), row('site-b', { hosts: ['site-a.example', 'site-b.example'] }), row('site-c', { state: 'paused' })])
+    expect(s.cmsSiteForHost('site-a.example')!.site.id).toBe('site-b')
+    expect(calls).toEqual([['site-a.example', 'www.site-b.example']])
+
+    // The same rows again, or a new name: nobody's name moved.
+    await rewrite([row('site-a', { hosts: ['www.site-a.example'] }), row('site-b', { hosts: ['site-a.example', 'site-b.example'] }), row('site-c', { state: 'paused' }), row('site-z')])
+    expect(calls).toHaveLength(1)
+  })
+
   it('work under way when its site\'s row changes finishes with what it started with, and cannot make the site\'s new memory', async () => {
     const s = await load('multi', three())
     const old = s.cmsSiteById('site-a')!
