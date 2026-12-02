@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { renderDockerfile, tokenVariable } from '../../packages/cms/cli/host'
+import { COPY_SKIP, DOCKERIGNORE, renderDockerfile, tokenVariable } from '../../packages/cms/cli/host'
 
 describe('renderDockerfile', () => {
   const pnpm = renderDockerfile('pnpm', { '@acme': 'https://gitlab.example.com/api/v4/packages/npm/' })
@@ -32,5 +32,18 @@ describe('renderDockerfile', () => {
     expect(npm).toContain('COPY package.json package-lock.json .npmrc ./')
     expect(npm).toContain('RUN npm ci')
     expect(npm).not.toContain('corepack')
+  })
+})
+
+describe('what stays out of the build context', () => {
+  it('the .dockerignore matches secrets and folders at any depth (a template folder\'s .env too)', () => {
+    const lines = DOCKERIGNORE.split('\n')
+    for (const name of ['.env*', '.git', '.data', 'node_modules']) expect(lines, name).toContain(`**/${name}`)
+  })
+
+  it('the template copy leaves out .env files and .git folders', () => {
+    for (const path of ['.env', '.env.local', 'sub/.env.production', '.git/config', 'a/.git']) expect(COPY_SKIP.test(path), path).toBe(true)
+    expect(COPY_SKIP.test('app/environment.ts')).toBe(false)
+    expect(COPY_SKIP.test('looks.ts')).toBe(false)
   })
 })

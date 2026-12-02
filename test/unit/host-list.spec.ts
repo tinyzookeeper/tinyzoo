@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
 import { DesignPackError, designIdOf, designPackageJson, extractCarried, siteOverrides, workspaceOverrides } from '../../packages/cms/cli/design-pack'
-import { HostError, gitignoreLists, lockResolution, mergeDependencies, mergeDesignOptions, mergeOverrides, renderAppPackageJson, npmrcFor, parseHostArgs, parseHostList, portableEntry, siteHostList, siteTinyzooSpec, readDesignMeta, renderCmsConfig, renderNuxtConfig, tokenVariable, type DesignInput } from '../../packages/cms/cli/host'
+import { HostError, gitignoreLists, hostBuild, lockResolution, mergeDependencies, mergeDesignOptions, mergeOverrides, renderAppPackageJson, npmrcFor, parseHostArgs, parseHostList, portableEntry, siteHostList, siteTinyzooSpec, readDesignMeta, renderCmsConfig, renderNuxtConfig, tokenVariable, type DesignInput } from '../../packages/cms/cli/host'
 
 const list = (over: Record<string, unknown> = {}) => ({
   format: 'tinyzoo-host', version: 1, id: 'clients', tinyzoo: '1.18.0',
@@ -505,5 +508,41 @@ describe('overrides travel with a design', () => {
     expect(npm.overrides).toEqual({ '@nuxt/fonts': '1.2.0' })
     expect(warnings).toHaveLength(1)
     expect(JSON.parse(renderAppPackageJson({ id: 'x', dependencies: {}, packageManager: 'pnpm' })).pnpm.overrides).toBeUndefined()
+  })
+})
+
+describe('host build --out', () => {
+  const dirs: string[] = []
+  afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }) })
+  const setup = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tz-hostout-'))
+    dirs.push(dir)
+    const listFile = join(dir, 'clients.host.json')
+    writeFileSync(listFile, JSON.stringify(list({ designs: [{ id: 'alpha', package: 'file:./missing-alpha.tgz' }] })))
+    const out = join(dir, 'mine')
+    mkdirSync(join(out, 'app', 'components'), { recursive: true })
+    writeFileSync(join(out, 'app', 'components', 'Mine.vue'), '<template />')
+    writeFileSync(join(out, 'package.json'), '{"name":"mine"}')
+    return { dir, listFile, out }
+  }
+  const run = (listFile: string, out: string, cwd: string) => hostBuild({ list: listFile, out, build: false, packageManager: 'pnpm' }, { cwd, env: {}, log: () => {} })
+
+  it('refuses a folder that has files but no earlier host build, and leaves it as it was', async () => {
+    const { dir, listFile, out } = setup()
+    await expect(run(listFile, out, dir)).rejects.toThrow(/not a folder of an earlier host build/)
+    expect(readFileSync(join(out, 'package.json'), 'utf8')).toBe('{"name":"mine"}')
+    expect(existsSync(join(out, 'app', 'components', 'Mine.vue'))).toBe(true)
+    expect(existsSync(join(out, '.npmrc'))).toBe(false)
+  })
+
+  it('goes on in a folder of an earlier host build (the check is passed; the missing tarball is the next error)', async () => {
+    const { dir, listFile, out } = setup()
+    writeFileSync(join(out, 'host-build.json'), '{}')
+    await expect(run(listFile, out, dir)).rejects.toThrow(/missing-alpha\.tgz does not exist/)
+  })
+
+  it('goes on in an empty or new folder', async () => {
+    const { dir, listFile } = setup()
+    await expect(run(listFile, join(dir, 'fresh'), dir)).rejects.toThrow(/missing-alpha\.tgz does not exist/)
   })
 })

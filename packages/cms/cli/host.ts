@@ -581,7 +581,8 @@ export function renderDockerfile(pm: HostPackageManager, registries: Record<stri
 }
 
 export const GITIGNORE = 'node_modules\n.nuxt\n.output\n.data\n.env*\n'
-export const DOCKERIGNORE = 'node_modules\n.nuxt\n.output\n.data\n.env*\n.git\n'
+// (`**/`: Docker matches a bare name at the context's root only, and a template's own folder has its own .env)
+export const DOCKERIGNORE = '**/node_modules\n**/.nuxt\n**/.output\n**/.data\n**/.env*\n**/.git\n'
 
 // ── the lockfile: what was resolved ──────────────────────────────────────────
 
@@ -712,7 +713,7 @@ interface KitApi {
   TEMPLATE_TRANSPILE: string[]
 }
 
-const COPY_SKIP = /(^|[\\/])(node_modules|\.nuxt|\.nuxt-types|\.output|\.data|dist)([\\/]|$)/
+export const COPY_SKIP = /(^|[\\/])(node_modules|\.nuxt|\.nuxt-types|\.output|\.data|dist|\.git|\.env[^\\/]*)([\\/]|$)/
 
 /**
  * A template's entry with its paths relative to the app (the app can be built on another machine,
@@ -794,6 +795,11 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
   // A list that already sits in a `.tinyzoo-host` folder (the one `--site` writes) builds beside itself.
   const out = resolve(io.cwd, args.out ?? (listDir.split(/[\\/]/).at(-1) === '.tinyzoo-host' ? join(listDir, list.id) : join(listDir, '.tinyzoo-host', list.id)))
   const pm = args.packageManager
+  // The build empties some folders of `out` (app/components, packages, designs, templates) and rewrites its package.json:
+  // only a folder of an earlier host build (or the build's own `.tinyzoo-host` folder) is meant for that.
+  if (existsSync(out) && readdirSync(out).length && !existsSync(join(out, 'host-build.json')) && dirname(out).split(/[\\/]/).at(-1) !== '.tinyzoo-host') {
+    throw new HostError(`${out} has files and is not a folder of an earlier host build (it has no host-build.json): the build would delete and overwrite what is in it. Use an empty or new folder for --out.`)
+  }
   const warnings: string[] = []
   io.log(`host "${list.id}" (experimental): ${list.designs.length} design${list.designs.length === 1 ? '' : 's'}${list.templates ? `, templates ${list.templates.designs === 'all' ? '(all)' : list.templates.designs.join(', ')}` : ''} -> ${out}`)
 
