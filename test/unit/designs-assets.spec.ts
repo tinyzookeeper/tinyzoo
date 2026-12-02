@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createRequire } from 'node:module'
-import { assetAllowed, assetKey, assetKeys, assetOwners, listFiles, mergeRefs, scanRefs } from '../../packages/cms/designs/assets'
+import { assetAllowed, assetKey, assetKeys, assetOwners, leakProblems, listFiles, mergeRefs, scanRefs } from '../../packages/cms/designs/assets'
 
 // Which public files belong to one design only (packages/cms/designs/assets.ts), and who may fetch
 // them: plain functions over a graph of file names, tested without Nuxt.
@@ -57,6 +57,27 @@ describe('assetOwners', () => {
   it('does not loop on chunks that name each other', () => {
     const { owners } = assetOwners({ sharedRoots: [], designRoots: { alpha: ['a.js'] }, refs: { 'a.js': ['b.js'], 'b.js': ['a.js'] } })
     expect(owners).toEqual({ 'a.js': ['alpha'], 'b.js': ['alpha'] })
+  })
+})
+
+describe('leakProblems', () => {
+  const graph = {
+    sharedRoots: ['_nuxt/entry.js'],
+    designRoots: { alpha: ['_nuxt/a.js'] },
+    refs: { '_nuxt/entry.js': ['_nuxt/a.js'] },
+  }
+  it('a shared file the build\'s own manifest says names a design\'s file stops the build, naming both', () => {
+    const { errors, warnings } = leakProblems(graph, graph.refs)
+    expect(errors).toEqual(['the shared file _nuxt/entry.js names _nuxt/a.js, which is a design\'s own'])
+    expect(warnings).toEqual([])
+  })
+  it('a name only found in a shared file\'s text stays a warning (the scan can match a file of that name by chance)', () => {
+    const { errors, warnings } = leakProblems({ ...graph, refs: {} }, graph.refs)
+    expect(errors).toEqual([])
+    expect(warnings).toEqual(['the shared file _nuxt/entry.js names _nuxt/a.js, which is a design\'s own'])
+  })
+  it('is quiet when nothing leaks', () => {
+    expect(leakProblems({ ...graph, refs: {} }, {})).toEqual({ errors: [], warnings: [] })
   })
 })
 

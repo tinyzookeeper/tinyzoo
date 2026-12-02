@@ -75,6 +75,17 @@ function nitroId(path: string): string {
   return decodePath(withLeadingSlash(withoutTrailingSlash(parseURL(path).pathname)))
 }
 
+/**
+ * The shared files that name a design's own file, told apart by how it is known: from the build's
+ * manifest (`manifest` holds only those refs: real imports, stop the build) or only from the text
+ * scan of `graph` (a name found in a file's text, which can be a chance match: a warning).
+ */
+export function leakProblems(manifest: AssetGraph, merged: Record<string, string[]>): { errors: string[], warnings: string[] } {
+  const errors = assetOwners(manifest).warnings
+  const warnings = assetOwners({ ...manifest, refs: merged }).warnings.filter((w) => !errors.includes(w))
+  return { errors, warnings }
+}
+
 /** The key of a request's path in the owners table (what the static handler of Nitro would look up). */
 export function assetKey(path: string, baseURL = '/'): string {
   let id = nitroId(path)

@@ -28,7 +28,7 @@ import { createUnimport, scanDirExports, type Unimport } from 'unimport'
 import { createJiti } from 'jiti'
 import { checkDesigns, customPrefixProblems, exportedTypeNames, guardCode, pascalId, rewriteAliases, rewriteComponents, scanDesign, serverPluginCode, filesUnder, withLayers, type DesignPage, type DesignScan } from './scan'
 import { CUSTOM_PREFIX } from '../src/model-doc'
-import { ASSET_OWNERS, assetOwners, listFiles, mergeRefs, scanRefs } from './assets'
+import { ASSET_OWNERS, assetOwners, leakProblems, listFiles, mergeRefs, scanRefs } from './assets'
 import { designFaceFamilies, fontFaceProblems, fontsPerDesign, releaseDesignFonts, type DesignFontOptions } from './fonts'
 import { designOver } from './runtime/merge'
 import { designsOnlyNitroPluginCode, designsOnlyPluginCode, packageOfFile, scopedPackages } from './modules'
@@ -794,8 +794,14 @@ export default defineNuxtModule<DesignsOptions>({
           const own = [...(built.roots[d.scan.id] ?? []), ...[...d.css, ...Object.values(d.stylesheets)].map((f) => cssNames.get(f)).filter(Boolean).map((f) => `${dir}/${f}`)]
           designRoots[d.scan.id] = [...new Set(own)].filter((f) => present.has(f))
         }
-        const { owners, warnings } = assetOwners({ refs, sharedRoots: built.shared.filter((f) => present.has(f)), designRoots })
-        for (const w of warnings) logger.warn(w)
+        const sharedRoots = built.shared.filter((f) => present.has(f))
+        const { owners } = assetOwners({ refs, sharedRoots, designRoots })
+        // A shared file that really imports a design's own file (the build's manifest says so) would
+        // break every other design's pages (the file answers 404 there): the build stops. A name only
+        // found in a file's text can be chance, so that stays a warning.
+        const leaks = leakProblems({ refs: built.refs, sharedRoots, designRoots }, refs)
+        for (const w of leaks.warnings) logger.warn(w)
+        if (leaks.errors.length) throw new Error(`[tinyzoo] a file every design loads needs a file that belongs to one design only:\n  ${leaks.errors.join('\n  ')}`)
         // The guard is Nitro's static handler wrapped at build; without it (a preset that does not bundle that handler)
         // a design's files would be served to every site.
         if (Object.keys(owners).length && !staticGuarded) {
