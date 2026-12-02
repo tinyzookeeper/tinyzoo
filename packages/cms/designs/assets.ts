@@ -6,6 +6,7 @@
 // (test/unit/designs-assets.spec.ts). docs/enclosures-plan.md, section 10.2 ("what is hidden").
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, posix, relative, sep } from 'node:path'
+import { decodePath, parseURL, withLeadingSlash, withoutTrailingSlash } from 'ufo'
 
 /** The file next to a built server (`.output/designs/`) that names who may fetch which public file. */
 export const ASSET_OWNERS = '_assets.json'
@@ -65,24 +66,37 @@ export function assetOwners(graph: AssetGraph): { owners: AssetOwners; warnings:
   return { owners, warnings: [...new Set(warnings)].sort() }
 }
 
-/** The key of a request's path in the owners table (what the static handler of Nitro would look up), or undefined. */
-export function assetKey(pathname: string, baseURL = '/'): string | undefined {
-  let path: string
-  try { path = decodeURIComponent(pathname.split(/[?#]/)[0] ?? '') }
-  catch { return undefined }
-  const base = baseURL.replace(/\/+$/, '')
-  if (base && path.startsWith(`${base}/`)) path = path.slice(base.length)
-  // Pre-compressed variants are looked up by the static handler next to the plain file.
-  return path.replace(/^\/+/, '').replace(/\.(br|gz)$/, '')
+/**
+ * The id Nitro's static handler looks a request up by (nitropack/dist/runtime/internal/static.mjs),
+ * made with the same ufo calls, so the guard and the handler never read one path two ways
+ * (a trailing slash, `//host/path`, `http://host/path` and escapes all give the same id there).
+ */
+function nitroId(path: string): string {
+  return decodePath(withLeadingSlash(withoutTrailingSlash(parseURL(path).pathname)))
 }
 
-/** Whether a request of a site drawn in `design` (or of no design: '') may read the file at `pathname`. */
-export function assetAllowed(owners: AssetOwners | undefined, pathname: string, design: string, baseURL = '/'): boolean {
+/** The key of a request's path in the owners table (what the static handler of Nitro would look up). */
+export function assetKey(path: string, baseURL = '/'): string {
+  let id = nitroId(path)
+  const base = baseURL.replace(/\/+$/, '')
+  if (base && id.startsWith(`${base}/`)) id = id.slice(base.length)
+  // Pre-compressed variants are looked up by the static handler next to the plain file.
+  return id.replace(/^\/+/, '').replace(/\.(br|gz)$/, '')
+}
+
+/** Every key the static handler may serve a path from: the file itself, a folder's index.html, and their compressed copies. */
+export function assetKeys(path: string, baseURL = '/'): string[] {
+  const key = assetKey(path, baseURL)
+  return [...new Set([key, key.replace(/\/index\.html$/, ''), `${key}/index.html`])]
+}
+
+/** Whether a request of a site drawn in `design` (or of no design: '') may read the file at `path` (the request's path, query and all). */
+export function assetAllowed(owners: AssetOwners | undefined, path: string, design: string, baseURL = '/'): boolean {
   if (!owners) return true
-  const key = assetKey(pathname, baseURL)
-  if (key === undefined) return true
-  const allowed = Object.hasOwn(owners, key) ? owners[key] : undefined
-  return !allowed || allowed.includes(design)
+  return assetKeys(path, baseURL).every((key) => {
+    const allowed = Object.hasOwn(owners, key) ? owners[key] : undefined
+    return !allowed || allowed.includes(design)
+  })
 }
 
 const TEXT = /\.(?:[cm]?js|css|json|html|svg|webmanifest)$/

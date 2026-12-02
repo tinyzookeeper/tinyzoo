@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { assetAllowed, assetKey, assetOwners, listFiles, mergeRefs, scanRefs } from '../../packages/cms/designs/assets'
+import { createRequire } from 'node:module'
+import { assetAllowed, assetKey, assetKeys, assetOwners, listFiles, mergeRefs, scanRefs } from '../../packages/cms/designs/assets'
 
 // Which public files belong to one design only (packages/cms/designs/assets.ts), and who may fetch
 // them: plain functions over a graph of file names, tested without Nuxt.
@@ -84,7 +85,37 @@ describe('assetAllowed', () => {
     expect(assetAllowed(owners, '/_nuxt/a.js.br', 'beta')).toBe(false)
     expect(assetAllowed(owners, '/_nuxt/a.js.gz', 'beta')).toBe(false)
     expect(assetAllowed(owners, '/sub/_nuxt/a.js', 'beta', '/sub/')).toBe(false)
-    expect(assetKey('/_nuxt/%zz')).toBeUndefined()
+    // A bad escape is read as Nitro reads it (left as it is), never refused for it.
+    expect(assetKey('/_nuxt/%zz')).toBe('_nuxt/%zz')
+  })
+
+  // ufo is the cms package's dependency, the root has none of its own.
+  const { decodePath, parseURL, withLeadingSlash, withoutTrailingSlash } = createRequire(new URL('../../packages/cms/package.json', import.meta.url))('ufo') as typeof import('ufo')
+  // The id Nitro's static handler looks up (nitropack/dist/runtime/internal/static.mjs), the same ufo calls.
+  const nitroId = (path: string) => decodePath(withLeadingSlash(withoutTrailingSlash(parseURL(path).pathname)))
+
+  it('reads a path as Nitro\'s static handler does: trailing slash, host forms, escapes', () => {
+    for (const path of ['/_nuxt/a.js/', '//evil/_nuxt/a.js', 'http://x/_nuxt/a.js', '/_nuxt/%61.js', '/_nuxt/a.js?x=1/', '/_nuxt/a.js#f']) {
+      expect(nitroId(path), path).toBe('/_nuxt/a.js')
+      expect(assetKey(path), path).toBe('_nuxt/a.js')
+      expect(assetAllowed(owners, path, 'beta'), path).toBe(false)
+      expect(assetAllowed(owners, path, 'alpha'), path).toBe(true)
+    }
+    expect(assetAllowed(owners, '/_nuxt/vue.js/', 'beta')).toBe(true)
+    expect(assetAllowed(owners, 'http://x/_nuxt/vue.js?v=2', 'beta')).toBe(true)
+  })
+
+  it('an encoded slash is not a file of the build (Nitro leaves it encoded), so nothing owned is reached', () => {
+    expect(nitroId('/_nuxt/a.js%2F')).toBe('/_nuxt/a.js%2F')
+    expect(assetKey('/_nuxt/a.js%2F')).toBe('_nuxt/a.js%2F')
+  })
+
+  it('checks the index.html and compressed candidates Nitro tries too', () => {
+    expect(assetKeys('/_nuxt/a.js.br')).toContain('_nuxt/a.js')
+    const dirOwners = { '_nuxt/page/index.html': ['alpha'] }
+    expect(assetAllowed(dirOwners, '/_nuxt/page', 'beta')).toBe(false)
+    expect(assetAllowed(dirOwners, '/_nuxt/page/', 'beta')).toBe(false)
+    expect(assetAllowed(dirOwners, '/_nuxt/page', 'alpha')).toBe(true)
   })
 
   it('without a table (development) everything answers', () => {
