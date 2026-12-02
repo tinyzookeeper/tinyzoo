@@ -508,7 +508,8 @@ export {}
         filename: `tinyzoo-plugin-handlers/${i}-${h.plugin}.mjs`,
         write: true,
         getContents: () => [
-          `import { createError, defineEventHandler, useCms } from '#imports'`,
+          `import { createError, defineEventHandler } from 'h3'`,
+          `import { useCms } from ${JSON.stringify(join(layerDir, 'server/utils/cmsDb'))}`,
           `import original from ${JSON.stringify(h.handler)}`,
           `export default defineEventHandler((event) => {`,
           `  if (!useCms().reg.plugins.some((p) => p.name === ${JSON.stringify(h.plugin)})) throw createError({ statusCode: 404, statusMessage: 'Not Found' })`,
@@ -527,7 +528,8 @@ export {}
         filename: `tinyzoo-plugin-server/${i}-${owner}.mjs`,
         write: true,
         getContents: () => [
-          `import { cmsPluginOn, defineNitroPlugin } from '#imports'`,
+          `import { defineNitroPlugin } from 'nitropack/runtime'`,
+          `import { cmsPluginOn } from ${JSON.stringify(join(layerDir, 'server/utils/cmsPluginOn'))}`,
           `import { pluginNitroApp } from ${JSON.stringify(join(layerDir, 'shared/plugin-sites'))}`,
           `import plugin from ${JSON.stringify(file)}`,
           `export default defineNitroPlugin((nitroApp) => plugin(pluginNitroApp(nitroApp, () => cmsPluginOn(${JSON.stringify(owner)}))))`,

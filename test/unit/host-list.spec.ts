@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { DesignPackError, designIdOf, designPackageJson, extractCarried, siteOverrides, workspaceOverrides } from '../../packages/cms/cli/design-pack'
+import { DesignPackError, designIdOf, designPackageJson, extractCarried, siteOverrides, stageDesign, workspaceOverrides } from '../../packages/cms/cli/design-pack'
 import { HostError, gitignoreLists, hostBuild, lockResolution, mergeDependencies, mergeDesignOptions, mergeOverrides, renderAppPackageJson, npmrcFor, parseHostArgs, parseHostList, portableEntry, siteHostList, siteTinyzooSpec, readDesignMeta, renderCmsConfig, renderNuxtConfig, tokenVariable, type DesignInput } from '../../packages/cms/cli/host'
 
 const list = (over: Record<string, unknown> = {}) => ({
@@ -544,5 +544,28 @@ describe('host build --out', () => {
   it('goes on in an empty or new folder', async () => {
     const { dir, listFile } = setup()
     await expect(run(listFile, join(dir, 'fresh'), dir)).rejects.toThrow(/missing-alpha\.tgz does not exist/)
+  })
+})
+
+describe('stageDesign', () => {
+  it('refuses a site with files in shared/, which a design does not carry', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tz-stage-'))
+    const out = mkdtempSync(join(tmpdir(), 'tz-stage-out-'))
+    try {
+      writeFileSync(join(root, 'cms.config.ts'), 'export default {}\n')
+      writeFileSync(join(root, 'nuxt.config.ts'), 'export default {}\n')
+      mkdirSync(join(root, 'app'))
+      writeFileSync(join(root, 'app', 'app.vue'), '<template><div /></template>\n')
+      mkdirSync(join(root, 'shared'))
+      writeFileSync(join(root, 'shared', '.DS_Store'), '')
+      expect(() => stageDesign(root, join(out, 'a'), { name: 'a' })).not.toThrow()
+      mkdirSync(join(root, 'shared', 'utils'))
+      writeFileSync(join(root, 'shared', 'utils', 'paths.ts'), 'export const p = 1\n')
+      expect(() => stageDesign(root, join(out, 'b'), { name: 'b' })).toThrow(DesignPackError)
+    }
+    finally {
+      rmSync(root, { recursive: true, force: true })
+      rmSync(out, { recursive: true, force: true })
+    }
   })
 })
