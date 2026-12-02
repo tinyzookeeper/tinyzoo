@@ -255,6 +255,57 @@ describe('takeSiteOut and listSites', () => {
   })
 })
 
+describe('placeSite: two sites never share a database or a folder', () => {
+  const ctx = (store: EnclosureStore) => ({ store, directoryKey: KEY, buildDir: build(['bakery', 'shop']), readers: readers() })
+  const first = async (store: EnclosureStore, over: Record<string, string> = {}) =>
+    placeSite('clients', { id: 'bakery', env: env(over), hosts: ['www.example-bakery.test'], dryRun: false }, ctx(store))
+
+  it('refuses the database of a site of the same enclosure, whatever user it is reached with', async () => {
+    const store = memoryStore()
+    expect((await first(store)).written).toBe(true)
+    const other = await placeSite('clients', { id: 'shop', env: env({ DATABASE_URL: 'postgresql://another:pw@DB.internal/site_db', NUXT_CMS_PUBLIC_URL: 'https://shop.example.test' }), dryRun: false }, ctx(store))
+    expect(other).toMatchObject({ ok: false, written: false })
+    expect(other.problems.join('\n')).toMatch(/database db\.internal:5432\/site_db is the site "bakery"'s too/)
+    expect(JSON.stringify(other)).not.toMatch(/site-password|another:pw/)
+    expect(store.rows.map((r) => r.id)).toEqual(['bakery'])
+  })
+
+  it('accepts another database on the same host', async () => {
+    const store = memoryStore()
+    await first(store)
+    const other = await placeSite('clients', { id: 'shop', env: env({ DATABASE_URL: 'postgres://site_user:site-password@db.internal:5432/shop_db', NUXT_CMS_PUBLIC_URL: 'https://shop.example.test' }), dryRun: false }, ctx(store))
+    expect(other).toMatchObject({ ok: true, written: true })
+  })
+
+  it('refuses a files\' folder that is the same as or inside another site\'s', async () => {
+    const store = memoryStore()
+    const dir = files()
+    await first(store, { NUXT_CMS_STORAGE_LOCAL_DIR: dir })
+    mkdirSync(join(dir, 'inner'))
+    const other = await placeSite('clients', { id: 'shop', env: env({ DATABASE_URL: 'postgres://u:p@db.internal/shop_db', NUXT_CMS_STORAGE_LOCAL_DIR: join(dir, 'inner'), NUXT_CMS_PUBLIC_URL: 'https://shop.example.test' }), dryRun: false }, ctx(store))
+    expect(other.problems.join('\n')).toMatch(/files' folder .* the site "bakery"'s/)
+  })
+
+  it('checks again inside the turn, against the table as it is then', async () => {
+    const store = memoryStore()
+    await first(store)
+    const racing: EnclosureStore = { ...store, all: async () => [], turn: (e, fn) => store.turn(e, fn) }
+    const other = await placeSite('clients', { id: 'shop', env: env({ DATABASE_URL: 'postgres://u:p@db.internal:5432/site_db', NUXT_CMS_PUBLIC_URL: 'https://shop.example.test' }), dryRun: false }, ctx(racing))
+    expect(other).toMatchObject({ ok: false, written: false })
+    expect(other.problems.join('\n')).toMatch(/database .* is the site "bakery"'s too/)
+  })
+})
+
+describe('rowsInTheWay: a database or a folder of the cloud\'s own apps', () => {
+  const row = (id: string, over: Partial<DirectoryRow> = {}): DirectoryRow => ({ id, hosts: [`${id}.tinyzoo.site`], publicUrl: `https://${id}.tinyzoo.site`, databaseUrl: `postgres://u:p@db.internal/${id}`, secret: SECRET, ...over })
+  it('two rows of one app on one database are refused; the rows of other apps are sealed and left to their own checks', () => {
+    expect(rowsInTheWay([row('s2', { databaseUrl: 'postgres://x:y@db.internal:5432/s1' })], [row('s1')]).join()).toMatch(/database db\.internal:5432\/s1 is the site "s1"'s too/)
+    // Rows of other apps are encrypted with other keys: their addresses cannot be compared here (the enclosure's own rows are, in placeSite).
+    const sealed: StoredSite = { id: 'b', app: 'clients', row: { id: 'b', hosts: ['b.example.test'], databaseUrl: 'enc:v1:aaaa' } }
+    expect(rowsInTheWay([row('s2')], [], [sealed])).toEqual([])
+  })
+})
+
 describe('rowsInTheWay: the cloud\'s own apps write no row another row stands in the way of', () => {
   const row = (id: string, hosts: string[], alsoHosts: string[] = []): DirectoryRow => ({ id, hosts, alsoHosts, publicUrl: `https://${hosts[0]}`, databaseUrl: 'postgres://x', secret: SECRET })
   it('a host or an id of another app, or a host twice in one app', () => {

@@ -18,7 +18,7 @@
 // Server only (node:crypto, node:fs, child processes through tinyzoo's checks).
 import { createHmac } from 'node:crypto'
 import { join, resolve, sep } from 'node:path'
-import { checkMoveIn, directoryConflicts, maskedRow, rowFromEnv, sealRow, type DirectoryRow, type MoveInReaders } from 'tinyzoo/host-move'
+import { checkMoveIn, directoryConflicts, maskedRow, openRow, rowFromEnv, sealRow, type DirectoryRow, type MoveInReaders } from 'tinyzoo/host-move'
 import { assertTemplateId } from './sharedHosting'
 import { APPS } from './templates'
 
@@ -62,9 +62,26 @@ export function enclosureBuildDir(buildsDir: string, enclosure: string): string 
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [])
 
-/** The rows of the table as the conflict check reads them: id and host names (never secret). */
-export const conflictRows = (all: StoredSite[]): Pick<DirectoryRow, 'id' | 'hosts' | 'alsoHosts'>[] =>
-  all.map((s) => ({ id: s.id, hosts: strings(s.row.hosts), alsoHosts: strings(s.row.alsoHosts) }))
+/** What the conflict check reads of a row: its id, host names, database and files' place (never a secret but the database address). */
+type ConflictRow = Partial<DirectoryRow> & { id: string }
+
+/**
+ * The rows of the table as the conflict check reads them. A row's database address is sealed
+ * (`enc:v1:`), and a sealed address cannot be compared: so the rows of the enclosure being
+ * written are opened with its key (`opening`). The rows of every other app are sealed with other
+ * keys that this enclosure has no part in: they are compared by id, host names and files' place
+ * only, and their databases are left to those apps' own checks.
+ */
+export const conflictRows = (all: StoredSite[], opening?: { enclosure: string; directoryKey: string }): ConflictRow[] =>
+  all.map((s) => {
+    let databaseUrl = typeof s.row.databaseUrl === 'string' ? s.row.databaseUrl : undefined
+    if (opening && s.app === opening.enclosure && databaseUrl?.startsWith('enc:v1:')) {
+      try { databaseUrl = openRow(s.row as unknown as DirectoryRow, enclosureDirectoryKey(opening.directoryKey, opening.enclosure)).databaseUrl }
+      catch { /* sealed with another key: left sealed, not compared */ }
+    }
+    const storage = (s.row.config as Record<string, unknown> | undefined)?.storage
+    return { id: s.id, hosts: strings(s.row.hosts), alsoHosts: strings(s.row.alsoHosts), ...(databaseUrl ? { databaseUrl } : {}), ...(storage ? { config: { storage } } : {}) }
+  })
 
 export interface PlaceRequest {
   /** The site's id in the directory (a-z, 0-9, - and _). */
@@ -121,11 +138,11 @@ export async function placeSite(enclosure: string, req: PlaceRequest, ctx: Enclo
 
   if (ctx.directoryKey.length < 32) return done({ passed: [], notes: [], problems: ['the site directory in Postgres needs a key: set NUXT_HOSTING_SHARED_DIRECTORY_KEY (32 or more characters)'] }, false)
   // The checks that take a while (the build's own tinyzoo reads the database) run before the turn…
-  const checked = await checkMoveIn({ made, rows: conflictRows(await ctx.store.all()), buildDir: ctx.buildDir, design, allowMigrate: req.allowMigrate }, ctx.readers)
+  const checked = await checkMoveIn({ made, rows: conflictRows(await ctx.store.all(), { enclosure, directoryKey: ctx.directoryKey }), buildDir: ctx.buildDir, design, allowMigrate: req.allowMigrate }, ctx.readers)
   if (checked.problems.length || dryRun) return done(checked, false)
   // …and the id and the host names once more inside it, against the table as it is now.
   return ctx.store.turn(enclosure, async (all, write) => {
-    const late = directoryConflicts(conflictRows(all) as DirectoryRow[], made.row)
+    const late = directoryConflicts(conflictRows(all, { enclosure, directoryKey: ctx.directoryKey }), made.row)
     if (late.length) return done({ ...checked, problems: late }, false)
     await write.put(made.row.id, sealRow(made.row, enclosureDirectoryKey(ctx.directoryKey, enclosure)) as unknown as Record<string, unknown>)
     return done({ ...checked, notes: [...checked.notes, 'the enclosure looks at its directory every second (NUXT_CMS_TENANCY_POLL_MS): the site answers there within about a second'] }, true)
@@ -185,7 +202,7 @@ export const listSites = (enclosure: string, all: StoredSite[]): DirectoryRow[] 
  * Empty when nothing does. (A row of another app under the same id would otherwise be taken
  * over by the write, and a host name twice in one directory stops the process reading it.)
  */
-export function rowsInTheWay(written: DirectoryRow[], appRows: Pick<DirectoryRow, 'id' | 'hosts' | 'alsoHosts'>[], otherApps: StoredSite[] = []): string[] {
+export function rowsInTheWay(written: DirectoryRow[], appRows: ConflictRow[], otherApps: StoredSite[] = []): string[] {
   const others = conflictRows(otherApps)
-  return written.flatMap((row) => directoryConflicts([...others, ...appRows.filter((r) => r.id !== row.id)] as DirectoryRow[], row))
+  return written.flatMap((row) => directoryConflicts([...others, ...appRows.filter((r) => r.id !== row.id)], row))
 }
