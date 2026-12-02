@@ -13,16 +13,27 @@ const MEMO_MS = 60_000
 // Per site: the entries are the site's own.
 const memo = cmsSiteScoped<{ at: number; entries: SitemapEntry[] } | null>(() => null)
 
-/** Forget the memo (a content change touched an address), and @nuxtjs/sitemap's cached sitemaps on this instance. */
+/** Forget the memo (a content change touched an address), and the cached sitemaps and llms.txt files on this instance. */
 export function invalidateSitemap(): void {
   memo.reset()
-  // The module caches with Nitro's cached functions under `sitemap:sitemap:…` (base and group "sitemap").
-  const storage = useStorage()
-  storage.getKeys(SITEMAP_CACHE_PREFIX)
-    .then((keys) => Promise.all(keys.map((k) => storage.removeItem(k))))
-    .catch((err) => console.error('[cms] could not clear the cached sitemap', scrubError(err)))
+  clearCachedByHost()
 }
-const SITEMAP_CACHE_PREFIX = 'sitemap:sitemap'
+
+/**
+ * The cached sitemaps and llms.txt files of every host name. Both modules key their cache by the
+ * request's host name, so a host name that moves to another site would be answered from the old
+ * site's entry: the directory clears them when it reassigns a name (plugins/cms-sitemap.ts).
+ */
+export function clearCachedByHost(): void {
+  // The modules cache with Nitro's cached functions: @nuxtjs/sitemap under `sitemap:sitemap:…` (base and group "sitemap"), nuxt-ai-ready under `cache:ai-ready:…`.
+  const storage = useStorage()
+  for (const prefix of CACHE_PREFIXES) {
+    storage.getKeys(prefix)
+      .then((keys) => Promise.all(keys.map((k) => storage.removeItem(k))))
+      .catch((err) => console.error('[cms] could not clear the cached sitemap', scrubError(err)))
+  }
+}
+const CACHE_PREFIXES = ['sitemap:sitemap', 'cache:ai-ready']
 
 
 /**

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { pickStaticImage } from '../../packages/cms/app/image/pick'
 import { CMS_IMAGE_WIDTHS } from '../../packages/cms/shared/image-widths'
-import { prepareStaticImages, staticImageWidths } from '../../packages/cms/src/staticImages'
+import { prepareStaticImages, staticImageFiles, staticImageWidths } from '../../packages/cms/src/staticImages'
 
 // The pictures in a site's public/ folder get their smaller copies when the site is built, and
 // <NuxtImg> (tinyzoo's provider for @nuxt/image) only picks one: nothing is resized while a
@@ -95,5 +95,27 @@ describe('the copy <NuxtImg> gets', () => {
     expect(pickStaticImage(manifest, '/img/other.jpg', { width: 300 })).toBeNull()
     expect(pickStaticImage(manifest, 'https://example.com/img/team.jpg', { width: 300 })).toBeNull()
     expect(pickStaticImage(manifest, '/api/cms/_media/raw/2026/01/x.jpg', { width: 300 })).toBeNull()
+  })
+})
+
+// In an enclosure each design's public/ gets its own copies: the files the design carries are
+// exactly the ones its manifest names, and its pages pick them the way a site built alone does.
+describe('copies of a design in an enclosure', () => {
+  it('lists the files of a design as the paths it serves under /_tz/img, each copy once', async () => {
+    const manifest = await prepareStaticImages(publicDir(), join(root, 'design-out'))
+    const files = staticImageFiles(manifest)
+    expect(files).toEqual([...new Set(files)].sort())
+    const team = manifest['/img/team/Hala č. 2.jpg']!
+    expect(files).toEqual(expect.arrayContaining(team.w.map((w) => `${team.h}/${w}.webp`)))
+    // Everything listed exists in the design's own output folder, and nothing else is there.
+    const onDisk = readdirSync(join(root, 'design-out'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => `${e.parentPath.slice(join(root, 'design-out').length + 1)}/${e.name}`.replace(/\\/g, '/'))
+    expect(onDisk.sort()).toEqual(files)
+  })
+
+  it('picks the design\'s copies with the same addresses as alone', async () => {
+    const manifest = await prepareStaticImages(publicDir(), join(root, 'design-out'))
+    const team = manifest['/img/team/Hala č. 2.jpg']!
+    expect(pickStaticImage(manifest, '/img/team/Hala č. 2.jpg', { width: 400 })).toBe(`/_tz/img/${team.h}/480.webp`)
+    expect(pickStaticImage({}, '/img/team/Hala č. 2.jpg', { width: 400 })).toBeNull()
   })
 })

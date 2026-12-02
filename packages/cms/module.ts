@@ -288,10 +288,11 @@ function refuseRemoved(options: CmsModuleOptions): void {
 /** The copies of public/'s pictures for <NuxtImg>: made before the build, served as static files. */
 function setupStaticImages(options: CmsModuleOptions, nuxt: Nuxt): void {
   let manifest: StaticImageManifest = {}
-  addTemplate({ filename: 'tinyzoo-static-images.mjs', getContents: () => `export default ${JSON.stringify(manifest)}\n` })
+  // An enclosure's designs have their own pictures (designs/module.ts hands them over): `designs` is theirs by id.
+  addTemplate({ filename: 'tinyzoo-static-images.mjs', getContents: () => `export default ${JSON.stringify(manifest)}\nexport const designs = ${JSON.stringify((nuxt as { _tzDesignImages?: unknown })._tzDesignImages ?? {})}\n` })
   addTypeTemplate({
     filename: 'types/tinyzoo-static-images.d.ts',
-    getContents: () => `declare module '#build/tinyzoo-static-images.mjs' {\n  const images: Record<string, { h: string; width: number; height: number; w: number[] }>\n  export default images\n}\nexport {}\n`,
+    getContents: () => `declare module '#build/tinyzoo-static-images.mjs' {\n  const images: Record<string, { h: string; width: number; height: number; w: number[] }>\n  export const designs: Record<string, Record<string, { h: string; width: number; height: number; w: number[] }>>\n  export default images\n}\nexport {}\n`,
   })
   if (options.images?.static === false) return
   // Kept between builds on this machine: only new or changed pictures cost time.

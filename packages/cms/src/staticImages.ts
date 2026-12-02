@@ -54,6 +54,11 @@ export function staticImageWidths(width: number): number[] {
   return [...CMS_IMAGE_WIDTHS.filter((w) => w < width), width]
 }
 
+/** The copies a manifest lists, as paths under `/_tz/img` (`<hash>/<width>.webp`, no leading slash). */
+export function staticImageFiles(manifest: StaticImageManifest): string[] {
+  return [...new Set(Object.values(manifest).flatMap((m) => m.w.map((w) => `${m.h}/${w}.webp`)))].sort()
+}
+
 /**
  * Make the copies of every picture in `publicDir` that `outDir` does not have yet, and say
  * which pictures there are. One picture at a time: decoded once, every width drawn from it.
