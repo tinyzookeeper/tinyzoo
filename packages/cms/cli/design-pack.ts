@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { createJiti } from 'jiti'
+import { stringLookupWarnings } from '../designs/scan'
 
 export class DesignPackError extends Error {
   /** 2 when the command was used wrongly, 1 otherwise. */
@@ -361,6 +362,9 @@ export async function packDesign(args: { id?: string; out?: string; version?: st
   const { overrides, dropped } = siteOverrides(pkg, existsSync(workspaceYaml) ? readFileSync(workspaceYaml, 'utf8') : undefined)
   for (const d of dropped) io.log(`override left out (a local path cannot travel with the design): ${d}`)
   const newPkg = designPackageJson(pkg, { id, ...carried, version, checkedWith, overrides })
+
+  // Warnings only: a string lookup of a global component finds nothing in a shared app (some lookups are fine).
+  for (const w of stringLookupWarnings({ id, root })) io.log(`warning: ${w.replace(/^design "[^"]*": /, '')}`)
 
   const stage = mkdtempSync(join(tmpdir(), 'tinyzoo-design-'))
   try {

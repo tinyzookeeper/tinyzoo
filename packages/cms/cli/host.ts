@@ -290,11 +290,17 @@ function fontNames(fonts: unknown): string[] {
   return (asList(fonts.families) ?? []).map((f) => (typeof f === 'string' ? f : isObject(f) ? f.name : undefined)).filter((n): n is string => typeof n === 'string')
 }
 
+/** The colour names Nuxt UI v4 gives CSS variables to when `ui.theme.colors` is not set (`neutral` is always there on top). */
+const NUXT_UI_DEFAULT_COLORS = ['primary', 'secondary', 'success', 'info', 'warning', 'error']
+
 function mergeIcon(sources: Source[], designRoots: string[], designCount: number, warnings: string[]): Record<string, any> {
   const clientBundles = setBy(sources, 'clientBundle')
   const serverBundles = setBy(sources, 'serverBundle')
-  const rest = sources.map((s) => ({ id: s.id, value: Object.fromEntries(Object.entries(s.value ?? {}).filter(([k]) => k !== 'clientBundle' && k !== 'serverBundle')) })).filter((s) => Object.keys(s.value).length)
+  const rest = sources.map((s) => ({ id: s.id, value: Object.fromEntries(Object.entries(s.value ?? {}).filter(([k]) => k !== 'clientBundle' && k !== 'serverBundle' && k !== 'mode')) })).filter((s) => Object.keys(s.value).length)
   const out: Record<string, any> = rest.length ? mergeLoose('icon', rest, warnings) : {}
+  // `mode` is build-wide; mergeDesignOptions warns when designs differ, the first design that sets it is used.
+  const mode = setBy(sources, 'mode')[0]
+  if (mode) out.mode = mode.value
   const client: Record<string, any> = {}
   const clientRest = clientBundles.map((s) => ({ id: s.id, value: Object.fromEntries(Object.entries(s.value).filter(([k]) => !['icons', 'sizeLimitKb', 'scan'].includes(k))) })).filter((s) => Object.keys(s.value).length)
   if (clientRest.length) Object.assign(client, mergeLoose('icon.clientBundle', clientRest, warnings))
@@ -337,6 +343,13 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
   if (fonts.length) options.fonts = mergeFontOptions(fonts, warnings)
   const rootOf = (d: DesignInput) => d.entry?.root ?? `designs/${d.id}`
   const icon = pick('icon')
+  // `icon.mode` ('css' | 'svg') is build-wide; a design that sets none has the module's default.
+  const modes = designs.map((d) => ({ id: d.id, mode: isObject(d.nuxt.icon) ? d.nuxt.icon.mode : undefined }))
+  if (new Set(modes.map((m) => m.mode)).size > 1) {
+    const label = (m: { id: string; mode: unknown }) => `"${m.id}" has ${m.mode === undefined ? 'none (the module default)' : stable(m.mode)}`
+    const used = modes.find((m) => m.mode !== undefined)
+    warnings.push(`icon.mode is set differently by ${modes.map(label).join(' and ')}; ${used ? `${stable(used.mode)} (of "${used.id}")` : 'the module default'} is used for the whole build.`)
+  }
   if (icon.length || has('@nuxt/icon') || has('@nuxt/ui')) options.icon = mergeIcon(icon, [...new Set(designs.flatMap((d) => [rootOf(d), ...(d.entry?.layers ?? [])]))], designs.length, warnings)
 
   const og = pick('ogImage')
@@ -360,12 +373,14 @@ export function mergeDesignOptions(designs: DesignInput[], host: { id: string; b
   // colour names (a union grants nothing site-specific); robots' rules are applied per request from the
   // design's own `disallow` (below); the rest must be identical in every design, or the build stops.
   const all = (key: string, pickFrom: (nuxt: Record<string, any>) => unknown = (n) => n[key]): Source[] => designs.map((d) => ({ id: d.id, value: pickFrom(d.nuxt) }))
-  const colors = union(designs.map((d) => asList(d.nuxt.ui?.theme?.colors)))
+  // A design that sets no `ui.theme.colors` has Nuxt UI's default list, so the union starts from it for that design.
+  const colors = union(designs.map((d) => (d.nuxt.ui?.theme?.colors === undefined ? NUXT_UI_DEFAULT_COLORS : asList(d.nuxt.ui.theme.colors))))
+  const colorsDiffer = designs.some((d) => d.nuxt.ui?.theme?.colors !== undefined)
   // `ui.fonts` only says whether Nuxt UI installs @nuxt/fonts for the build; a design that turns it off
   // brings its own font setup, which still works with it on. So it is off only when every design turns it off.
   const ui = mergeSame('ui', all('ui', (n) => (isObject(n.ui) ? { ...Object.fromEntries(Object.entries(n.ui).filter(([k]) => k !== 'fonts')), ...(isObject(n.ui.theme) ? { theme: Object.fromEntries(Object.entries(n.ui.theme).filter(([k]) => k !== 'colors')) } : {}) } : n.ui)))
   const uiOut: Record<string, any> = isObject(ui) ? { ...ui } : {}
-  if (colors.length) uiOut.theme = { ...(isObject(uiOut.theme) ? uiOut.theme : {}), colors }
+  if (colorsDiffer && colors.length) uiOut.theme = { ...(isObject(uiOut.theme) ? uiOut.theme : {}), colors }
   if (designs.length && designs.every((d) => d.nuxt.ui?.fonts === false)) uiOut.fonts = false
   if (Object.keys(uiOut).length) options.ui = uiOut
   for (const key of ['sitemap', 'schemaOrg', 'seo', 'image']) {
