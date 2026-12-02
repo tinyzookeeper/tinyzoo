@@ -1081,7 +1081,7 @@ and short of memory, so times are slower than in 10.6, which had 16 cores and a 
 
 | | |
 |---|---|
-| Image build, Docker Desktop on this machine | 14 min 41 s and 28 min 21 s, nearly all in `nuxt build` (the same build natively: 32 s). The Docker VM has 8 GB and the machine was swapping; the install step took 5 s |
+| Image build, Docker Desktop on this machine | 14 min 41 s and 28 min 21 s, nearly all in `nuxt build` (the same build natively: 32 s). The Docker VM has 8 GB and the machine was swapping; the install step took 5 s. With a 20 GB VM on 2026-12-02: 44 s (10.15) |
 | Start: the process answers after `docker run` | 1.2–1.7 s (four starts) |
 | Start: all five sites ready | 1.3–2.1 s |
 | Resident memory 30 s after start | 107 and 109 MB (the container: 138 and 146 MB) |
@@ -1193,8 +1193,64 @@ Not fixed (listed):
 
   What would work instead (his choice): a short cache of anonymous pages per site (a flood of one page
   then costs almost nothing), more than one process per enclosure, or a rate limit in front of the app.
-  Until then: a second CPU helps Node's helper threads (garbage collection, files), not its one thread of
-  JavaScript; a site that is busy for real gets an app of its own.
+
+  **Several processes per app, tried 2026-12-02 and not built.** The five-site image at `feat/enclosures`
+  1a8de1e7, in Docker as Pushbase runs it (read-only, user 65532, writable `/tmp`) with a 2 GiB limit and
+  1 or 2 CPUs. A prototype launcher (`scripts/enclosures/workers-proto.mjs`, measuring only) started the
+  built server once, or as several processes: round-robin (`node:cluster`, the primary hands out
+  connections), or pinned by host (sites sorted by id, `index % N`; C, D and E in one process, A and B in
+  the other with two). `blast-radius.mjs` with `--pace 500` (each other site asked at most twice a
+  second, so the quiet phase does not fill the CPU by itself), 20 loops on E's home page, `--visitor`,
+  20 s a phase. The others' median during the flood against their own quiet median (two runs where
+  there are two):
+
+  | | A | B | C | D | E's flood | E's visitor | Memory, warm / after the flood |
+  |---|---|---|---|---|---|---|---|
+  | 1 process, 1 CPU | 1.52, 1.64 | 1.45, 1.53 | 1.64, 1.44 | 1.50, 1.38 | 9.2–9.7 pages/s | 2.2 s | 224 / 343 MB |
+  | 1 process, 2 CPUs | 1.13, 1.22 | 1.20, 1.25 | 1.14, 1.18 | 1.22, 1.19 | 14.5 pages/s | 1.4 s | 227–231 / 338–351 MB |
+  | 2 processes, round-robin | 1.76 | 1.71 | 1.58 | 1.60 | 19.2 pages/s | 1.1 s | 422 / 614 MB |
+  | 2 processes, pinned by host | 0.88, 0.95 | 0.95, 0.96 | 1.31, 1.38 | 1.36, 1.31 | 15.4 pages/s | 1.35 s | 424 / 586 MB |
+  | 5 processes, one per site | 0.79, 0.83 | 0.85, 1.19 | 1.69, 1.54 | 0.92, 0.67 | 15.6–16 pages/s | 1.3 s | 1 006 / 1 203 MB |
+
+  A's quiet median was 50–56 ms with one process, 37–42 ms with two (its page alone: 18 ms).
+
+  - **Round-robin spreads the flood over every process**: E gets more pages through and the others get
+    slower than with one process on the same 2 CPUs. It adds capacity, not isolation.
+  - **Pinned by host moves the slowdown, it does not remove it.** The sites in the other process are as
+    fast as when quiet; the sites that share E's process are slower than with one process on 2 CPUs
+    (1.31–1.38 against 1.14–1.22), because E's process has one thread of JavaScript and the one process
+    on 2 CPUs had the second CPU for its helper threads. Over the four sites it comes to 1.13–1.15
+    against 1.17–1.21. Only a process per site isolates them all (C stayed at 1.5–1.7 even alone in its
+    process: the CPU limit is the container's, so all processes are slowed when the flood uses it up).
+  - **Pinning has to route each request, not each connection.** Handing a whole connection to a process
+    by the `Host` of its first request (the first prototype) did not pin: a router in front keeps
+    connections open and sends requests of several sites over one (the test client does the same), so
+    E's requests reached A's process. A small HTTP proxy in a front process routes each request; it
+    costs 65–80 MB and about 1 % of a CPU, and has to pass the visitor's address on (the rate limits
+    read it).
+  - **Memory** (the container's figure): two processes and the front are about +190 MB warm and
+    +250 MB after the flood (+75 %), as every process loads every site today; the front alone is
+    65–80 MB resident.
+  - Without `--pace` (each other site asked back to back, the CPU full before the flood) one process
+    on one CPU showed 1.11–1.17 and round-robin 1.53–1.95; those runs say little about a flood and
+    are not used above.
+
+  What two processes would need to be correct (read from the code, not built). Pinned by host, the
+  state of a site stays in its process: unsaved previews (`cmsPreviewDraft.ts`, a map per process),
+  shared editing (a document per process: two would diverge and the last save wins), the admin's
+  presence, the sign-in and form limits, and the caches cleared after an edit (sitemap, up to an hour;
+  redirects 30 s; media keys 60 s; a site's own types). Round-robin needs Redis for most of these and
+  loses previews even with it. Either way: the minute tasks, the warm start and the sweep run in every
+  process over every site; `cms:media-sizes` has no lock, so two processes resize the same picture;
+  the connection cap is per process (30 each); the status's instance id is per process (Keeper would
+  see a restart on every other check) and its memory is one process's against the container's limit;
+  `/api/health/sites` answers for one process; the health check reaches only what listens on the port.
+  The start-up migrations are safe as they are (one advisory lock per database, `src/migrate.ts`).
+
+  So: not built. A second CPU on the one process is the cheap step that clearly helps (1.5 down to
+  1.2, E's own visitors 2.2 s down to 1.4 s, no code, no memory). The next step for a flood is the
+  short cache of anonymous pages per site, or a rate limit in front; a site that is busy for real
+  gets an app of its own.
 - **What takes every site down**: a crash (none was found), running out of memory, and code of one
   design that blocks the event loop (an endless loop). A restart takes about 1.5 s. A hung process is
   only restarted by a liveness check over HTTP (`/api/health/live` by IP); Pushbase's readiness check
@@ -1222,7 +1278,9 @@ Not fixed (listed):
       cannot work there. Uploads are staged in `/tmp`, which Pushbase provides; leave `TMPDIR` unset.
 - [ ] Memory: the default 256 MiB is too little; five sites need about 310 MiB after the warm-up.
       Start at 512 MiB and watch `settings` (capacity) as sites move in.
-- [ ] CPU: 1 to start. A second CPU does not stop one busy site slowing the others (above).
+- [ ] CPU: 1 to start; 2 where one site's flood must not slow the others much. Measured: a flood on
+      one site slows the others 1.4–1.6 times on 1 CPU and 1.1–1.25 times on 2 (above). More processes
+      do not do better on the same CPUs.
 - [ ] Health: readiness stays "port open" (the process reads a file directory before it listens; a
       directory in Postgres is read after, and requests wait for it). Ask for a liveness check on
       `/api/health/live` by IP. Keeper watches each site as today: its host, its status token.
@@ -1362,7 +1420,7 @@ compared as A above: two runs alone, two as a one-site app, one port, env file a
   installed when it was packed: with the sites' lockfiles (1.2.0) the build got 1.2.0; with A and B
   installed afresh, 1.2.2. A host build is not bound to the sites' lockfiles.
 
-**The image of a one-site build: not built yet.** The Dockerfile `host build --site` writes is the
+**The image of a one-site build** (built at last on 2026-12-02, below). The Dockerfile `host build --site` writes is the
 tested one of 10.13, with nothing specific to many designs (unit spec `host-docker.spec.ts`); the build
 folder of A holds both tarballs in `packs/` and is a complete context. One `docker build` was tried:
 the install step went through, and the server bundling inside Docker Desktop's VM was still running
@@ -1379,6 +1437,37 @@ neither, and the container checks of 10.13 were not run again). Each try also sl
 the same VM for minutes. What would free it: a larger VM in Docker Desktop's settings, or the kind cluster
 stopped while building. The stale image `tinyzoo-host-one:v1` (its context held a half-written tarball;
 it crashed at start) is deleted.
+
+**Built 2026-12-02**, with Docker Desktop's VM at about 20 GB (3 GB touched in 0.7 s). Both images from
+`feat/enclosures` at 1a8de1e7: a fresh `pnpm pack` of tinyzoo (its files the same, byte for byte, as the
+commit's; last night's tarball differed), the designs packed again with that CLI, `host build --no-build`
+(the Dockerfile runs `nuxt build`). Run as in 10.13: read-only, user 65532, one CPU, 1 GiB, a writable
+`/tmp`, each site's database a copy reached at `host.docker.internal`; all five sites' media on mounted
+folders this time (the local S3 server of 10.13 was not set up again).
+
+| | A as a one-site app | The five-site app |
+|---|---|---|
+| `docker build` | 36 s, image 430 MB | 44 s, image 456 MB |
+| Checks | home, three content pages, `/admin/login` 200; signing in (a wrong password 401); live and ready by host and by IP; status 401 without and with a wrong token, the `host` block with it | `docker-check.mjs` 71 of 71 |
+| Docker's health check | healthy | healthy |
+| Container memory 30 s after start / after the warm-up / 60 s later | 118 / 246 / 177 MB | 145 / 294 / 202 MB |
+| Home page, 200 in a row, median / 95th | 18.2 / 57.8 ms | A 18.6 / 60, B 32.4 / 81, C 20.6 / 56, D 36.2 / 100, E 65.1 / 130 ms |
+
+The one-site app answers under any host name (by design, above), so the 404 for other hosts does not
+apply to it. It was not compared with A alone by `move-proof.mjs` in the container; the native
+comparison above stands.
+
+Rollback by image tag (`docker-switch.sh`, the five-site app, today's build and the one of 10.13), twice
+each way, all sites ready after each switch and the 71 checks passing after each:
+
+| | Stop the old | Ready | In all |
+|---|---|---|---|
+| today's → 10.13's | 192–193 ms | 657–781 ms | 849–974 ms |
+| 10.13's → today's | 191–197 ms | 644–652 ms | 835–849 ms |
+
+The older build predates `host.build`: its status says `host: { id, design }`, today's says
+`{ id, build, sites: 5 }`. Nothing broke; one trap: inside the repository's folder, `pnpm install` in a
+site copy needs `--ignore-workspace`, or it installs nothing.
 
 **Known gaps.**
 
