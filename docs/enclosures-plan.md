@@ -709,6 +709,33 @@ it is in; none for the app's own and tinyzoo's.
   500, static, where the merge gave all three templates that name it the variable 400 to 700). Its
   pictures against the new references: 376, 374 identical, 2 within the tolerance, none failing.
 
+**@nuxt/fonts 1.2.2 (found 2026-12-02).** The module was built and proven on @nuxt/fonts 1.2.0. A host build that
+resolved 1.2.2 (a design's override says `^1.2.0`) passed every check, and the clients' own typefaces were
+missing in the browser: a design stylesheet held the metric fallback faces of its `global: true` families
+(Bricolage Grotesque, Barlow Condensed in C) and no face of the families themselves; families that were
+not global (Instrument Sans) were fine. Cause: since 1.2.1 @nuxt/fonts makes a set of the global family
+names while it is set up (`globalFamilies`, before our `modules:done` drops the flag) and fontless gives a
+family in that set fallback faces only, whatever the list says when the stylesheet is transformed. The
+other 1.2.2 changes (the stylesheet pass lost `enforce: 'post'`, changed CSS is re-emitted under a new
+name, entry-imported CSS is pinned, unused fonts are removed from the cache at closeBundle, fonts are
+re-read from the cache in the client build) did not break anything here: the design's stylesheet name
+the designs module records is the name in the output, and the font files are all there. The templates
+declare no `global` family of their own, so they were not in this case (not built on 1.2.2 to check; the
+new check below covers any build). What the code does now: (1) `releaseDesignFonts` installs, at the
+designs module's own setup (it is listed before the modules that bring @nuxt/fonts), a `filter` on the
+font list for the time the modules are set up: a lookup that gives the same families with and without
+the flag (`filter((f) => f.name === name)`, what @nuxt/fonts does) gets the design families without it;
+a lookup that asks for the flag (nuxt-og-image's) gets the real entries. It is removed at `modules:done`,
+where the flag is dropped as before. (2) A build that reads its built stylesheets (Nitro `compiled`): a
+stylesheet of a design that uses a family the design declares (not the layers' shared ones, not
+`provider: 'none'`) outside any `@font-face` must hold an `@font-face` of that family, and every
+stylesheet the pages link must be in the output; otherwise the build stops, naming design, stylesheet and
+family (`fontFaceProblems`, `designs/fonts.ts`). Checked with the same site (C alone, a one-site app)
+on 1.2.0 and 1.2.2: the faces of all three families are in the stylesheet, `document.fonts` has Bricolage
+Grotesque 600/800, Barlow Condensed and Instrument Sans loaded, and with the first change switched off
+the second stops the build on 1.2.2 with both missing families named. Not done: a refusal of an
+@nuxt/fonts version outside a tested range; the two versions above are the tested ones.
+
 **Per-site extras.** In a multi-model build a page carries the plugin settings of its own site only
 (`pluginsConfigOn` in `shared/plugin-sites.ts`, applied per request by tinyzoo's site plugin): the menu
 items, field renderers, home cards, entry panels and texts of plugins its model lacks are left out of the
