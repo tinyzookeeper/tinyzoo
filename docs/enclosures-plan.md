@@ -1110,8 +1110,34 @@ Also fixed:
 
 Not fixed (listed):
 
-- **One busy site slows the others**: they share one event loop and the container's CPU. No per-site
-  limit exists. Give the container 2 CPUs for more than a handful of sites, or rate limit per site.
+- **One busy site slows the others.** Tried 2026-12-02: a per-site load guard, kept on the local branch
+  `feat/site-guard`, not here, because it does not do what it was for. It limits a site's top-level
+  requests (page renders and API requests in separate buckets: 2 and 8 at once, a first-in first-out
+  queue of 8 for at most 3 s, then `503` with `Retry-After: 2`; env `NUXT_CMS_TENANCY_SITE_PAGES`,
+  `…_API`, `…_QUEUE`, `…_WAIT_MS`; never counted: a page's own requests, `/api/health/*`, static files,
+  uploads, exports, sockets). Measured natively (one Node process is one thread: the event loop is the
+  "one CPU"), the five-client app, 20 loops on E's home page, A–D asked one at a time, 20 s a phase:
+
+  | | A–D during the flood, worst (median against quiet) | E's flood | A visitor of E, once a second |
+  |---|---|---|---|
+  | No guard | 1.28 | 8 pages/s, 2.7 s each | 200, in 2.7 s |
+  | Limits 4 / 16 | 1.32 | the 20 loops fit in the queue: as no guard | 503 in 7 ms |
+  | Limits 2 / 8 | 1.38 | 7.4 pages/s, 3 000 refusals/s | 503 in 7 ms |
+  | Limits 1 / 4 | 1.31 | 6 pages/s, 4 600 refusals/s | 503 in 7 ms |
+  | 1 / 4, the flood waits out `Retry-After` | 1.21 | 6.6 pages/s | 503 in 6 ms |
+
+  Why it cannot get the others within 10 %: one loop alone on E, with no guard, already costs them 20 %.
+  E's page takes 150–180 ms of the event loop, and Node cannot share one thread by site: any limit on how
+  many E pages run at once still lets E use the thread back to back. The refusals cost CPU too (thousands
+  a second). And a flood takes every freed place at once, so E's real visitors get a quick 503 instead of
+  a slow page. An API flood (E's resized picture) went from 1.28 to 1.20 with the limits, E's visitors
+  still served. When quiet the guard costs nothing (A 12.0 ms, E 39 ms either way). What it does give:
+  a bound on how many renders, and so how much memory, one site can hold.
+
+  What would work instead (his choice): a short cache of anonymous pages per site (a flood of one page
+  then costs almost nothing), more than one process per enclosure, or a rate limit in front of the app.
+  Until then: a second CPU helps Node's helper threads (garbage collection, files), not its one thread of
+  JavaScript; a site that is busy for real gets an app of its own.
 - **What takes every site down**: a crash (none was found), running out of memory, and code of one
   design that blocks the event loop (an endless loop). A restart takes about 1.5 s. A hung process is
   only restarted by a liveness check over HTTP (`/api/health/live` by IP); Pushbase's readiness check
@@ -1139,7 +1165,7 @@ Not fixed (listed):
       cannot work there. Uploads are staged in `/tmp`, which Pushbase provides; leave `TMPDIR` unset.
 - [ ] Memory: the default 256 MiB is too little; five sites need about 310 MiB after the warm-up.
       Start at 512 MiB and watch `settings` (capacity) as sites move in.
-- [ ] CPU: 1 to start; 2 when several sites are busy (above).
+- [ ] CPU: 1 to start. A second CPU does not stop one busy site slowing the others (above).
 - [ ] Health: readiness stays "port open" (the process reads a file directory before it listens; a
       directory in Postgres is read after, and requests wait for it). Ask for a liveness check on
       `/api/health/live` by IP. Keeper watches each site as today: its host, its status token.
