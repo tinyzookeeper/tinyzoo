@@ -29,7 +29,7 @@ import { createJiti } from 'jiti'
 import { checkDesigns, customPrefixProblems, exportedTypeNames, guardCode, pascalId, rewriteAliases, rewriteComponents, scanDesign, serverPluginCode, filesUnder, withLayers, type DesignPage, type DesignScan } from './scan'
 import { CUSTOM_PREFIX } from '../src/model-doc'
 import { ASSET_OWNERS, assetOwners, listFiles, mergeRefs, scanRefs } from './assets'
-import { fontsPerDesign, releaseDesignFonts, type DesignFontOptions } from './fonts'
+import { designFaceFamilies, fontFaceProblems, fontsPerDesign, releaseDesignFonts, type DesignFontOptions } from './fonts'
 import { designOver } from './runtime/merge'
 import { designsOnlyNitroPluginCode, designsOnlyPluginCode, packageOfFile, scopedPackages } from './modules'
 
@@ -770,6 +770,22 @@ export default defineNuxtModule<DesignsOptions>({
         const files = listFiles(publicDir)
         const present = new Set(files)
         const dir = nuxt.options.app.buildAssetsDir.replace(/^\/+|\/+$/g, '')
+        // The stylesheets as built hold the typefaces their designs declare, and the files the pages link are there
+        // (a newer @nuxt/fonts renames stylesheets and decides by its own lists which families get faces).
+        const sheetDesigns = new Map<string, string[]>()
+        for (const d of designs) for (const file of [...d.css, ...Object.values(d.stylesheets)]) sheetDesigns.set(file, [...new Set([...(sheetDesigns.get(file) ?? []), d.scan.id])])
+        const faceProblems = fontFaceProblems([...sheetDesigns].map(([source, ids]) => {
+          const built = cssNames.get(source)
+          const path = built ? join(publicDir, dir, built) : undefined
+          return {
+            designs: ids,
+            source: relative(nuxt.options.rootDir, source),
+            built: built ? `${dir}/${built}` : undefined,
+            css: path && existsSync(path) ? readFileSync(path, 'utf8') : undefined,
+            families: [...new Set(designs.filter((d) => ids.includes(d.scan.id)).flatMap((d) => designFaceFamilies(nuxt, d.entry.fonts)))],
+          }
+        }))
+        if (faceProblems.length) throw new Error(`[tinyzoo] the typefaces of the designs are not in the build (is @nuxt/fonts newer than the designs module knows? see designs/fonts.ts):\n  ${faceProblems.join('\n  ')}`)
         const refs = mergeRefs(built.refs, scanRefs(publicDir, files))
         const designRoots: Record<string, string[]> = {}
         for (const d of designs) {

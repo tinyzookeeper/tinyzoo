@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { designFamilies, designOwnedFamilies, effectiveFamilies, familiesFor, fontNamesOf, fontsPerDesign, FONTS_PLUGIN, mergeFontOptions, releaseDesignFonts, unionWeights } from '../../packages/cms/designs/fonts'
+import { designFamilies, familiesWithoutFaces, fontFaceProblems, designOwnedFamilies, effectiveFamilies, familiesFor, fontNamesOf, fontsPerDesign, FONTS_PLUGIN, mergeFontOptions, releaseDesignFonts, unionWeights } from '../../packages/cms/designs/fonts'
 
 describe('designOwnedFamilies', () => {
   it('names what the designs declare, without what the layers beneath the app declare', () => {
@@ -39,6 +39,72 @@ describe('releaseDesignFonts', () => {
     expect(shared.global).toBe(true)
     const none = { options: { _layers: [] }, hook: (_n: string, fn: () => void) => fn() }
     expect(() => releaseDesignFonts(none as any, [['Lora']])).not.toThrow()
+  })
+})
+
+describe('releaseDesignFonts, while the modules are set up', () => {
+  const setup = () => {
+    const lora = { name: 'Lora', global: true, weights: [400] }
+    const manrope = { name: 'Manrope', global: true }
+    const families: any[] = [lora, manrope]
+    const hooks: Record<string, () => void> = {}
+    const nuxt: any = { options: { fonts: { families }, _layers: [{ config: {} }, { config: { fonts: { families: [{ name: 'Manrope' }] } } }] }, hook: (n: string, fn: () => void) => { hooks[n] = fn } }
+    releaseDesignFonts(nuxt, [['Lora', 'Manrope']])
+    return { families, lora, hooks }
+  }
+
+  it('shows a lookup by name the design family without the flag (@nuxt/fonts makes its set of global families from it)', () => {
+    const { families, lora } = setup()
+    const found = families.filter((f) => f.name === 'Lora')
+    expect(found).toEqual([{ name: 'Lora', global: false, weights: [400] }])
+    expect(lora.global).toBe(true) // the entry itself is untouched
+  })
+
+  it('leaves a lookup that asks for the flag alone (nuxt-og-image), and a family the layers share', () => {
+    const { families, lora } = setup()
+    expect(families.filter((f) => f.global)).toEqual([lora, families[1]])
+    expect(families.filter((f) => f.name === 'Manrope')[0]).toBe(families[1])
+  })
+
+  it('is gone with the modules, and the flag with it', () => {
+    const { families, lora, hooks } = setup()
+    hooks['modules:done']!()
+    expect(Object.prototype.hasOwnProperty.call(families, 'filter')).toBe(false)
+    expect(lora.global).toBe(false)
+    expect(families[1].global).toBe(true)
+  })
+})
+
+describe('familiesWithoutFaces', () => {
+  const face = (family: string) => `@font-face{font-family:${family};src:url(./fonts/a.woff2)format("woff2");font-weight:400}`
+  const fallback = (family: string) => `@font-face{font-family:${family} Fallback\\: Arial;src:local("Arial");size-adjust:100%}`
+
+  it('names a family the stylesheet uses with only its fallback faces', () => {
+    const css = `${fallback('Lora')}${face('Inter')}h1{font-family:Lora,"Lora Fallback\\: Arial",serif}p{font-family:"Inter"}`
+    expect(familiesWithoutFaces(css, ['Lora', 'Inter'])).toEqual(['Lora'])
+  })
+
+  it('is fine with the faces, or when the family is not used', () => {
+    expect(familiesWithoutFaces(`${face('Lora')}h1{font-family:var(--f);--f:"Lora",serif}`, ['Lora'])).toEqual([])
+    expect(familiesWithoutFaces('h1{color:red}', ['Lora'])).toEqual([])
+    expect(familiesWithoutFaces(`h1{font-family:"Lora Sans"}`, ['Lora'])).toEqual([])
+  })
+})
+
+describe('fontFaceProblems', () => {
+  it('says which design, stylesheet and family, and which stylesheet is not in the output', () => {
+    const out = fontFaceProblems([
+      { designs: ['a'], source: 'designs/a/main.css', built: '_nuxt/main.1.css', css: 'h1{font-family:Lora}', families: ['Lora'] },
+      { designs: ['b'], source: 'designs/b/main.css', built: '_nuxt/main.2.css', css: undefined, families: ['Lora'] },
+      { designs: ['c'], source: 'designs/c/main.css', built: undefined, css: undefined, families: [] },
+      { designs: ['d'], source: 'designs/d/main.css', built: '_nuxt/main.4.css', css: '@font-face{font-family:Lora;src:url(x)}h1{font-family:Lora}', families: ['Lora'] },
+    ])
+    expect(out).toHaveLength(3)
+    expect(out[0]).toContain('design "a"')
+    expect(out[0]).toContain('"Lora"')
+    expect(out[1]).toContain('_nuxt/main.2.css')
+    expect(out[1]).toContain('not in the build')
+    expect(out[2]).toContain('(no file)')
   })
 })
 

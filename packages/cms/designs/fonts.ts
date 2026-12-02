@@ -44,15 +44,48 @@ export function designOwnedFamilies(designFonts: (string[] | undefined)[], layer
   return own
 }
 
-/** The `global` flag of every design-owned family is dropped once the modules are set up (see above). */
+/**
+ * The `global` flag of every design-owned family is dropped once the modules are set up (see above).
+ *
+ * @nuxt/fonts 1.2.1 and later also keep a set of the global family names, made while it is set up, and
+ * give a family in it fallback faces only (its `@font-face` rules are meant for the app-wide stylesheet,
+ * which the flag's removal leaves empty): so a design's own stylesheet would hold no face of it. While
+ * the modules are set up, a lookup of a family by name (`families.filter((f) => f.name === name)`, what
+ * @nuxt/fonts does) therefore sees the design-owned families without the flag, as long as the lookup
+ * does not depend on the flag itself (nuxt-og-image's `families.filter((f) => f.global)` still finds them).
+ * This has to be in place before @nuxt/fonts is set up: the designs module is listed before the
+ * modules that bring it.
+ */
 export function releaseDesignFonts(nuxt: NuxtLike, designFonts: (DesignFontOptions | undefined)[]): void {
+  const own = () => designOwnedFamilies(designFonts.map((f) => fontNamesOf(f)), layerFamilyNames(nuxt))
+  const early = nuxt.options?.fonts?.families
+  let mask: Function | undefined
+  if (Array.isArray(early)) {
+    const owned = own()
+    const unflagged = (f: unknown) => {
+      const n = nameOf(f)
+      return n && owned.has(n) && (f as FontFamilyOption).global === true && typeof f === 'object' ? { ...(f as object), global: false } : f
+    }
+    const filter = Array.prototype.filter
+    mask = function (this: unknown[], pred: (v: unknown, i: number, a: unknown[]) => unknown, thisArg?: unknown) {
+      const real = filter.call(this, pred, thisArg)
+      const view = Array.prototype.map.call(this, unflagged) as unknown[]
+      if (!view.some((f, i) => f !== this[i])) return real
+      const masked = filter.call(view, pred, thisArg)
+      // The same families with and without the flag: a lookup by name.
+      const sameFamilies = masked.length === real.length && masked.every((f, i) => nameOf(f) === nameOf(real[i]))
+      return sameFamilies ? masked : real
+    }
+    Object.defineProperty(early, 'filter', { configurable: true, writable: true, value: mask })
+  }
   nuxt.hook('modules:done', () => {
     const families = nuxt.options.fonts?.families
+    if (Array.isArray(early) && (early as { filter?: unknown }).filter === mask) delete (early as { filter?: unknown }).filter
     if (!Array.isArray(families)) return
-    const own = designOwnedFamilies(designFonts.map((f) => fontNamesOf(f)), layerFamilyNames(nuxt))
+    const owned = own()
     for (const f of families as FontFamilyOption[]) {
       const n = nameOf(f)
-      if (n && own.has(n) && f.global === true && typeof f === 'object') f.global = false
+      if (n && owned.has(n) && f.global === true && typeof f === 'object') f.global = false
     }
   })
 }
@@ -266,6 +299,56 @@ export function fontsPerDesign(nuxt: FontsNuxtLike, designFonts: Record<string, 
       if (designSheets && !seenInDesign) throw new Error('[tinyzoo] the typefaces of each design cannot be given to its stylesheets: @nuxt/fonts does not read the list of families the designs module gives it (a newer @nuxt/fonts?)')
     })
   })
+}
+
+// ── the stylesheets as built: does each family a stylesheet uses have its faces? ──
+//
+// @nuxt/fonts has changed how it treats stylesheets between versions (1.2.2 renames them, skips some,
+// and keeps its own set of global families), and a build that loses a design's typefaces still passes
+// every other check. So the built stylesheets are read: one that names a family its design declares,
+// outside any `@font-face`, must hold an `@font-face` rule of that family itself (the metric fallback
+// faces are named `<family> Fallback: …`, they do not count).
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** The families of `families` a built stylesheet uses (outside its `@font-face` rules) without a face of their own. */
+export function familiesWithoutFaces(css: string, families: readonly string[]): string[] {
+  const faces = css.match(/@font-face\s*\{[^}]*\}/g) ?? []
+  const rest = css.replace(/@font-face\s*\{[^}]*\}/g, '')
+  return families.filter((name) => {
+    const re = escapeRe(name)
+    // the whole name between delimiters ('Inter' is not used by 'Inter Tight'); a fallback face's name counts
+    const used = new RegExp(`(^|[:,"'])${re}(\\s+Fallback\\\\?:|["',;}!)]|$)`).test(rest)
+    const has = faces.some((f) => new RegExp(`font-family:\\s*(["']?)${re}\\1\\s*[;}]`).test(f))
+    return used && !has
+  })
+}
+
+/** The families of a design its stylesheets get faces for: not those the layers beneath the app share, and not those with no provider. */
+export function designFaceFamilies(nuxt: NuxtLike, fonts: DesignFontOptions | undefined): string[] {
+  const layer = new Set(layerFamilyNames(nuxt))
+  return designFamilies(fonts).filter((f) => f.provider !== 'none' && !layer.has(f.name.toLowerCase())).map((f) => f.name)
+}
+
+/**
+ * What is wrong with a design's built stylesheets, one line each: a stylesheet the page links that is not
+ * in the output, or one that uses a family of the design without its `@font-face` rules.
+ * `sheets` are the stylesheets of the designs `ids`: the file as the source names it, the file in the
+ * output (`built`, undefined when the build emitted none) and its text (undefined when it is not there).
+ */
+export function fontFaceProblems(sheets: { designs: string[]; source: string; built: string | undefined; css: string | undefined; families: string[] }[]): string[] {
+  const out: string[] = []
+  for (const s of sheets) {
+    const who = s.designs.map((d) => `"${d}"`).join(', ')
+    if (s.css === undefined) {
+      out.push(`the stylesheet ${s.source} of design ${who} is linked as ${s.built ?? '(no file)'}, which is not in the build's output`)
+      continue
+    }
+    for (const name of familiesWithoutFaces(s.css, s.families)) {
+      out.push(`the stylesheet ${s.source} of design ${who} (${s.built}) uses the typeface "${name}" but holds no @font-face rule for it`)
+    }
+  }
+  return out
 }
 
 // ── several designs' `fonts` options in one ──
