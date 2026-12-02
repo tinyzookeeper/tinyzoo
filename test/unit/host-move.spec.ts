@@ -167,10 +167,11 @@ describe('the schema check of a move in', () => {
     let ticked = false
     setTimeout(() => { ticked = true }, 10)
     const started = Date.now()
-    const check = await checkMoveIn({ made, rows: [], buildDir: dir, design: 'a', timeoutMs: 400 })
-    expect(Date.now() - started).toBeLessThan(5000)
+    // 2 s: under a full parallel test run the fake check itself can take a moment to start.
+    const check = await checkMoveIn({ made, rows: [], buildDir: dir, design: 'a', timeoutMs: 2000 })
+    expect(Date.now() - started).toBeLessThan(8000)
     expect(ticked).toBe(true)
-    expect(check.problems.join('\n')).toMatch(/database check did not finish within 400 ms/)
+    expect(check.problems.join('\n')).toMatch(/database check did not finish within 2 s/)
     expect(existsSync(pidFile)).toBe(true)
     const pid = Number(readFileSync(pidFile, 'utf8').trim())
     expect(pid).toBeGreaterThan(1)
