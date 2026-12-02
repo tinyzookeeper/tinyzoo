@@ -440,6 +440,8 @@ export function cmsPeekInSite<T>(site: CmsSite, fn: () => T): T | undefined {
  */
 const SITE_SETTINGS = [
   'publicUrl',
+  // The site's old addresses: a page asked for there is sent to `publicUrl` (middleware/cms-0-hosts.ts).
+  'redirectHosts',
   'auth.setupToken',
   // Sign-in with the account (the cloud app): each site is a client of its own.
   'auth.account.issuer', 'auth.account.clientId', 'auth.account.clientSecret',
@@ -585,7 +587,14 @@ export function cmsProcessHost(host: unknown): boolean {
 export function cmsSiteOwnsHost(site: CmsSite, host: unknown): boolean {
   if (cmsSiteAnswersAnyHost()) return true
   const name = cmsNormalHost(host)
-  return !!name && (site.hosts.includes(name) || site.alsoHosts.includes(name))
+  return !!name && (site.hosts.includes(name) || site.alsoHosts.includes(name) || redirectHostsOf(site).includes(name))
+}
+
+/** The old addresses a row names in `config.redirectHosts` (a list, or one text with commas), as host names. */
+function redirectHostsOf(site: Pick<CmsSite, 'config'>): string[] {
+  const value = site.config?.redirectHosts
+  const parts = Array.isArray(value) ? value : String(value ?? '').split(',')
+  return [...new Set(parts.map(cmsNormalHost).filter(Boolean))]
 }
 
 // The secrets of a row.
@@ -787,6 +796,9 @@ function buildDirectory(list: unknown[], stamp: string): Directory {
     }
     site.hosts.forEach((host, i) => add(host, { main: i === 0, served: i === 0 }))
     site.alsoHosts.forEach((host) => add(host, { main: false, served: true }))
+    // Old addresses: served (not sent to the public address for everything), so the page redirect
+    // (middleware/cms-0-hosts.ts) answers them as it does in single mode and the API stays reachable.
+    redirectHostsOf(site).filter((host) => !site.hosts.includes(host) && !site.alsoHosts.includes(host)).forEach((host) => add(host, { main: false, served: true }))
   })
   return { byId, byHost, stamp, checkedAt: Date.now() }
 }

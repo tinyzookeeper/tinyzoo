@@ -63,6 +63,51 @@ describe('one site made from the environment', () => {
   })
 })
 
+describe('an old address of the site made from the environment (NUXT_CMS_REDIRECT_HOSTS)', () => {
+  let moved: SpawnedServer
+  let movedDb: Awaited<ReturnType<typeof scratchDatabase>>
+  let movedPort: number
+  const PUBLIC = 'https://new.example.test'
+  beforeAll(async () => {
+    movedDb = await scratchDatabase('envsite_moved')
+    moved = await startServer(movedDb.url, {
+      NUXT_CMS_TENANCY_MODE: 'multi', NUXT_CMS_TENANCY_FILE: '', NUXT_CMS_TENANCY_DATABASE_URL: '', NUXT_CMS_TENANCY_WARM: 'off',
+      NUXT_CMS_PUBLIC_URL: PUBLIC, NUXT_CMS_REDIRECT_HOSTS: 'old.localhost',
+    })
+    movedPort = Number(new URL(moved.baseURL).port)
+  }, 120_000)
+  afterAll(async () => {
+    await moved?.stop()
+    await movedDb?.drop()
+  })
+
+  it('sends its pages to the public address for good, keeping the path and the query (GET and HEAD)', async () => {
+    const old = new Client(`http://old.localhost:${movedPort}`)
+    for (const path of ['/', '/some/page?x=1&y=2']) {
+      const res = await old.get(path, { accept: 'text/html' })
+      expect(res.status, path).toBe(301)
+      expect(res.headers.get('location'), path).toBe(PUBLIC + path)
+    }
+    const head = await old.request('HEAD', '/some/page?x=1', { headers: { accept: 'text/html' } })
+    expect(head.status).toBe(301)
+    expect(head.headers.get('location')).toBe(PUBLIC + '/some/page?x=1')
+  })
+
+  it('leaves the API, the well-known documents, build assets and writes where they are', async () => {
+    const old = new Client(`http://old.localhost:${movedPort}`)
+    for (const path of ['/api/health/live', '/api/cms/_auth/status', '/.well-known/oauth-authorization-server', '/_nuxt/x.js']) {
+      expect((await old.get(path)).status, path).not.toBe(301)
+    }
+    expect((await old.get('/api/cms/_auth/status')).body.mode).toBe('builtin')
+    expect((await old.request('POST', '/api/mcp', { json: {} })).status, 'a POST is not redirected').not.toBe(301)
+  })
+
+  it('answers the public host itself, and any other host, as the site', async () => {
+    expect((await new Client(moved.baseURL).get('/', { accept: 'text/html' })).status).toBe(200)
+    expect((await new Client(`http://other.localhost:${movedPort}`).get('/', { accept: 'text/html' })).status).toBe(200)
+  })
+})
+
 describe('a start without a database address', () => {
   it('fails and names both choices', async () => {
     await expect(startServer('', { NUXT_CMS_TENANCY_MODE: 'multi', NUXT_CMS_TENANCY_FILE: '', NUXT_CMS_TENANCY_DATABASE_URL: '', DATABASE_URL: '', NUXT_CMS_DATABASE_URL: '' }))

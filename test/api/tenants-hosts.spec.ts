@@ -450,6 +450,22 @@ describe('settings a site has in the directory', () => {
     expect((await get(t.a, '/api/content/post', tokenOf('site-a'))).status).toBe(200)
   })
 
+  it('an old address of a site (config.redirectHosts) sends its pages to the site\'s public address (301), and leaves the API, writes and other sites alone', async () => {
+    const a = t.rows[0]
+    await t.writeDirectory(withRow('site-a', { config: { ...a.config, redirectHosts: ['old-a.localhost'] } }))
+    const old = `http://old-a.localhost:${t.port}`
+    await until('the old address to be served', () => tenantGet(old, '/api/health/live'), (r) => r.status === 200)
+    const page = await tenantGet(old, '/blog?page=2', '', { accept: 'text/html' })
+    expect(page.status).toBe(301)
+    expect(page.headers.get('location')).toBe(`${a.publicUrl}/blog?page=2`)
+    expect((await tenantGet(old, '/api/cms/_auth/status')).body.mode).toBe('builtin')
+    expect((await tenantGet(old, '/.well-known/oauth-authorization-server')).status).not.toBe(301)
+    expect((await tenantPost(old, '/api/mcp', {})).status).not.toBe(301)
+    // The site's own host and site B are answered as before.
+    expect((await tenantGet(t.a.url, '/blog', '', { accept: 'text/html' })).status).toBe(200)
+    expect((await tenantGet(t.b.url, '/blog', '', { accept: 'text/html' })).status).toBe(200)
+  })
+
   it('the sender of a site\'s e-mails is its own', async () => {
     await t.writeDirectory(withConfig((id) => {
       const row = t.rows.find((r) => r.id === id)

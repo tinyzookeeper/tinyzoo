@@ -586,6 +586,25 @@ describe('multi mode: secrets of a directory row, extra hosts, a moved site, idl
     expect(() => clash.cmsAllSites()).toThrow(/lists the host site-b\.example twice/)
   })
 
+  it('the old addresses of a site (config.redirectHosts, a list or a text) are served as the site, so the page redirect can answer them; a host is still one site\'s only', async () => {
+    const s = await load('multi', [
+      row('site-a', { config: { redirectHosts: ['Old-A.example:8080', 'older-a.example'] } }),
+      row('site-b', { config: { redirectHosts: 'old-b.example, older-b.example' } }),
+    ])
+    expect(s.cmsSiteForHost('old-a.example')).toMatchObject({ main: false, served: true, site: { id: 'site-a' } })
+    expect(s.cmsSiteForHost('older-b.example')).toMatchObject({ main: false, served: true, site: { id: 'site-b' } })
+    const a = s.cmsSiteById('site-a')!
+    expect(s.cmsSiteOwnsHost(a, 'OLDER-a.example')).toBe(true)
+    expect(s.cmsSiteOwnsHost(a, 'old-b.example')).toBe(false)
+    // The row's setting is the site's own: a site without it has none, whatever the process holds.
+    const bare = await load('multi', [row('site-a')])
+    const m = bare.cmsSiteById('site-a')!
+    expect(bare.runInCmsSite(m, () => bare.cmsSettings().redirectHosts)).toBe('')
+    expect(s.runInCmsSite(a, () => s.cmsSettings().redirectHosts)).toEqual(['Old-A.example:8080', 'older-a.example'])
+    const clash = await load('multi', [row('site-a', { config: { redirectHosts: ['site-b.example'] } }), row('site-b')])
+    expect(() => clash.cmsAllSites()).toThrow(/lists the host site-b\.example twice/)
+  })
+
   it('a moved site needs the address it went to, and background work leaves it alone', async () => {
     const s = await load('multi', [row('site-a', { state: 'moved', movedTo: 'https://elsewhere.example/' }), row('site-b')])
     expect(s.cmsSiteById('site-a')).toMatchObject({ state: 'moved', movedTo: 'https://elsewhere.example' })

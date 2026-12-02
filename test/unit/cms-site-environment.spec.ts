@@ -35,6 +35,13 @@ describe('the site made from the environment', () => {
     expect(site.public).toEqual({ siteName: 'Mine' })
   })
 
+  it('takes its old addresses from NUXT_CMS_REDIRECT_HOSTS, or from the runtime config', async () => {
+    const m = await load({})
+    const env = { DATABASE_URL: DB, NUXT_APP_SECRET: SECRET }
+    expect(m.cmsEnvironmentSite({ ...env, NUXT_CMS_REDIRECT_HOSTS: 'old.example,older.example' }, {}, null).config.redirectHosts).toBe('old.example,older.example')
+    expect(m.cmsEnvironmentSite(env, { redirectHosts: ['old.example'] }, null).config.redirectHosts).toEqual(['old.example'])
+  })
+
   it('reads the settings from the runtime config first (what a nuxt.config `cms` option gives a site alone), the environment for the rest', async () => {
     const m = await load({})
     const site = m.cmsEnvironmentSite({ DATABASE_URL: DB, NUXT_APP_SECRET: SECRET, NUXT_CMS_CONTENT_TOKEN: 'from-env' }, { status: { token: 'from-config' }, content: { token: '' }, forms: { notifyTo: 'a@b.test' } })

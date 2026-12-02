@@ -245,7 +245,7 @@ describe('a site whose database cannot be reached fails at once, with 503', () =
       expect(fourth.statusCode).toBe(503)
       expect(gate.down()).toBe(true)
       expect(stuck.map((c: any) => c.connection.stream.destroyed)).toEqual([true, true])
-      expect(clients[0].connection.stream.destroyed, 'the migration connection').toBe(false)
+      expect(clients[0]!.connection.stream.destroyed, 'the migration connection').toBe(false)
       finish()
       await migration
       for (const c of stuck) c.release(new Error('cut'))
