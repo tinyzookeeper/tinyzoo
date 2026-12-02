@@ -5,7 +5,7 @@ import MagicString from '../../packages/cms/node_modules/magic-string'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   checkDesigns, codeProblems, componentName, guardCode, handlerRoute, pascalId, rewriteAliases,
-  rewriteComponents, scanDesign, scanPages, serverPluginCode, withLayers, layerName,
+  rewriteComponents, scanDesign, scanPages, serverPluginCode, staticPagePaths, stringLookupWarnings, withLayers, layerName,
 } from '../../packages/cms/designs/scan'
 
 // The designs module's build-time reading of a design's folder (packages/cms/designs/scan.ts):
@@ -588,5 +588,68 @@ describe('the generated code for several designs', () => {
   it('has no template literal (a "/" inside one breaks Nitro\'s auto-imports)', () => {
     expect(guardCode(['one', 'two'], '/l/a.ts', 'handler', runtime)).not.toContain('`')
     expect(serverPluginCode(['one', 'two'], '/l/p.ts', runtime)).not.toContain('`')
+  })
+})
+
+describe('staticPagePaths', () => {
+  it('lists static pages, as the site alone has them in its sitemap', () => {
+    const root = make({ 'app/pages/index.vue': VUE, 'app/pages/kontakt.vue': VUE, 'app/pages/o-nas/tym.vue': VUE })
+    expect(staticPagePaths(scanPages(join(root, 'app/pages'))).sort()).toEqual(['/', '/kontakt', '/o-nas/tym'])
+  })
+
+  it('leaves out dynamic pages and catch-alls', () => {
+    const root = make({ 'app/pages/index.vue': VUE, 'app/pages/aktuality/[slug].vue': VUE, 'app/pages/[...slug].vue': VUE })
+    expect(staticPagePaths(scanPages(join(root, 'app/pages')))).toEqual(['/'])
+  })
+
+  it('joins a child to its parent and leaves out pages that opt out', () => {
+    const pages = [
+      { path: '/sluzby', children: [{ path: '', children: [] }, { path: 'web', children: [] }, { path: 'skryta', meta: { sitemap: false } }] },
+      { path: '/soukrome', meta: { robots: false } },
+      { path: '/skryte', meta: { robots: 'noindex, nofollow' } },
+    ]
+    expect(staticPagePaths(pages).sort()).toEqual(['/sluzby', '/sluzby/web'])
+  })
+})
+
+describe('stringLookupWarnings', () => {
+  const block = { 'app/components/global/BlockHero.vue': VUE, 'app/components/global/BlockText.vue': VUE }
+
+  it('warns about resolveComponent of a global component, with file and line', () => {
+    const root = make({ ...block, 'app/pages/index.vue': "<script setup>\nconst a = 1\nconst c = resolveComponent('BlockHero')\n</script>" })
+    const w = stringLookupWarnings({ id: 'alpha', root })
+    expect(w).toHaveLength(1)
+    expect(w[0]).toContain('app/pages/index.vue:3')
+    expect(w[0]).toContain('resolveComponent(\'AlphaBlockHero\')')
+  })
+
+  it('warns about a literal and a put-together name in <component :is>', () => {
+    const root = make({
+      ...block,
+      'app/pages/a.vue': `<template>\n<component :is="'BlockHero'" />\n</template>`,
+      'app/pages/b.vue': `<template>\n<div />\n<component :is="'Block' + item.type" />\n</template>`,
+      'app/pages/c.vue': '<template>\n<component :is="`Block${t}`" />\n</template>',
+    })
+    const w = stringLookupWarnings({ id: 'alpha', root })
+    expect(w.some((x) => x.includes('app/pages/a.vue:2'))).toBe(true)
+    expect(w.some((x) => x.includes('app/pages/b.vue:3'))).toBe(true)
+    expect(w.some((x) => x.includes('app/pages/c.vue:2'))).toBe(true)
+  })
+
+  it('leaves alone an imported component, a name that is none of the globals and a design without globals', () => {
+    const root = make({
+      ...block,
+      'app/pages/a.vue': `<template><component :is="Hero" /><component :is="'div'" /><component :is="'Other' + x" /></template>\n<script setup>\nimport Hero from '~/components/global/BlockHero.vue'\nconst c = resolveComponent('NuxtLink')\n</script>`,
+    })
+    expect(stringLookupWarnings({ id: 'alpha', root })).toEqual([])
+    const none = make({ 'app/pages/a.vue': "<script setup>const c = resolveComponent('BlockHero')</script>" })
+    expect(stringLookupWarnings({ id: 'alpha', root: none })).toEqual([])
+  })
+
+  it('is part of the warnings of checkDesigns, not of its errors', () => {
+    const root = make({ ...block, 'app/pages/index.vue': "<script setup>const c = resolveComponent('BlockText')</script>" })
+    const r = checkDesigns([scanDesign('alpha', root)])
+    expect(r.errors).toEqual([])
+    expect(r.warnings.some((x) => x.includes('app/pages/index.vue:1'))).toBe(true)
   })
 })

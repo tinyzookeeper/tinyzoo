@@ -41,6 +41,14 @@ export default defineNitroPlugin((nitroApp: NitroApp) => {
       g.disallow = [...new Set([...mine.filter((r) => !list.includes(r)), ...list])]
     }
   })
+  // The sitemap: a site built alone has its own static pages in it (@nuxtjs/sitemap's `nuxt:pages`); the
+  // enclosure's page list holds none of the designs' routes, so a request's sitemap gets its design's, and never another's.
+  nitroApp.hooks.hook('sitemap:input' as any, (ctx: { event?: any; urls: (string | { loc: string })[] }) => {
+    const id = enclosureDesignOf(ctx.event)
+    if (!id) return
+    const have = new Set(ctx.urls.map((u) => (typeof u === 'string' ? u : u.loc)))
+    for (const loc of designs[id]!.sitemapPaths) if (!have.has(loc)) ctx.urls.push({ loc })
+  })
   // The page names its design's one chunk (the browser loads it before the router is made, app/load.ts)
   // and preloads it with what it imports; no other design's address is in the page.
   //

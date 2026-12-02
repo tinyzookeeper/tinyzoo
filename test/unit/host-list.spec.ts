@@ -261,6 +261,32 @@ describe('mergeDesignOptions', () => {
     expect(m.warnings.join('\n')).toContain('colorMode')
   })
 
+  it('unions ui.theme.colors, counting a design that sets none as Nuxt UI\'s default list', () => {
+    const m = mergeDesignOptions([
+      design('alpha', {}),
+      design('beta', { ui: { theme: { colors: ['primary', 'brand'] } } }),
+    ], host)
+    expect(m.options.ui.theme.colors).toEqual(['primary', 'secondary', 'success', 'info', 'warning', 'error', 'brand'])
+    // Nothing set anywhere: the module's own default stays.
+    expect(mergeDesignOptions([design('alpha', {}), design('beta', {})], host).options.ui?.theme).toBeUndefined()
+    // Every design sets a list: just their union.
+    expect(mergeDesignOptions([design('a', { ui: { theme: { colors: ['primary'] } } }), design('b', { ui: { theme: { colors: ['primary', 'info'] } } })], host).options.ui.theme.colors).toEqual(['primary', 'info'])
+  })
+
+  it('warns when designs set icon.mode differently, naming the designs and the value used', () => {
+    const m = mergeDesignOptions([design('alpha', { icon: { mode: 'svg' } }), design('beta', {}), design('gamma', { icon: { mode: 'css' } })], host)
+    const w = m.warnings.filter((x) => x.includes('icon.mode'))
+    expect(w).toHaveLength(1)
+    expect(w[0]).toContain('"alpha" has "svg"')
+    expect(w[0]).toContain('"beta" has none')
+    expect(w[0]).toContain('"gamma" has "css"')
+    expect(w[0]).toContain('"svg" (of "alpha") is used')
+    expect(m.options.icon.mode).toBe('svg')
+    const same = mergeDesignOptions([design('alpha', { icon: { mode: 'css' } }), design('beta', { icon: { mode: 'css' } })], host)
+    expect(same.warnings.join('\n')).not.toContain('icon.mode')
+    expect(same.options.icon.mode).toBe('css')
+  })
+
   it('keeps each design\'s public settings out of the build and in its own entry, and unions transpile', () => {
     const m = mergeDesignOptions([
       design('alpha', { css: ['~/assets/css/main.css'], app: { head: { htmlAttrs: { lang: 'cs' } } }, site: { name: 'A' }, runtimeConfig: { public: { gtm: 'G-1' } }, build: { transpile: ['x'] } }),

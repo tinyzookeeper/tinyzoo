@@ -385,6 +385,77 @@ export function codeProblems(d: Pick<DesignScan, 'id' | 'root'>): string[] {
   return problems
 }
 
+/**
+ * The static page addresses of a design's pages (as `scanPages` or Nuxt's page list give them,
+ * paths relative to the design): what @nuxtjs/sitemap lists from `nuxt:pages` for a site built
+ * alone. Not dynamic (`:slug`), not a catch-all, and not a page that says `sitemap: false` or a
+ * robots rule that keeps it from search engines in its `definePageMeta`.
+ */
+export function staticPagePaths(pages: { path: string; meta?: Record<string, any>; children?: any[] }[]): string[] {
+  const out = new Set<string>()
+  const noindex = (r: unknown) => r === false || (typeof r === 'string' && /\b(noindex|none)\b/.test(r)) || (!!r && typeof r === 'object' && ((r as any).index === false || (r as any).indexable === false))
+  const walk = (list: typeof pages, base: string) => {
+    for (const p of list) {
+      const joined = p.path.startsWith('/') ? p.path : `${base.replace(/\/$/, '')}/${p.path}`
+      const loc = joined.replace(/\/+$/, '') || '/'
+      const hidden = p.meta?.sitemap === false || noindex(p.meta?.robots)
+      if (!hidden && !/[:*()]/.test(loc)) out.add(loc)
+      if (p.children?.length) walk(p.children, loc)
+    }
+  }
+  walk(pages, '')
+  return [...out]
+}
+
+/**
+ * Where a design looks a component up by a string, which in an enclosure finds nothing: its global
+ * components (app/components/global) are registered with the design's prefix there (`BlockHero` of
+ * design `alpha` is `<AlphaBlockHero>`), so `resolveComponent('BlockHero')`, `<component :is="'BlockHero'">`
+ * and a name put together (`'Block' + type`) come back empty and the page draws nothing. Returns one
+ * warning per place, with the file and line. Only a warning: a lookup of a component Nuxt finds by
+ * another way, or one that is imported, is fine.
+ */
+export function stringLookupWarnings(d: { id: string; root: string }): string[] {
+  const app = join(d.root, 'app')
+  const globals = filesUnder(join(app, 'components', 'global'), (n) => n.endsWith('.vue') && !/\.(client|server)\.vue$/.test(n))
+    .map((rel) => componentName(`global/${rel}`))
+  if (!globals.length) return []
+  const prefix = pascalId(d.id)
+  const hint = `import the component, or look it up with the design's prefix (\`resolveComponent('${prefix}${globals[0]}')\`)`
+  const names = new Set(globals)
+  const startsLike = (head: string) => !!head && globals.some((g) => g.startsWith(head)) && !names.has(head)
+  const headOf = (arg: string) => /^(?:(["'`])([A-Za-z][\w-]*)(?:\1\s*\+|\$\{))/.exec(arg)?.[2]
+  const warnings: string[] = []
+  for (const rel of filesUnder(app, (n) => scriptFile(n) || n.endsWith('.vue'))) {
+    const code = stripComments(readFileSync(join(app, rel), 'utf8'))
+    const seen = new Set<number>()
+    const report = (index: number, what: string) => {
+      const line = code.slice(0, index).split('\n').length
+      if (seen.has(line)) return
+      seen.add(line)
+      warnings.push(`design "${d.id}": app/${rel}:${line} looks a component up by name (${what}); in an enclosure its global components are named \`${prefix}…\`, so this finds nothing and may draw an empty page: ${hint}`)
+    }
+    // resolveComponent('BlockHero'), or a name made at run time (`'Block' + type`, `Block${type}`).
+    for (const m of code.matchAll(/(?<![\w$.])resolveComponent\s*\(\s*([^)]*)\)/g)) {
+      const arg = m[1]!.trim()
+      const lit = /^(["'`])([^"'`$+]*)\1$/.exec(arg)
+      if (lit) { if (names.has(lit[2]!)) report(m.index!, `resolveComponent('${lit[2]}')`) }
+      else if (startsLike(headOf(arg) ?? '')) report(m.index!, `resolveComponent(${arg})`)
+    }
+    if (!rel.endsWith('.vue')) continue
+    // <component is="BlockHero"> / :is="'BlockHero'" / :is="'Block' + type" / :is="`Block${type}`"
+    for (const m of code.matchAll(/<component\b[^>]*?\s(:?)is\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+      const bound = m[1] === ':'
+      const raw = (m[2] ?? m[3] ?? '').trim()
+      const lit = bound ? /^(["'`])([^"'`$+]*)\1$/.exec(raw)?.[2] : raw
+      const head = bound ? headOf(raw) : undefined
+      if (lit && (names.has(lit) || names.has(pascalId(lit)))) report(m.index!, `<component :is="'${lit}'">`)
+      else if (head && startsLike(pascalId(head))) report(m.index!, `<component :is="${raw}">`)
+    }
+  }
+  return warnings
+}
+
 /** What would go wrong if these designs were built into one enclosure: mistakes stop the build, oddities are warnings. */
 export function checkDesigns(designs: DesignScan[]): { errors: string[]; warnings: string[] } {
   const errors: string[] = []
@@ -416,6 +487,7 @@ export function checkDesigns(designs: DesignScan[]): { errors: string[]; warning
       if (other && other.file !== m.file) errors.push(`two designs have a route middleware named ${m.name} (${other.id} and ${d.id}); pages name it`)
       if (!other) namedMiddleware.set(m.name, { id: d.id, file: m.file })
     }
+    warnings.push(...stringLookupWarnings(d))
     if (!d.pages.length) warnings.push(`design "${d.id}": no pages of its own (app/pages); it has nothing to draw`)
   }
   return { errors, warnings }

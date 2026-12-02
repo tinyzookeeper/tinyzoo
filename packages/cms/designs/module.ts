@@ -26,7 +26,7 @@ import type { NuxtPage } from 'nuxt/schema'
 import MagicString from 'magic-string'
 import { createUnimport, scanDirExports, type Unimport } from 'unimport'
 import { createJiti } from 'jiti'
-import { checkDesigns, customPrefixProblems, exportedTypeNames, guardCode, pascalId, rewriteAliases, rewriteComponents, scanDesign, serverPluginCode, filesUnder, withLayers, type DesignPage, type DesignScan } from './scan'
+import { staticPagePaths, checkDesigns, customPrefixProblems, exportedTypeNames, guardCode, pascalId, rewriteAliases, rewriteComponents, scanDesign, serverPluginCode, filesUnder, withLayers, type DesignPage, type DesignScan } from './scan'
 import { CUSTOM_PREFIX } from '../src/model-doc'
 import { prepareStaticImages, STATIC_IMAGES_BASE, staticImageFiles } from '../src/staticImages'
 import { ASSET_OWNERS, assetOwners, leakProblems, listFiles, mergeRefs, scanRefs } from './assets'
@@ -380,7 +380,7 @@ export default defineNuxtModule<DesignsOptions>({
         '  export const scoped: Record<string, string[]>',
         '}',
         "declare module '#tz-enclosure/server' {",
-        '  export const designs: Record<string, { public: Record<string, unknown>; robotsDisallow: string[]; colorMode?: { preference?: string }; site: Record<string, unknown>; appConfig: Record<string, unknown>; publicFiles: string[]; publicDir: string; chunk: { file: string; preload: string[] } | null; css: string[] }>',
+        '  export const designs: Record<string, { public: Record<string, unknown>; robotsDisallow: string[]; sitemapPaths: string[]; colorMode?: { preference?: string }; site: Record<string, unknown>; appConfig: Record<string, unknown>; publicFiles: string[]; publicDir: string; chunk: { file: string; preload: string[] } | null; css: string[] }>',
         '  export const host: { id: string; build?: string }',
         '}',
         'export {}',
@@ -402,6 +402,14 @@ export default defineNuxtModule<DesignsOptions>({
     // meta); the shared `routes.mjs` has none of them, each design's chunk has its own ──
     nuxt.hook('pages:extend', (pages) => {
       for (const d of designs) pages.push(...prefixedPages(d.scan.id, d.scan.pages))
+    })
+    // The static addresses of each design's pages: alone, @nuxtjs/sitemap lists the app's own pages
+    // (`nuxt:pages`); here the app's page list holds the designs' pages under /_d/<id> (not listed), so
+    // each request's sitemap gets its design's, as the site's own build has them (runtime/server/plugin.ts).
+    // Read once Nuxt has the pages' `definePageMeta` (a page with `sitemap: false` is left out).
+    const sitemapPaths: Record<string, string[]> = {}
+    nuxt.hook('pages:resolved', (pages) => {
+      for (const d of designs) sitemapPaths[d.scan.id] = staticPagePaths(unprefixedPages(d.scan.id, pages))
     })
     const nuxtRouterOptions = join(dirname(createRequire(join(nuxt.options.rootDir, 'package.json')).resolve('nuxt/package.json')), 'dist/pages/runtime/router.options.js')
     const routerOptions = addTemplate({
@@ -712,6 +720,7 @@ export default defineNuxtModule<DesignsOptions>({
           public: d.entry.public ?? {},
           site: Object.fromEntries(Object.entries(d.entry.site ?? {}).filter(([k]) => k !== 'url')),
           robotsDisallow: d.entry.robotsDisallow ?? [],
+          sitemapPaths: sitemapPaths[d.scan.id] ?? staticPagePaths(d.scan.pages),
           ...(d.entry.colorMode ? { colorMode: d.entry.colorMode } : {}),
           appConfig: d.appConfig,
           publicFiles: d.publicFiles,
