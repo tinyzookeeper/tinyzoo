@@ -1,13 +1,14 @@
 // What one site's trouble does to the other sites of the same process (an enclosure).
 //
 //   node scripts/enclosures/blast-radius.mjs --directory <sites.json> --base http://127.0.0.1:4710 \
-//        --victim <site id> [--victim-path /] [--concurrency 20] [--seconds 20] [--visitor] [--polite] [--label text] [--out result.json]
+//        --victim <site id> [--victim-path /] [--concurrency 20] [--seconds 20] [--pace ms] [--visitor] [--polite] [--label text] [--out result.json]
 //
 // Two phases of `--seconds` each. In both, every other site's home page is asked in a loop (one
-// request at a time per site). In the second, the victim's `--victim-path` is asked by
-// `--concurrency` loops at once. Reported per phase: the others' median and 95th percentile and
-// how many of their answers were not 200; the victim's answers by status and their times, and the
-// victim's answers per second by status.
+// request at a time per site; with `--pace <ms>` each loop starts a request at most every `pace` ms,
+// as visitors arriving at a steady rate, so the quiet phase does not fill the CPU by itself). In the
+// second, the victim's `--victim-path` is asked by `--concurrency` loops at once. Reported per phase:
+// the others' median and 95th percentile and how many of their answers were not 200; the victim's
+// answers by status and their times, and the victim's answers per second by status.
 //
 // `--visitor` adds one more loop in both phases: a normal visitor of the victim, who asks the victim's
 // home page (`/`) once a second on a fresh connection each time (its own agent, never the flood's),
@@ -39,6 +40,7 @@ const agent = new Agent({ keepAlive: true, maxSockets: 256 })
 const polite = process.argv.includes('--polite')
 const visitorMode = process.argv.includes('--visitor')
 const visitorAgent = new Agent({ keepAlive: false })
+const pace = Number(arg('pace', 0))
 
 function get(host, path, timeoutMs = 30_000, useAgent = agent) {
   return new Promise((resolve) => {
@@ -64,7 +66,13 @@ async function phase(withVictim) {
   const seen = Object.fromEntries(others.map((s) => [s.id, []]))
   const hit = []
   const visits = []
-  const loops = others.map(async (s) => { while (Date.now() < until) seen[s.id].push(await get(hostOf(s), '/')) })
+  const loops = others.map(async (s) => {
+    while (Date.now() < until) {
+      const t = Date.now()
+      seen[s.id].push(await get(hostOf(s), '/'))
+      if (pace) await new Promise((r) => setTimeout(r, Math.max(0, pace - (Date.now() - t))))
+    }
+  })
   if (withVictim) for (let i = 0; i < concurrency; i++) loops.push((async () => { while (Date.now() < until) { const r = await get(hostOf(victim), victimPath); hit.push(r); if (polite && r.status === 503) await new Promise((ok) => setTimeout(ok, (r.retry || 2) * 1000)) } })())
   if (visitorMode) loops.push((async () => { while (Date.now() < until) { const t = Date.now(); visits.push(await get(hostOf(victim), '/', 30_000, visitorAgent)); await new Promise((r) => setTimeout(r, Math.max(0, 1000 - (Date.now() - t)))) } })())
   await Promise.all(loops)
