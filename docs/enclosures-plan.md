@@ -814,9 +814,37 @@ The clients in the mixed host answer as before (A 24.7, B 50.7, C 28.2, D 60.3, 
   The mixed-host figures are from a patched copy of its build. The 3–5 ms left between the two come from
   copying the bigger config and from the designs plugin doing its merges again on internal requests.
 
+  **Rebuilt at the fix (2026-12-02, a real build, not a patched copy;** tinyzoo of `feat/enclosures`
+  after 6a0cf996, five fresh design packages carrying their overrides, warm font folder; the machine was
+  busy, load 15–20 at the builds' start). Template home pages, median / 95th of 200, the median of each
+  design's three sites: Wedding 41.4 / 47.1 ms, Individual 32.2 / 36.3 ms, Photographer 40.0 / 45.5 ms;
+  all 52 template sites 41.0 / 46.8 ms. So the patched copy's figures hold. The final build (after
+  4def7d71 and 1e7022ee, @nuxt/fonts 1.2.2): Wedding 38.0, Individual 29.0, Photographer 37.0 ms.
+
+  | | Five-client app | Mixed host (57 sites) | Mixed host, final build |
+  |---|---|---|---|
+  | Build (`host build`, all of it / its `nuxt build`) | 54.2 / 44.1 s | 75.4 / 65.6 s | 100.8 s (load 28) |
+  | Peak memory of a build | 4.1 GB | 6.5 GB | 5.3 GB |
+  | Memory 30 s after start | 328–330 MB | 370 MB | 364 MB |
+  | After the warm-up of every site | 652 and 677 MB | 1 316 MB | 1 696 MB |
+  | 60 s later | 652 and 677 MB | 1 316 MB | |
+  | First answer of a site (median, max) | | 120, 281 ms | 111, 268 ms |
+  | Client home pages, median of 200 | A 12.3, B 22.5, C 14.7, D 24.0, E 38.6 ms | A 12.3, B 22.5, C 15.0, D 24.2, E 39.2 ms | |
+
+  The clients are about three times faster than in 10.6 (24–121 ms then): the runtime-config fix. Memory
+  after the warm-up is higher than 10.14's (1 089 MB) in both later builds; the final build differs from
+  the one before it in its install too (two designs re-installed from scratch moved to Nuxt 4.7.1 and Nuxt
+  UI 4.13.1), and each figure is one run on a busy machine. Not looked into; to measure again quietly.
+  Leaks (every public file of two templates and A–E asked on the others' hosts, 2 581 files): every file
+  answers as its owner says, the only entries the `/_d/<id>/` 404 pages that repeat the path. Pictures:
+  the 45 template pictures of Wedding and Photographer identical to the one app's; A–D 12 of 12
+  identical; E 3 failing, its cookie banner title only (above). The font tooling still gives no
+  difference beyond that.
+
 **Open.**
 
 - A template page is 3–5 ms slower in the mixed host after the fix (above).
+- Memory after the warm-up of the mixed host: 1 089, 1 316 and 1 696 MB in three builds (above).
 - Vite and Nitro versions differ between the workspace and a host (above).
 - Share images of a family two designs declare differently (above).
 - The client picture script has no clock of its own; it got one for this run (`page.clock`), the
@@ -935,7 +963,9 @@ directory file, the checks), the CLI's usage contract, `docs/api-surface.md`.
 
 1. The site alone runs the tinyzoo version and the design version the shared app's build carries: the
    same commit, packed with `tinyzoo design pack`, built with `tinyzoo host build`. If not: deploy the site
-   alone with them first, and let it migrate there.
+   alone with them first, and let it migrate there. Its nuxt.config `site.url` (if any) is its public
+   address, `NUXT_CMS_PUBLIC_URL`: a shared app, a one-site app too, takes canonicals, robots.txt and the
+   sitemap from `NUXT_CMS_PUBLIC_URL` only (10.15).
 2. A backup of the site's database and files (`tinyzoo backup`), kept until a week after the move.
 3. Its env file, from its deployment's settings (the platform's environment variables). Not its `.env`
    from the repository.
@@ -1292,6 +1322,46 @@ one-site app's home page is 15 KB bigger (two more stylesheet links, the design'
 The 546 MB is one run (the other gave 483 MB). The one-site app's home page costs about 2 ms more (the
 designs plugin's work per request, 10.14). On a busy machine the builds took 43 and 61 s.
 
+**C, D and E as one-site apps** (2026-12-02; the three that get @nuxt/fonts 1.2 only from an override).
+Built from the same tinyzoo tarball (`feat/enclosures` at c63908e6) alone and with `host build --site`,
+compared as A above: two runs alone, two as a one-site app, one port, env file and database copy each.
+
+| | C | D | E |
+|---|---|---|---|
+| @nuxt/fonts in both builds | 1.2.0 (the override came through `design pack`) | 1.2.0 | 1.2.0 |
+| Pages, text, links, images | the same | the same | the same |
+| Files, byte for byte | 316 of 316 | 50 of 50 | 98 of 98 |
+| Content rows; signing in | 54 of 54; both | 14 of 14; both | 20 of 20; both |
+| Pictures (home 1440, 390, dark; two pages at 1440 and 390) | 7 of 7 identical | 7 of 7 | 7 of 7 |
+| Health, status (401 / 200 with the `host` block), headers | the same | the same | the same |
+| Differences | robots marks (below) | 11 canonical places | 9 canonical places |
+| Build, alone / one-site (`nuxt build`) | 24.9 / 24.3 s | 25.5 / 25.6 s | 24.7 / 25.5 s |
+| Peak memory of the build, alone / one-site | 4.8 / 3.5 GB | 5.2 / 3.7 GB | 5.2 / 3.7 GB |
+| After the warm-up, alone / one-site | 495–571 / 503–512 MB | 512–516 / 518–519 MB | 530 / 520–522 MB |
+| Home page median, alone / one-site | 14.1–14.3 / 15.0–15.3 ms | 21.5–26.1 / 24.3 ms | 29.1–29.5 / 38.3–38.5 ms |
+
+- D and E: the canonical address only (their nuxt.config `site.url` is their public domain); alone with
+  `NUXT_SITE_URL` at the test address is identical to the one-site app in everything. C sets its address
+  at run time in its own server plugin, so no canonical differs.
+- C: the one-site app added an `X-Robots-Tag` header and wrote the admin's robots meta `noindex, nofollow`
+  for `noindex,nofollow`: C's `robots.header: false` and `robotsDisabledValue` were dropped as in a shared
+  app. Fixed (6a0cf996): a host build keeps the robots marks every design sets the same, so a one-site
+  build keeps its site's. Built again: the robots differences are gone. One difference stays: the 404
+  page's meta description is empty in the one-site app, where alone it is the `site.description` of C's
+  nuxt.config (the design's `site` options reach a page through the `site-config:init` hook of the designs
+  plugin; the error page's render probably finds no design there; not traced).
+- E's home page is 9 ms slower as a one-site app (38 against 29 ms; its page is 151 against 140 KB), more
+  than A's 2 ms. Not looked into.
+- Found on the way, fixed (388f2e5a): `host build --site` named the installed tinyzoo by its version
+  number, so a site that installs a tarball before a release (the same number) got the registry's tinyzoo
+  in its one-site build. It names the `file:` tarball of the site's package.json now.
+- Not one of the pilot sites forces @nuxt/fonts 0.14.0: A and B ask for `^1.2.0` themselves, C, D and E
+  by override. The site that forces 0.14.0 is outside the pilot.
+- Since then @nuxt/fonts 1.2.2 (10.14): a range resolves to it in a fresh build, and the design's typefaces
+  went missing on it until 4def7d71. Which version a range gives depends on what the site had
+  installed when it was packed: with the sites' lockfiles (1.2.0) the build got 1.2.0; with A and B
+  installed afresh, 1.2.2. A host build is not bound to the sites' lockfiles.
+
 **The image of a one-site build: not built yet.** The Dockerfile `host build --site` writes is the
 tested one of 10.13, with nothing specific to many designs (unit spec `host-docker.spec.ts`); the build
 folder of A holds both tarballs in `packs/` and is a complete context. One `docker build` was tried:
@@ -1300,6 +1370,15 @@ after an hour, while the machine was swapping (27 GB of swap, load about 40). It
 the same build takes 23 s; in 10.13 the five-site image took 15 to 28 minutes in the same VM on a busy
 machine. To do on a quiet machine: build it, run it read-only as user 65532 with only A's env file, and
 compare it with `move-proof.mjs` as above.
+
+Tried again 2026-12-02, and not built: Docker Desktop's VM (8 GB) had 2.5 GB available and its own swap
+full; the local Pushbase cluster (kind, three nodes) holds about 4.2 GB of it. A test that touches 3 GB
+inside the VM took 230 s (0.17 s natively). It was tried every 20 minutes for four hours, killed after
+20 s each time; it never came under 5 s, so no image build was started (the five-site image of HEAD
+neither, and the container checks of 10.13 were not run again). Each try also slowed the Postgres of
+the same VM for minutes. What would free it: a larger VM in Docker Desktop's settings, or the kind cluster
+stopped while building. The stale image `tinyzoo-host-one:v1` (its context held a half-written tarball;
+it crashed at start) is deleted.
 
 **Known gaps.**
 
@@ -1311,18 +1390,18 @@ compare it with `move-proof.mjs` as above.
   `host build` writes the designs' overrides into the app's `pnpm.overrides` (npm: plain names only).
   When two designs force different versions the first wins and the build names the other; one client
   site forces @nuxt/fonts 0.14.0, so it cannot share an app with the others until it moves to 1.2.
-  Read from all six site folders; a full one-site build of C, D and E waits for a quiet machine, with
-  the image.
+  Read from all six site folders; C, D and E built as one-site apps and proven (above).
 - The `--site` build folder sits inside the site's folder, so Node could find a package in the site's
   own `node_modules` that the host forgot to install: a local build can pass where the image's build
   fails. The image is the honest check.
 - A design package packed without `--version` is `0.0.0-<time>`: each pack is a new file name.
 
-**Open (his decisions).**
+**Decided (by him, 2026-12-01).**
 
-- Editors sign in once more at the switch (as on every move, 10.12). Proposal: accept it. The one site
-  made from the environment could accept sessions made alone (no other site to keep apart); not built.
-- The canonical address comes from `NUXT_CMS_PUBLIC_URL` only. Proposal: keep, and check each site's
-  `site.url` against its public address before its switch.
-- Keep `.tinyzoo-host/` inside the site's folder (one place, gitignored) or build elsewhere (above).
-  Proposal: keep; the image's build is the check that counts.
+- Editors sign in once more when their site switches to a one-site app (as on every move, 10.12).
+- The canonical address comes from `NUXT_CMS_PUBLIC_URL` only. Each site's `site.url` is checked against
+  its public address before its switch (the checklist of 10.12, step 1).
+- The `--site` build folder stays inside the site's folder (`.tinyzoo-host/`, gitignored); the image's
+  build is the check that counts.
+- Overrides travel with the design (b30ff51b). The client site that forces @nuxt/fonts 0.14.0 cannot share
+  an app with sites on 1.2 until it moves up; it is not in the pilot.
