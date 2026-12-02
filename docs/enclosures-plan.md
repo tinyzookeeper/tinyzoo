@@ -1494,3 +1494,70 @@ site copy needs `--ignore-workspace`, or it installs nothing.
   build is the check that counts.
 - Overrides travel with the design (b30ff51b). The client site that forces @nuxt/fonts 0.14.0 cannot share
   an app with sites on 1.2 until it moves up; it is not in the pilot.
+
+### 10.16 The review: what was fixed, what is left, and the comparison with the release
+
+A review of `feat/enclosures` at 1a8de1e7 (2026-12-02) found 0 high, 5 medium and 20 low findings
+(each one checked by a second reader who tried to disprove it). Fixed the same day, each with a test
+that failed before the fix:
+
+| | Finding | Fix |
+|---|---|---|
+| M1 | A busy but healthy site was marked "database down" and its running connections cut: a caller that waited the whole connect time in the pool's queue with nothing moving tripped the gate without asking the database | The queue path runs the same fresh-connection `select 1` check as the watchdog (one check at a time, shared). Only when that check fails is the site marked down and the stuck connections cut. The start-up migration's connection is never cut. A refused database still trips within one connect time; one that swallows connections (no answer at all) trips one check later, at most two connect times |
+| M2 | The one-site app ignored `NUXT_CMS_REDIRECT_HOSTS` (every site we run uses it for the 301s from its old addresses) | `redirectHosts` is one of a site's own settings: the site made from the environment reads `NUXT_CMS_REDIRECT_HOSTS`, a directory row may carry `config.redirectHosts` (and `host add-site` takes it along). The directory serves those hosts as the site, and `cms-0-hosts` answers them as single mode does: pages 301 to the public address with the same path and query; `/api/`, `/_nuxt/`, `/__nuxt`, `/_ipx/`, `/.well-known/` and every write still answer on the old host |
+| M3 | The design-file guard could be passed with a trailing slash (`/_nuxt/<another design's file>.js/`), `//host/_nuxt/…` or an absolute request line | The guard's key is made with the same ufo calls as Nitro's static handler (`parseURL`, `withoutTrailingSlash`, `withLeadingSlash`, `decodePath`); the `index.html` and compressed copies are checked too |
+| M4 | The account app froze during an operator add-site: the database check ran `tinyzoo status` with `spawnSync` and no time limit | An async `spawn`, 60 s, then the child's process group is killed and the check reports that it did not finish |
+| M5 | Two directory rows could share one database or one files folder | A new or changed row is refused when its database (host, port and database name; the user does not matter), its local folder (the same, inside or around) or its bucket place (endpoint, bucket and overlapping prefix) is another row's: in `host add-site` and in the account app (within the rows the enclosure can open; other apps' rows stay sealed) |
+| L1 | The forwarded-header strip ran after nuxt-site-config had read the header; the changeset said patch | The strip wraps the app's handler, so it runs before every `request` hook; the changeset is minor and says who notices |
+| L2 | The plain 404 for missing files took `/favicon.ico` and was not documented | `/favicon.ico` keeps Nitro's blank image; the changeset (minor) says what stops working (a Vue page or route middleware redirecting an address that ends like a file). The plain answer also says `nosniff` now |
+| L4 | The move check passed when `tinyzoo status` printed no `Migrations:` line | It reports that it could not read the migrations |
+| L5 | `host build --out <folder>` deleted folders there | It refuses a folder with files and no `host-build.json` |
+| L6 | `remove-site --process-env` copied the shared app's tenancy and database settings into the site's env | Those keys are left out and named |
+| L7 | Anyone could lock the operator out (every request counted, by the proxy's address) | Only failed tokens count, by the client's address; the right token always passes |
+| L8 | The guard allowed everything when its table was missing | In production it answers 404 for the build's files and logs once; the build always writes the table and stops when Nitro's static handler was not wrapped |
+| L9 | A shared file naming a design's own file was only a warning | Stops the build when the build's manifest says so (a match of the text scan alone stays a warning: it can be a chance match) |
+| L10 | A template folder's `.env` reached the Docker build context | `**/.env*`, `**/.git`, `**/.data`, `**/node_modules` in `.dockerignore`; the template copy skips `.env*` and `.git` |
+| L11 | Masking missed `postgres://:pw@…`, an `@` in a password and `?password=`; the bucket's key id and webhook addresses were not secrets | Addresses are parsed and masked whole when they do not parse; both settings are secrets (hidden and encrypted in a row) |
+| L14 | `remove-site` without `--site` took the row out though the schema check was only a note | It refuses unless `--skip-schema-check` |
+
+**Known, not fixed** (low, from the same review): L3 (a plugin only some models have loses hooks fired
+outside a site, e.g. the analytics flush on shutdown; experimental multi-model builds only), L12 (no
+lock around add-site/remove-site on a directory file), L13 (the account app's lock is per enclosure
+while host names are unique across all), L15 (one design's pnpm overrides apply to every design), L16
+(a disposed pool's draining connections stop counting against the cap, at most 3 per pool for about
+5 s), L17 (the shared-state scan misses some forms), L18 (a design server plugin touching `h3App` stops
+the whole enclosure at start, not at build), L19 (the browser keeps a failed design-chunk load until
+reload), L20 (a synchronous throw right after the gate let a try through would keep the site at 503;
+no known trigger). Also noted, not counted: the one-site app gets the many-sites pool limits (3
+connections, 3 s, 30 s; documented in 10.15).
+
+**Against today's release** (the review's biggest gap: every "same as alone" proof had built both
+sides from this branch). Built alone twice each, one at a time, and compared with the kit of 10.15
+(pages, files byte for byte, content rows, sign-in, health, status, headers, pictures with a fixed
+clock); the release side ran twice to see what is stable:
+
+| | A (client site): release 1.17.0 from npm against a `pnpm pack` of the branch at 1f5c6a0c, A's own lockfile | Wedding (hosted template, built alone): `origin/main` 84bcc563 against the branch at 1f5c6a0c |
+|---|---|---|
+| Release against release | identical in everything below | identical but one resized photo and one picture (resized copies are made in the background: noise) |
+| Pages (status, title, description, canonical, robots, language, text, links, images), robots.txt, sitemap | the same | the same |
+| Files byte for byte | 132 of 132 | 115 of 116 (the photo that also differs between two release runs) |
+| Content rows, admin account, signing in | 23 of 23; both | 15 of 15; both |
+| Pictures, fixed clock (A: home 1440, 390, dark, two pages at 1440 and 390; Wedding: home in its three looks, 404, the reply form, `/admin/login` at 1440, 390 and dark) | 7 of 7 identical | 25 of 25 identical against one release run; two photo pictures differ against the other, which also differs from the first release run on exactly those two |
+| Health, status 401 and 200, headers of home and sitemap | the same | the same |
+| Every built file under `/_nuxt/` asked for (the designs guard) | 359 of 359 answer 200 | 481 of 481 answer 200 |
+| Build, one at a time | 24.3 s / 4.90 GB against 21–24 s / 4.84–4.87 GB | 24.6 s / 5.14 GB against 18.7–19.5 s / 4.54–4.59 GB |
+
+Every difference, each with its cause (none is a bug):
+
+- **A missing file** (`/x.png`, `/missing.php`, `/old.pdf`, a missing `/_nuxt/x.js`) answers a plain `404 Not found` (text, `nosniff`, `X-Robots-Tag` kept) where the release drew the site's 404 page (146 KB on A). `/favicon.ico` is unchanged on both. Intended (the plain 404). A missing page keeps the site's 404 page.
+- **The page data** holds one more entry (`$scms-plugins-on`, 22 bytes on A). Intended (the plugins per model).
+- **The status** has `instance.id`. Intended.
+- **X-Forwarded-Host / Forwarded**: on the template run without a public address, the release wrote `evil.example` from a made-up header into the `Link:` header, the page data, robots.txt's `Sitemap:` line and the sitemap's error page; the branch ignores it. With a public address set (A, and every site we run) neither side uses it. Intended (the strip).
+- **A's bundle**: client JS +662 bytes (the global route middleware), CSS identical, `.output` +0.7 MB (two new server-side dependencies); A's home page's fallback `@font-face` rules come in another order (the same 47; a rebuild alone does that). Lockfile: only tinyzoo changes; three optional peers move inside snapshot names (`oxc-parser`, `ioredis`, `magic-string`). The real upgrade should be tried once from the registry, which may resolve those peers differently.
+- **The template**: @nuxt/ui 4.9.0 → 4.13.1 and tailwindcss 4.3.1 → 4.3.5 (the bump); its looks and texts in the main bundle (19 more JS files, 4 more `modulepreload` and 45 more `prefetch` links per page); entry CSS +9.6 %; the home page's HTML 157 → 171 KB, of which 9.7 KB is a `unicode-range` on the 40 fallback faces (below). No picture differs.
+- Runtime config read once at start: nothing to see, as expected.
+
+The fallback faces' `unicode-range` comes from fontless 1.4.0 (a dependency of @nuxt/fonts 1.2.0),
+which the lockfile took in when the templates moved to the client sites' tool versions (25f49445);
+the release has 1.3.4. A fallback face then covers only the characters its family has (10.8 notes the
+same for E's arrows). Left as it is: no picture differs.
