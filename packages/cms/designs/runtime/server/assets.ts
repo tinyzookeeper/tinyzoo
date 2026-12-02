@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { ASSET_OWNERS, assetAllowed, type AssetOwners } from '../../assets'
 
 let loaded: AssetOwners | null | undefined
+let reported = false
 
 /** The table of the built server, or null (development, or a build without designs' own files). */
 export function assetOwnersOfBuild(): AssetOwners | null {
@@ -22,20 +23,28 @@ export function assetOwnersOfBuild(): AssetOwners | null {
     const file = resolve(entry ? dirname(fileURLToPath(entry)) : process.cwd(), '..', 'designs', ASSET_OWNERS)
     loaded = JSON.parse(readFileSync(file, 'utf8')) as AssetOwners
   }
-  catch { loaded = null }
+  catch {
+    loaded = null
+    // A built server cannot say whose a file is without its table: it answers 404 for the build's files (mayFetchAsset).
+    if (!import.meta.dev && !reported) {
+      reported = true
+      console.error(`[tinyzoo] designs/${ASSET_OWNERS} is missing or unreadable next to the built server: every file of the build's assets folder answers 404 until it is there`)
+    }
+  }
   return loaded
 }
 
-export function mayFetchAsset(pathname: string, design: string, baseURL: string): boolean {
-  return assetAllowed(assetOwnersOfBuild() ?? undefined, pathname, design, baseURL)
+export function mayFetchAsset(pathname: string, design: string, baseURL: string, assetsDir: string): boolean {
+  return assetAllowed(assetOwnersOfBuild() ?? undefined, pathname, design, baseURL, import.meta.dev ? undefined : assetsDir)
 }
 
 /** Nitro's static handler, answering 404 (as for any file under the build's assets that is not there) for a file the request's site may not read. */
 export function guardStatic(handler: EventHandler): EventHandler {
   return eventHandler((event) => {
     if (event.method === 'GET' || event.method === 'HEAD') {
-      const base = String((useRuntimeConfig(event).app as { baseURL?: string } | undefined)?.baseURL || '/')
-      if (!mayFetchAsset(event.path || '/', enclosureDesignOf(event), base)) {
+      const app = useRuntimeConfig(event).app as { baseURL?: string, buildAssetsDir?: string } | undefined
+      const base = String(app?.baseURL || '/')
+      if (!mayFetchAsset(event.path || '/', enclosureDesignOf(event), base, String(app?.buildAssetsDir || '/_nuxt/'))) {
         removeResponseHeader(event, 'Cache-Control')
         throw createError({ statusCode: 404 })
       }

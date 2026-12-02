@@ -90,7 +90,7 @@ describe('assetAllowed', () => {
   })
 
   // ufo is the cms package's dependency, the root has none of its own.
-  const { decodePath, parseURL, withLeadingSlash, withoutTrailingSlash } = createRequire(new URL('../../packages/cms/package.json', import.meta.url))('ufo') as typeof import('ufo')
+  const { decodePath, parseURL, withLeadingSlash, withoutTrailingSlash } = createRequire(new URL('../../packages/cms/package.json', import.meta.url))('ufo') as { decodePath: (s: string) => string, parseURL: (s: string) => { pathname: string }, withLeadingSlash: (s: string) => string, withoutTrailingSlash: (s: string) => string }
   // The id Nitro's static handler looks up (nitropack/dist/runtime/internal/static.mjs), the same ufo calls.
   const nitroId = (path: string) => decodePath(withLeadingSlash(withoutTrailingSlash(parseURL(path).pathname)))
 
@@ -120,6 +120,15 @@ describe('assetAllowed', () => {
 
   it('without a table (development) everything answers', () => {
     expect(assetAllowed(undefined, '/_nuxt/a.js', 'beta')).toBe(true)
+  })
+
+  it('a built server whose table is missing answers 404 for the build\'s files, and only for those', () => {
+    expect(assetAllowed(undefined, '/_nuxt/a.js', 'alpha', '/', '_nuxt')).toBe(false)
+    expect(assetAllowed(undefined, '/_nuxt/vue.js/', 'alpha', '/', '/_nuxt/')).toBe(false)
+    expect(assetAllowed(undefined, 'http://x/_nuxt/a.js', 'alpha', '/', '_nuxt')).toBe(false)
+    expect(assetAllowed(undefined, '/sub/_nuxt/a.js', 'alpha', '/sub/', '_nuxt')).toBe(false)
+    expect(assetAllowed(undefined, '/kontakt', 'alpha', '/', '_nuxt')).toBe(true)
+    expect(assetAllowed(undefined, '/favicon.ico', 'alpha', '/', '_nuxt')).toBe(true)
   })
 })
 

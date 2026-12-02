@@ -724,6 +724,7 @@ export default defineNuxtModule<DesignsOptions>({
         }
         return ctx
       }
+      let staticGuarded = false
       nitro.hooks.hook('rollup:before', (_nitro: unknown, config: { plugins?: unknown }) => {
         const plugins = (Array.isArray(config.plugins) ? config.plugins : [config.plugins].filter(Boolean)) as any[]
         // Nitro's static handler (the first of the server) gets a wrapper that answers 404 for the files
@@ -735,6 +736,7 @@ export default defineNuxtModule<DesignsOptions>({
             if ((code.match(/export default eventHandler\(/g) ?? []).length !== 1) {
               throw new Error('[tinyzoo] Nitro\'s static handler is not as the designs module expects (one `export default eventHandler(`); it cannot guard the designs\' files')
             }
+            staticGuarded = true
             return {
               code: `import { guardStatic as __tzGuardStatic } from ${JSON.stringify(join(runtime, 'server/assets'))}\n${code.replace('export default eventHandler(', 'const __tzStatic = eventHandler(')}\nexport default __tzGuardStatic(__tzStatic)\n`,
               map: null,
@@ -765,7 +767,7 @@ export default defineNuxtModule<DesignsOptions>({
         }
         // Which of the shared public files belong to one design only (its chunk, the files only it needs,
         // its stylesheets): the server answers 404 for them on other designs' sites (server/plugin.ts).
-        if (nuxt.options.dev || !Object.keys(built.roots).length) return
+        if (nuxt.options.dev) return
         const publicDir = nitro.options.output.publicDir
         const files = listFiles(publicDir)
         const present = new Set(files)
@@ -794,6 +796,12 @@ export default defineNuxtModule<DesignsOptions>({
         }
         const { owners, warnings } = assetOwners({ refs, sharedRoots: built.shared.filter((f) => present.has(f)), designRoots })
         for (const w of warnings) logger.warn(w)
+        // The guard is Nitro's static handler wrapped at build; without it (a preset that does not bundle that handler)
+        // a design's files would be served to every site.
+        if (Object.keys(owners).length && !staticGuarded) {
+          throw new Error('[tinyzoo] some public files belong to one design only, but Nitro\'s static handler was not wrapped to keep them from the other designs\' sites (does this preset bundle nitropack\'s static handler?)')
+        }
+        // The table is always written (even an empty one): a built server without it refuses the build's files.
         mkdirSync(join(nitro.options.output.dir, 'designs'), { recursive: true })
         writeFileSync(join(nitro.options.output.dir, 'designs', ASSET_OWNERS), JSON.stringify(owners))
         logger.info(`${Object.keys(owners).length} of ${files.length} public files belong to one design (or two sharing a chunk), the rest are shared`)

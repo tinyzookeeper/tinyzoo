@@ -90,9 +90,17 @@ export function assetKeys(path: string, baseURL = '/'): string[] {
   return [...new Set([key, key.replace(/\/index\.html$/, ''), `${key}/index.html`])]
 }
 
-/** Whether a request of a site drawn in `design` (or of no design: '') may read the file at `path` (the request's path, query and all). */
-export function assetAllowed(owners: AssetOwners | undefined, path: string, design: string, baseURL = '/'): boolean {
-  if (!owners) return true
+/**
+ * Whether a request of a site drawn in `design` (or of no design: '') may read the file at `path` (the request's path, query and all).
+ * Without a table everything answers (development); a built server that has lost its table passes
+ * `assetsDir` (the build's folder, `_nuxt`) and then no file under it answers, as no one can say whose it is.
+ */
+export function assetAllowed(owners: AssetOwners | undefined, path: string, design: string, baseURL = '/', assetsDir?: string): boolean {
+  if (!owners) {
+    if (assetsDir === undefined) return true
+    const dir = assetsDir.replace(/^\/+|\/+$/g, '')
+    return !assetKeys(path, baseURL).some((key) => key.startsWith(`${dir}/`))
+  }
   return assetKeys(path, baseURL).every((key) => {
     const allowed = Object.hasOwn(owners, key) ? owners[key] : undefined
     return !allowed || allowed.includes(design)
