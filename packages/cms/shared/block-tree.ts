@@ -13,6 +13,8 @@ import { cmsBuilderMove, cmsBuilderPlaceAnchor, cmsBuilderPlaceIndex, cmsTextCli
 export interface BlockFieldDef {
   key: string
   type: string
+  /** Whether it must have a value (the admin graph says so). */
+  required?: boolean
   meta?: Record<string, any> | null
 }
 
@@ -48,6 +50,25 @@ export function blankBlock(defs: BlockDefs, type: string): Block {
     b[f.key] = f.type === 'boolean' ? false : f.type === 'richtext' ? { type: 'doc', content: [] } : f.type === 'blocks' ? [] : null
   }
   return b
+}
+
+/** Whether a value counts as not filled in: nothing, an empty text, an empty list or an empty rich text. */
+function isEmptyValue(v: unknown): boolean {
+  if (v === null || v === undefined) return true
+  if (typeof v === 'string') return !v.trim()
+  if (Array.isArray(v)) return !v.length
+  if (isRec(v) && v.type === 'doc') return !Array.isArray(v.content) || !v.content.length
+  return false
+}
+
+/**
+ * The required fields of the block at `path` that are still empty (a block just added). Such a block is
+ * left out of a preview until they are filled in, so the page cannot draw it yet.
+ */
+export function emptyRequiredFields(root: BlockList, path: CmsBuilderPath): BlockFieldDef[] {
+  const found = findBlock(root, path)
+  if (!found) return []
+  return (found.list.defs[found.block.type]?.fields ?? []).filter((f) => f.required && f.type !== 'boolean' && isEmptyValue(found.block[f.key]))
 }
 
 /** The most items a list field takes: `f.list({ max })` or `f.blocks(…, { max })`; `null` when it says none. */

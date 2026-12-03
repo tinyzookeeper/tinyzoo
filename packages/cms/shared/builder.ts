@@ -63,6 +63,16 @@ export interface CmsBuilderTexts {
   /** Since 3c: the toolbar action that opens the whole entry of the card that was clicked. */
   editEntry?: string
   sampleCard?: string
+  /**
+   * Since the client designs' round: what a click on a text the design draws itself says ("This text is part
+   * of the website's design…"), and where it is drawn (`designWhere` holds `{name}`: the design's part).
+   */
+  design?: string
+  designWhere?: string
+  /** Since the client designs' round: a block selected that the page does not draw (its design shows only some of them). */
+  notDrawn?: string
+  /** Since the client designs' round: said instead of `notDrawn` when the block's required fields are still empty; `{fields}` is replaced by their names. */
+  notFilled?: string
 }
 
 /** One type of block the page may hold in a list: its name, and its own list if it has one. */
@@ -156,7 +166,7 @@ export type CmsBuilderToPage =
     self?: { entity: string; id: string } | null
   }
   /** Select a block (`null`: none); `scroll` brings it into view. `path` names a block inside another one. */
-  | { type: 'cms:builder:select'; id: string | null; scroll: boolean; path?: CmsBuilderPath | null }
+  | { type: 'cms:builder:select'; id: string | null; scroll: boolean; path?: CmsBuilderPath | null; /** The names of the block's required fields still empty (a preview leaves such a block out until they are filled in). */ unfilled?: string[] }
   /** A key pressed in the admin outside a text field, for the selected block. */
   | { type: 'cms:builder:key'; key: CmsBuilderKey }
   /**
@@ -267,7 +277,7 @@ export function cmsBuilderPathOf(message: { id: string; path?: CmsBuilderPath })
 }
 
 const TEXT_KEYS: (keyof CmsBuilderTexts)[] = ['drag', 'moveUp', 'moveDown', 'duplicate', 'remove', 'insertHere']
-const MORE_TEXT_KEYS: (keyof CmsBuilderTexts)[] = ['moveLeft', 'moveRight', 'addBlock', 'blank', 'edit', 'more', 'openIn', 'untitled', 'shared', 'chooseField', 'fieldMissing', 'fieldUnfit', 'emptyCard', 'sampleCard', 'editEntry']
+const MORE_TEXT_KEYS: (keyof CmsBuilderTexts)[] = ['moveLeft', 'moveRight', 'addBlock', 'blank', 'edit', 'more', 'openIn', 'untitled', 'shared', 'chooseField', 'fieldMissing', 'fieldUnfit', 'emptyCard', 'sampleCard', 'editEntry', 'design', 'designWhere', 'notDrawn', 'notFilled']
 const KEYS: CmsBuilderKey[] = ['Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
 const isScale = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0.1 && x <= 4
 /** Since 3e: screen pixels the admin covers at the bottom of the frame. */
@@ -332,6 +342,7 @@ export function isCmsBuilderToPage(x: unknown): x is CmsBuilderToPage {
   if (x.type === 'cms:builder:select') {
     return (x.id === null || isId(x.id)) && typeof x.scroll === 'boolean'
       && (x.path === undefined || x.path === null || isCmsBuilderPath(x.path))
+      && (x.unfilled === undefined || (Array.isArray(x.unfilled) && x.unfilled.length <= 50 && x.unfilled.every((n) => typeof n === 'string' && n.length <= 200)))
   }
   if (x.type === 'cms:builder:key') return KEYS.includes(x.key as CmsBuilderKey)
   if (x.type === 'cms:builder:view') return isScale(x.scale) && (x.bottom === undefined || isInset(x.bottom))
@@ -360,6 +371,7 @@ export function isCmsBuilderEntities(x: unknown): x is Record<string, CmsBuilder
   if (!isObject(x) || Object.keys(x).length > 500) return false
   return Object.entries(x).every(([name, e]) => isCmsFieldName(name) && isObject(e) && isLabel(e.label)
     && (e.global === undefined || typeof e.global === 'boolean')
+    && (e.site === undefined || e.site === false)
     && (e.title === undefined || e.title === null || isCmsFieldName(e.title))
     && (e.publish === undefined || e.publish === null || (isObject(e.publish) && isCmsFieldName(e.publish.field) && typeof e.publish.published === 'string'
       && (e.publish.date === undefined || e.publish.date === null || isCmsFieldName(e.publish.date))))

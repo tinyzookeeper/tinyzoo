@@ -1,6 +1,6 @@
 import type { ComputedRef, InjectionKey, Ref, ShallowRef } from 'vue'
 import { cmsBuilderPathOf, cmsBuilderPlaceAnchor, type CmsBuilderListKinds, type CmsBuilderPath, type CmsBuilderPlace, type CmsBuilderToAdmin, type CmsBuilderToPage } from '../../shared/builder'
-import { changedBlock, findBlock, kindsAlong, pathOfId, pathOfListKey, textEdit, type BlockKindDef, type BlockList } from '../../shared/block-tree'
+import { changedBlock, emptyRequiredFields, findBlock, kindsAlong, pathOfId, pathOfListKey, textEdit, type BlockKindDef, type BlockList } from '../../shared/block-tree'
 import { createBuilderHistory } from '../../shared/builder-history'
 import { isEntryStep, type CmsBuilderStep } from '../../shared/builder-pending'
 import { cmsBuilderEntryAddress, type CmsBuilderEntity, type CmsBuilderSource } from '../../shared/builder-sources'
@@ -193,6 +193,12 @@ export interface CmsBuilder {
   box: Readonly<ShallowRef<{ entity: string; id: string; values: string[][]; also?: CmsBuilderValueAlso[]; rect: CmsBuilderRect; at: number } | null>>
   /** Since 2g: close the box (the page is told). */
   closeBox: () => void
+  /**
+   * Since the client designs' round: the editor's own entry. Outside its blocks the page may show the entry's own
+   * fields (a news item's title and text on its page): a text typed there goes into this form, and a field that
+   * is not typed there is brought into view in it. The editor registers how; returns the way to let go.
+   */
+  own: (handler: CmsBuilderOwn) => () => void
   /** The history of the page-blocks field's changes while the editor is open. */
   history: {
     canUndo: Readonly<Ref<boolean>>
@@ -208,6 +214,16 @@ export interface CmsBuilder {
     /** The field's value was replaced from elsewhere (a newer version, a restored one): the steps no longer fit. */
     clear: () => void
   }
+}
+
+/** Since the client designs' round: how the editor's own form takes a change the page made to its entry. */
+export interface CmsBuilderOwn {
+  entity: string
+  id: string
+  /** Set a value of the entry (`at`: the field, then the items inside it), as an edit made in the form. */
+  apply: (at: string[], value: unknown) => void
+  /** Bring a field into view in the form. */
+  focus: (field: string) => void
 }
 
 /** What the bridge reads of the editor around it (taken in the editor's setup: the bridge may be made later). */
@@ -260,11 +276,17 @@ function createBridge(deps: CmsBuilderDeps): CmsBuilder {
   function changed() {
     void nextTick(() => panel?.postNow())
   }
+  /** The names of the block's required fields still empty, for the page to say why it does not draw it yet. */
+  function unfilledAt(path: CmsBuilderPath): { unfilled?: string[] } {
+    const list = owner(path[0])
+    const empty = list ? emptyRequiredFields(list.root(), path) : []
+    return empty.length ? { unfilled: empty.map((f) => deps.fieldLabel(f)) } : {}
+  }
   function select(path: CmsBuilderPath | null) {
     selectedBy.value = 'admin'
     selectedPath.value = path
     if (path) owner(path[0])?.reveal(path)
-    panel?.send(path ? { type: 'cms:builder:select', id: path[path.length - 1]!, path, scroll: true } : { type: 'cms:builder:select', id: null, scroll: false })
+    panel?.send(path ? { type: 'cms:builder:select', id: path[path.length - 1]!, path, scroll: true, ...unfilledAt(path) } : { type: 'cms:builder:select', id: null, scroll: false })
   }
 
   // ── the history (one per editor; the steps name the field they belong to) ──
@@ -347,11 +369,17 @@ function createBridge(deps: CmsBuilderDeps): CmsBuilder {
   function editEntry(entity: string, id: string | null, field?: string | null) {
     entryRequest.value = { entity, id, field: field ?? null, at: Date.now() }
   }
+  let ownForm: CmsBuilderOwn | null = null
+  const ownOf = (entity: string, id: string | null) => (ownForm && ownForm.entity === entity && ownForm.id === id ? ownForm : null)
   return {
     lists, selected, selectedPath, selection, openPath, labels, kinds, select, history, fieldRequest, focusPanel,
     typing, selectedBy, send: (message) => panel?.send(message),
     panel: panelOn, focused, locale: deps.locale, cardEntry, cardTry, sources, entities, entryRequest, editEntry, pending, box, closeBox,
     closeEntry() { entryRequest.value = null },
+    own(handler) {
+      ownForm = handler
+      return () => { if (ownForm === handler) ownForm = null }
+    },
     entriesChanged, entryDone() { entriesChanged.value++ },
     refresh() { panel?.postNow() },
     register(list) {
@@ -367,7 +395,10 @@ function createBridge(deps: CmsBuilderDeps): CmsBuilder {
       if (selectedPath.value?.join('/') === path.join('/')) return
       selectedBy.value = 'admin'
       selectedPath.value = path
-      panel?.send({ type: 'cms:builder:select', id: path[path.length - 1]!, path, scroll: true })
+      // After the form's value has the block (one just added is in it from the next tick), for what it lacks.
+      void nextTick(() => {
+        if (selectedPath.value === path) panel?.send({ type: 'cms:builder:select', id: path[path.length - 1]!, path, scroll: true, ...unfilledAt(path) })
+      })
     },
     open(path) {
       openPath.value = { path, at: Date.now() }
@@ -420,6 +451,13 @@ function createBridge(deps: CmsBuilderDeps): CmsBuilder {
         return
       }
       if (message.type === 'cms:builder:entry-text') {
+        // The editor's own entry, shown outside the page's blocks: its form takes the text.
+        const own = ownOf(message.entity, message.id)
+        if (own) {
+          own.apply(message.at, message.value)
+          if (message.end) changed()
+          return
+        }
         pending.text(message.entity, message.id, message.at, message.value, message.end === true)
         return
       }
@@ -440,6 +478,11 @@ function createBridge(deps: CmsBuilderDeps): CmsBuilder {
         box.value = null
         if (message.open) {
           window.open(cmsBuilderEntryAddress(message.entity, message.id, !!entities.value[message.entity]?.global), '_blank', 'noopener')
+          return
+        }
+        const own = ownOf(message.entity, message.id)
+        if (own) {
+          if (message.field) own.focus(message.field)
           return
         }
         editEntry(message.entity, message.id, message.field ?? null)

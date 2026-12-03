@@ -47,6 +47,9 @@ export const cmsBuilderDraft: { data: unknown; listeners: Set<(data: unknown) =>
  * typed in must not be drawn anew under the cursor. A refetch asked for meanwhile is `missed`, and
  * `refresh` makes it once the typing has ended.
  */
+/** Called after each time the preview loaded its content again (since the client designs' round). */
+export const cmsBuilderRefreshed = new Set<() => void>()
+
 export const cmsBuilderHold: { count: number; missed: boolean; refresh: () => Promise<unknown> } = { count: 0, missed: false, refresh: async () => {} }
 
 /**

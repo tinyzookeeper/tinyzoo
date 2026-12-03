@@ -860,6 +860,8 @@ function entityGraph(e: CmsEntity, locales: LocalesDef | null) {
     notices: [] as { icon?: string; key: string; params?: Record<string, string | number> }[],
     plugin: null as string | null,
     singleton: !!e.singleton,
+    // On the public content API (/api/content/…): the editor in the preview loads what the site may show.
+    content: !!e.content?.public,
     publish: e.publish,
     // The preview address per language, prefix included ({ cs: '/aktuality/:slug', en: '/en/news/:slug' }).
     previewPaths: prefixedTemplates(e.publish?.preview ?? e.admin?.preview, locales),

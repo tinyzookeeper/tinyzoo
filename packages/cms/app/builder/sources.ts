@@ -15,7 +15,8 @@
 // child components, say which answers it uses, also when it shows nothing of them now (no notice valid
 // today). An answer is told by its content: the same JSON as an answer the page kept.
 import type { ComponentInternalInstance, VNode } from 'vue'
-import { cmsContentEntries, cmsContentRequest, cmsContentWithPreview, type CmsSourceRecord } from '../../shared/builder-sources'
+import { cmsContentEntries, type CmsSourceRecord } from '../../shared/builder-sources'
+import { cmsPreviewFetch, installPreviewFetch } from './fetch'
 import { cmsBuilderHold } from './state'
 
 /** Everything the page loaded of each collection and global, by its name. */
@@ -52,21 +53,44 @@ export function recordCmsContent(nuxtApp: unknown) {
   if (installed || typeof window === 'undefined') return
   installed = true
   app = nuxtApp as typeof app
-  const original = window.fetch
-  const origin = location.origin
-  window.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    const method = (init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase()
-    const request = method === 'GET' ? cmsContentRequest(url, origin) : null
-    if (!request) return original.call(this, input, init)
-    const asked = cmsContentWithPreview(url, origin)
-    const next = typeof input === 'string' ? asked : input instanceof URL ? new URL(asked, origin) : new Request(new URL(asked, origin), input)
-    return original.call(this, next, init).then((res) => {
-      if (res.ok) res.clone().json().then((body) => keep(request, body), () => {})
-      return res
-    })
-  } as typeof window.fetch
+  // The plugin wrapped the window's fetch before the site's code ran (builder/fetch.ts); a page opened some
+  // other way gets it now.
+  installPreviewFetch()
+  cmsPreviewFetch.hear = (request, res) => { res.json().then((body) => keep(request, body), () => {}) }
   void cmsBuilderHold.refresh()
+}
+
+/**
+ * Load what the site may show of every collection and global the editor knows, once the tools are on (and
+ * again after a change waits in the editor). A site that loaded its content on the server only, or keeps a
+ * copy of it that it never loads again in the browser (in its own state), still has its texts found in the
+ * page: the header's phone number, a menu, a footer's address. At most the first 100 entries of a
+ * collection, as the content API gives them; one that is not public answers 404 and is left out.
+ */
+let loading: Promise<void> | null = null
+let loadAgain = false
+export function loadCmsSources(entities: Record<string, { global?: boolean; site?: false }>): Promise<void> {
+  if (loading) {
+    loadAgain = true
+    return loading
+  }
+  const fetcher = window.fetch
+  loading = (async () => {
+    const names = Object.entries(entities).filter(([, info]) => info.site !== false)
+    for (let i = 0; i < names.length; i += 4) {
+      await Promise.all(names.slice(i, i + 4).map(([name, info]) => {
+        const url = info.global ? `/api/content/_global/${encodeURIComponent(name)}` : `/api/content/${encodeURIComponent(name)}?limit=100`
+        return fetcher(url, { headers: { accept: 'application/json' } }).then((res) => res.body?.cancel(), () => {})
+      }))
+    }
+  })().finally(() => {
+    loading = null
+    if (loadAgain) {
+      loadAgain = false
+      void loadCmsSources(entities)
+    }
+  })
+  return loading
 }
 
 // ── which block loads what ──

@@ -246,6 +246,7 @@ export default {
     previewDesktop: 'Šířka počítače',
     previewPhone: 'Šířka telefonu',
     previewReload: 'Znovu načíst náhled',
+    previewClose: 'Zavřít náhled',
     scheduled: 'Naplánováno',
     schedule: 'Naplánovat',
     scheduledFor: 'Zveřejní se {date}',
@@ -852,6 +853,7 @@ export default {
   blocks: {
     add: 'Přidat blok',
     insertHere: 'Vložit blok sem',
+    addBelow: 'Přidat blok pod',
     pickerTitle: 'Přidat blok',
     search: 'Hledat bloky…',
     noMatch: 'Žádný blok neodpovídá.',
@@ -1068,7 +1070,7 @@ export default {
   builderSources: {
     title: 'Obsah odjinud',
     fromCollection: 'Tato sekce ukazuje záznamy ze sekce {name}.',
-    fromGlobal: 'Tato sekce ukazuje obsah z nastavení {name}.',
+    fromGlobal: 'Tato sekce ukazuje obsah z „{name}“.',
     nothingNow: 'Teď se nezobrazuje žádný záznam.',
     notOneByOne: 'Jednotlivé záznamy tu nejdou vybrat.',
     add: 'Přidat záznam',
@@ -1080,6 +1082,10 @@ export default {
     newEntry: 'Nový záznam',
     savedHidden: 'Uloženo. V této sekci se teď nezobrazuje.',
     sheetHint: 'Co napíšete, se hned ukáže v náhledu.',
+    design: 'Tento text je součástí designu webu, tady ho změnit nejde.',
+    designWhere: 'Změní ho ten, kdo web vytvořil (část {name}).',
+    notDrawn: 'Tuhle část design stránky nekreslí, na webu se neukáže. Ve formuláři zůstává.',
+    notFilled: 'Na stránce se ukáže, až vyplníte: {fields}.',
   },
   builderPending: {
     shared: 'Změna se projeví všude, kde se to zobrazuje.',

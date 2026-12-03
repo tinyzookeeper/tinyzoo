@@ -2,8 +2,8 @@
 // ?preview), the page refetches its content whenever the editor types: the admin has
 // already handed the unsaved values to the server, and the content API lays them over
 // the entry for that editor's ?preview requests (server/utils/cmsPreviewDraft.ts).
-// Any page that loads its content through the content API with ?preview updates
-// without code of its own; scroll position and page state stay as they are.
+// Any page that loads its content through the content API updates without code of its own (each of
+// its requests asks for ?preview); scroll position and page state stay as they are.
 //
 // The editor in the preview (NUXT_CMS_BUILDER=on) starts here too: only when the admin sends
 // `cms:builder:on` does the page load its overlay (builder/overlay.ts) and mark its blocks, and
@@ -11,12 +11,17 @@
 //
 // A site that renders from something else can listen too: the message is
 // { type: 'cms:preview', entity, id, locale, data } with the form's values.
+import { nextTick } from 'vue'
 import { cmsBuilderNames, isCmsBuilderToPage, type CmsBuilderToAdmin } from '../../shared/builder'
-import { cmsBuilderDraft, cmsBuilderHold, cmsBuilderOn, cmsBuilderWords } from '../builder/state'
+import { cmsBuilderDraft, cmsBuilderHold, cmsBuilderOn, cmsBuilderRefreshed, cmsBuilderWords } from '../builder/state'
+import { installPreviewFetch } from '../builder/fetch'
 
 export default defineNuxtPlugin((nuxtApp) => {
   if (window.parent === window) return
   if (!new URLSearchParams(location.search).has('preview')) return
+  // Every request of the content API asks for the preview from here on, also one made by a client that
+  // keeps the fetch it found when it was made (builder/fetch.ts).
+  installPreviewFetch()
   let timer: ReturnType<typeof setTimeout> | undefined
   // The admin may answer `ready` while the page is still hydrating: the switch (and what a site draws
   // with useCmsEditing()) turns on only once the page matches what the server drew.
@@ -50,11 +55,19 @@ export default defineNuxtPlugin((nuxtApp) => {
       return
     }
     clearTimeout(timer)
-    timer = setTimeout(() => { refreshNuxtData() }, 30)
+    timer = setTimeout(() => { void refresh() }, 30)
+  })
+  const refresh = () => refreshNuxtData().finally(() => {
+    for (const listener of [...cmsBuilderRefreshed]) listener()
+    // A design that sets up new elements when a page has finished (a scroll reveal that keeps a section
+    // hidden until it has seen it) is told so after the preview drew the form's changes: a section added,
+    // copied or brought back by an undo would stay hidden otherwise. Outside a navigation nothing else
+    // waits for this hook.
+    void nextTick(() => nuxtApp.callHook('page:finish'))
   })
   cmsBuilderHold.refresh = () => {
     clearTimeout(timer)
-    return refreshNuxtData()
+    return refresh()
   }
   // The admin cannot tell when this listener exists (the frame's load event can come first).
   window.parent.postMessage({ type: 'cms:builder:ready' } satisfies CmsBuilderToAdmin, location.origin)

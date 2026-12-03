@@ -246,6 +246,7 @@ export default {
     previewDesktop: 'Desktopbreite',
     previewPhone: 'Smartphonebreite',
     previewReload: 'Vorschau neu laden',
+    previewClose: 'Vorschau schließen',
     scheduled: 'Geplant',
     schedule: 'Planen',
     scheduledFor: 'Wird am {date} veröffentlicht',
@@ -852,6 +853,7 @@ export default {
   blocks: {
     add: 'Block hinzufügen',
     insertHere: 'Hier einen Block einfügen',
+    addBelow: 'Block darunter hinzufügen',
     pickerTitle: 'Block hinzufügen',
     search: 'Blöcke suchen…',
     noMatch: 'Kein passender Block.',
@@ -1021,6 +1023,10 @@ export default {
     newEntry: 'Neuer Eintrag',
     savedHidden: 'Gespeichert. In diesem Abschnitt wird es gerade nicht angezeigt.',
     sheetHint: 'Was Sie tippen, erscheint sofort in der Vorschau.',
+    design: 'Dieser Text gehört zum Design der Website und lässt sich hier nicht ändern.',
+    designWhere: 'Ändern kann ihn, wer die Website gebaut hat (Teil {name}).',
+    notDrawn: 'Das Design dieser Seite zeigt diesen Teil nicht, auf der Website erscheint er nicht. Er bleibt im Formular.',
+    notFilled: 'Auf der Seite erscheint es, sobald Sie ausfüllen: {fields}.',
   },
   builderPending: {
     shared: 'Die Änderung gilt überall, wo das steht.',

@@ -247,6 +247,7 @@ export default {
     previewDesktop: 'Desktop width',
     previewPhone: 'Phone width',
     previewReload: 'Reload preview',
+    previewClose: 'Close the preview',
     scheduled: 'Scheduled',
     schedule: 'Schedule',
     scheduledFor: 'Goes live {date}',
@@ -854,6 +855,7 @@ export default {
   blocks: {
     add: 'Add block',
     insertHere: 'Insert a block here',
+    addBelow: 'Add a block below',
     pickerTitle: 'Add a block',
     search: 'Search blocks…',
     noMatch: 'No block matches.',
@@ -1023,6 +1025,10 @@ export default {
     newEntry: 'New entry',
     savedHidden: 'Saved. It does not show in this section now.',
     sheetHint: 'What you type shows in the preview at once.',
+    design: 'This text is part of the website’s design and cannot be changed here.',
+    designWhere: 'Whoever built the website can change it (part {name}).',
+    notDrawn: 'This page’s design does not draw this part, so it will not show on the website. It is kept in the form.',
+    notFilled: 'It shows on the page once you fill in: {fields}.',
   },
   builderPending: {
     shared: 'The change shows everywhere this appears.',

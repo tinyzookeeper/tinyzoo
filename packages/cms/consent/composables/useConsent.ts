@@ -45,7 +45,9 @@ export function useConsent(): CmsConsentApi {
     return stop
   }
   // The runtime only starts outside the admin, in the browser: `ready` covers both.
-  const bannerVisible = computed(() => state.value.ready && !!state.value.config && state.value.choice === null)
+  // Not in the admin's preview of the page (a frame with ?preview): the banner would cover the page being edited.
+  const inPreview = import.meta.client && window.parent !== window && new URLSearchParams(location.search).has('preview')
+  const bannerVisible = computed(() => !inPreview && state.value.ready && !!state.value.config && state.value.choice === null)
   const settingsOpen = computed(() => state.value.settingsOpen)
   const texts = computed<CmsConsentTexts>(() => state.value.config?.texts ?? NO_TEXTS)
   const categories = computed<CmsConsentCategory[]>(() => (state.value.config?.categories ?? []).map((c) => ({
