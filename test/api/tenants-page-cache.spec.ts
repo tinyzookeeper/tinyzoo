@@ -26,6 +26,17 @@ beforeAll(async () => {
     expect((await admin.put('/api/cms/_singleton/siteSettings', { siteName: `Site ${word}`, tagline: `Tagline ${word}` })).status).toBe(200)
   }
   postId = (await siteQuery(t.a, `select id from post where slug = 'shared-post'`))[0].id
+  // Just after a start the scheduler reports the entries that went live meanwhile, and every report
+  // makes a site's kept pages stale (as any change does). Wait until it has had its say: a page of
+  // each site is kept twice in a row, a moment apart.
+  for (const site of [t.a, t.b]) {
+    await until(`${site.id}'s pages to be kept`, async () => {
+      await page(site.url, '/kontakt')
+      const first = cacheOf(await page(site.url, '/kontakt'))
+      await new Promise((r) => setTimeout(r, 1500))
+      return [first, cacheOf(await page(site.url, '/kontakt'))]
+    }, (seen) => seen.every((x) => x === 'hit'), 30_000)
+  }
 }, 180_000)
 afterAll(async () => {
   try { expectNoSiteErrors(t) }
