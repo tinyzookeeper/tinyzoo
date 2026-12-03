@@ -38,6 +38,25 @@ export function mayFetchAsset(pathname: string, design: string, baseURL: string,
   return assetAllowed(assetOwnersOfBuild() ?? undefined, pathname, design, baseURL, import.meta.dev ? undefined : assetsDir)
 }
 
+type FontFileReader = (event: any, font: { src?: string, localPath?: string } & Record<string, any>) => Promise<unknown>
+
+/**
+ * nuxt-og-image's font reader (`resolve(event, font)`), which skips a file the request's site may not
+ * read: it answers nothing, as nuxt-og-image's reader does for a file it cannot use, instead of asking
+ * the app for it twice (its own address, then in-process) and getting 404 both times. The same rule as
+ * the static handler's (guardStatic), so a file is skipped only where it would answer 404.
+ */
+export function guardOgFontFiles(read: FontFileReader): FontFileReader {
+  return (event, font) => {
+    const path = font?.src || font?.localPath
+    if (typeof path === 'string' && path) {
+      const app = useRuntimeConfig(event).app as { baseURL?: string, buildAssetsDir?: string } | undefined
+      if (!mayFetchAsset(path, enclosureDesignOf(event), String(app?.baseURL || '/'), String(app?.buildAssetsDir || '/_nuxt/'))) return Promise.resolve(null)
+    }
+    return read(event, font)
+  }
+}
+
 /** Nitro's static handler, answering 404 (as for any file under the build's assets that is not there) for a file the request's site may not read. */
 export function guardStatic(handler: EventHandler): EventHandler {
   return eventHandler((event) => {
