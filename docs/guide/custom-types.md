@@ -22,12 +22,51 @@ Administrators then find *Content types* under *Settings*. What they make there:
 - A type is named `custom_` and a key made from its first label: `custom_course`. People see labels only.
 - Each type is a real table in the site's database, `custom_course`.
 - The admin shows its list and its form. The content API serves it at `/api/content/custom_course`, like any collection.
-- A type can have a page per entry (`/courses/<slug>`), drafts and publishing, and a field that points at one of your code-first collections.
+- A type can have a page per entry (`/courses/<slug>`) when the design draws one (see [Pages of an entry](#pages-of-an-entry)), drafts and publishing, and a field that points at one of your code-first collections.
 - A site can have 12 such types, with 30 fields each.
 
 Removing a type or a field hides it, with its content. It can be restored at any time. Only an administrator deletes it for good, by hand.
 
 The types in `cms.config.ts` stay as they are. Nobody can change them in the admin.
+
+## Pages of an entry
+
+A type made in the admin gets a page per entry only when the design can draw it. tinyzoo takes the design's blocks as the sign: a design whose pages offer the generic blocks (`customTypeBlocks()`) gets types with pages.
+
+```ts
+export const Page = definePages({ blocks: { hero, text, ...customTypeBlocks() } })
+```
+
+Such a design must also draw the entry page itself: a catch-all page that leads `/<prefix>/<slug>` to the entry. The hosted templates do it in `templates/kit/app/pages/[...slug].vue`. Without it, the sitemap and the search list addresses that answer 404.
+
+On a design without the generic blocks:
+
+- A type is made without pages. The admin says so in the dialog and does not ask for an address.
+- Its entries have no address. The sitemap, the site search, the Markdown copies and `llms.txt` leave them out.
+- The content API still serves them, `/api/content/custom_course`. The site's own code can show them anywhere.
+
+## What the database needs
+
+A change of structure runs as one transaction on the site's database: new tables, columns and choice types, the new model, and the record of who changed it. If any statement fails, nothing of the change stays.
+
+The site's database user needs:
+
+- the right to create in the schema `public`
+- to own the `custom_` tables and their choice types (it does, when it made them)
+
+Without the first, the administrator reads that content types cannot be changed now, and the server log says which right is missing. Nothing else of the site stops.
+
+What the administrator reads, instead of a server error:
+
+| Situation | Answer |
+|---|---|
+| Another change of the same site is running | After at most 10 seconds: busy, try again |
+| A statement runs into the pool's statement limit (`NUXT_CMS_TENANCY_STATEMENT_SECONDS`) | Busy, try again |
+| The database already has a table or type of that name, made outside the content types | The name, and to pick another one |
+| A type's table was removed from the database by hand | The type is left out of the admin, the content API and the search, and the server log says so. The other types work |
+| A field made required while some entries have no value | How many, and the first five of them to open and fill in |
+
+A type or a field that is removed keeps its table or column until an administrator deletes it for good. What holds nothing is deleted an hour after it is removed.
 
 ## The model file
 
@@ -94,7 +133,7 @@ tinyzoo model push             # asks, then sends
 
 A type or a field you take out of the file is hidden on the site, with its content. It can be restored in the admin.
 
-Some things cannot be changed after they are made: a type's name, a field's key and kind, a relation's target, the address of a type's pages. Add a new field or type instead.
+Some things cannot be changed after they are made: a type's name, a field's key and kind, a relation's target, the address of a type's pages. Add a new field or type instead. The values of the old field are not copied across: an administrator types them again, or you copy them with the content API.
 
 ## The lock
 
@@ -163,5 +202,7 @@ Set `TINYZOO_MODEL_URL` and `TINYZOO_TOKEN` in the CI's secrets. In CI the addre
 
 - Access tokens need tinyzoo's own sign-in and the MCP server switched on (`cms.mcp`, on by default).
 - A custom field may point at a code-first collection. Removing that collection in a later release fails on the custom table. `tinyzoo model check` names it before the deploy.
-- `tinyzoo export` and `import` refuse a site with custom types. `tinyzoo backup` and `restore` copy them with the rest of the database.
+- `tinyzoo export` and `import` refuse a site with custom types, and so do `tinyzoo pull` and `push`: a push is refused before any file is sent. `tinyzoo backup` and `restore` copy them with the rest of the database.
+- In a shared app every site has its own types, tables and model. One site's types are never seen by another: not in the admin, the content API, the MCP tools, the search, the sitemap or the media library.
+- A field name every JavaScript object has (`constructor`, `toString`) is refused, and so is a label with a zero character or only invisible characters.
 - The lock covers code that registered. A program that never registered, and a change made in the database by hand, are not covered.
