@@ -346,6 +346,39 @@ describe('a site whose database cannot be reached fails at once, with 503', () =
     expect(() => gate.admit()).not.toThrow()
   })
 
+  it('a throw right after the gate let a try through gives the try back: the site is not stuck at 503', async () => {
+    const { createCmsDb, createCmsDatabaseGate } = await import('../../packages/cms/server/db/driver')
+    for (const where of ['beforeConnect', 'the pool\'s own connect'] as const) {
+      let now = 1_000
+      const gate = createCmsDatabaseGate({ downMs: 5_000, now: () => now })
+      const cap = capModel()
+      let boom = false
+      // A function that throws before it returns anything, not a rejected promise.
+      const room = ((pool: any) => {
+        if (boom && where === 'beforeConnect') throw new Error('thrown at once')
+        if (boom) return Promise.resolve({ pool: { cmsConnect: () => { throw new Error('thrown at once') } }, taken: () => {} })
+        return cap.room(pool)
+      }) as any
+      const db = createCmsDb('postgres://user:pw@nowhere.invalid/db', {}, { multiTenant: true, beforeConnect: room, gate })
+      const pool = (db as any).$client
+
+      FakeClient.refuse = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), { code: 'ECONNREFUSED' })
+      await pool.connect().catch(() => {})
+      expect(gate.down()).toBe(true)
+      FakeClient.refuse = null
+
+      // The window is over: the next caller is let through, and what it ran into is not the database's doing.
+      now += 5_001
+      boom = true
+      await expect(pool.connect(), where).rejects.toThrow('thrown at once')
+      boom = false
+      const client = await pool.connect()
+      expect(gate.down(), where).toBe(false)
+      client.release()
+      await pool.end()
+    }
+  })
+
   it('a statement cut off by its timeout, or a server shutting down, counts as away; a wrong query does not', async () => {
     const { cmsDatabaseUnavailable } = await import('../../packages/cms/server/db/driver')
     expect(cmsDatabaseUnavailable({ cause: { code: '57014', message: 'canceling statement due to statement timeout' } })).toBe(true)
