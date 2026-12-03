@@ -190,7 +190,7 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
         <h2 id="shared-apps" class="k-label mb-2 flex items-center gap-2">Shared apps <span class="k-count">{{ appNeeds.length }}</span></h2>
         <ul class="k-card divide-y divide-(--ui-border-muted)">
           <li v-for="n in appNeeds" :key="`${n.app}-${n.title}`" class="relative flex items-center gap-3 px-4 py-3">
-            <SiteAnimal :id="n.site.id" :state="n.site.state" :logo="n.site.logo" size="sm" />
+            <AppTile :state="n.tone === 'error' ? 'down' : 'up'" />
             <div class="min-w-0 flex-1">
               <NuxtLink :to="siteLink(n.site)" class="block truncate text-sm font-medium after:absolute after:inset-0" :class="n.tone === 'error' ? 'text-error' : 'text-highlighted'">{{ n.title }}</NuxtLink>
               <p class="truncate text-xs text-muted">{{ n.detail }}</p>
