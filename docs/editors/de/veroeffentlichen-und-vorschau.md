@@ -37,7 +37,7 @@ Wählen Sie **Planen**, geben Sie Tag und Uhrzeit ein und bestätigen Sie. Der E
 
 Die Uhrzeit geben Sie in der Zeitzone ein, die für die Website eingestellt ist (meist mitteleuropäische Zeit).
 
-Den geplanten Termin können Sie ändern: Öffnen Sie den Eintrag, ändern Sie das **Veröffentlichungsdatum** und klicken Sie auf **Änderungen speichern**. Möchten Sie ihn dagegen sofort online stellen, öffnen Sie **Veröffentlichen…** und wählen Sie **Sofort**.
+Den geplanten Termin können Sie ändern: Öffnen Sie den Eintrag, ändern Sie das **Veröffentlichungsdatum** und klicken Sie auf **Speichern**. Möchten Sie ihn dagegen sofort online stellen, öffnen Sie **Veröffentlichen…** und wählen Sie **Sofort**.
 
 ## Von der Website nehmen
 
@@ -48,7 +48,7 @@ Wenn Sie etwas vorübergehend von der Website entfernen möchten:
 
 Zurück auf die Website bringen Sie ihn mit **Veröffentlichen…**. Es wird nichts gelöscht.
 
-Wenn Sie einen schon veröffentlichten Eintrag bearbeiten, klicken Sie auf **Aktualisieren**. Die Änderung ist sofort auf der Website. Ein weiterer Schritt ist nicht nötig.
+Wenn Sie einen schon veröffentlichten Eintrag bearbeiten, klicken Sie auf **Speichern**. Die Änderung ist sofort auf der Website. Ein weiterer Schritt ist nicht nötig. Solange Sie nichts ändern, lässt sich **Speichern** nicht drücken. Und wenn Sie Ihre Änderungen mit **Rückgängig** bis zur gespeicherten Version zurücknehmen, steht in der oberen Leiste **Keine Änderungen**.
 
 ## Eine Übersetzung veröffentlichen
 
@@ -75,7 +75,8 @@ Die Vorschau zeigt, wie die Seite für Besucher aussehen wird, und zwar **schon 
 - Bei Seiten, die aus Blöcken bestehen, steht die Vorschau **neben dem Formular**. Sie ändert sich, während Sie schreiben. Was Sie dort sehen, geht nicht auf die Website, nur Sie sehen es, und es verschwindet, wenn Sie den Editor schließen.
 - Die Schaltflächen **Desktopbreite** und **Smartphonebreite** schalten um, wie breit der Bildschirm in der Vorschau ist. Die Smartphone-Ansicht eignet sich gut, um zu prüfen, ob der Text seltsam umbricht.
 - **Vorschau neu laden** hilft, wenn die Vorschau nicht zu stimmen scheint.
-- Bei anderen Inhaltsarten gibt es oben die Schaltfläche **Vorschau**. Sie öffnet den Entwurf auf der Website (die Website kennzeichnet ihn meist als Entwurfsvorschau).
+- Bei anderen Inhaltsarten gibt es oben die Schaltfläche **Vorschau**. Sie öffnet den Entwurf auf der Website (die Website kennzeichnet ihn meist als Entwurfsvorschau). Auf dem Smartphone steht **Vorschau** in der oberen Leiste neben **Speichern** und öffnet die Seite im Vollbild.
+- Einstellungen für die ganze Website (etwa **Website-Einstellungen** oder **Navigation**) zeigen in der Vorschau die Seite, die die Website dafür hat, sonst die Startseite. In deren Kopf- und Fußbereich sind die meisten Einstellungen zu sehen.
 - Sobald der Eintrag online ist, finden Sie unter **Weitere Aktionen** die Schaltfläche **Auf der Website ansehen**. Sie öffnet die öffentliche Seite in einem neuen Tab.
 
 In der Vorschau kann die Meldung **Hier hat die Website noch keine Seite** erscheinen. Das heißt, dass Ihre Website für diese Inhaltsart noch keine Seite hat. Der Inhalt wird trotzdem gespeichert, die Seite auf der Website ergänzt der Entwickler. Und **Die Vorschau wurde nicht geladen** heißt, dass die Website gerade nicht antwortet. Versuchen Sie es gleich noch einmal.

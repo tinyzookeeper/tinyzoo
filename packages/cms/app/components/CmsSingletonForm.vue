@@ -222,7 +222,9 @@ async function saveOwn() {
     if (String((useAppConfig().cms as any)?.admin?.nameFrom ?? '').startsWith(`${props.entity}.`)) void refreshNuxtData('cms-admin-theme')
   }, t('editor.savedLive'))
 }
-defineShortcuts({ meta_s: { usingInput: true, handler: () => { if (!saving.value) save() } } })
+// Nothing changed since the last save: the save button waits (the first save of the global, or of a translation, can save it as it is).
+const canSave = computed(() => cmsCanSave({ unsaved: dirty.value || pendingCount.value > 0, neverSaved: !exists.value || (isTranslation.value && !available.value.includes(currentLocale.value ?? '')) }))
+defineShortcuts({ meta_s: { usingInput: true, handler: () => { if (!saving.value && canSave.value) save() } } })
 
 /** Since 2g, beside a page: a value changed in the page goes into this form (a field, or a field of an item of a list), as an edit made here. */
 function applyFromPage(at: string[], value: unknown) {
@@ -232,7 +234,6 @@ function applyFromPage(at: string[], value: unknown) {
   const next = at.length === 1 ? value : cmsValueSet(toRaw(state[key]), at.slice(1), value)
   if (next !== undefined) state[key] = next
 }
-// Beside a page (the sheet): what is typed shows in the page's preview at once, the sheet hears when it is saved.
 /** Bring a field into view and give it the keyboard, with a short ring (as the entry editor does). */
 function focusField(key: string) {
   const el = document.getElementById(`cms-field-${key}`)
@@ -244,6 +245,13 @@ function focusField(key: string) {
   el.classList.add('cms-flash')
   setTimeout(() => el.classList.remove('cms-flash'), 2000)
 }
+// The editor in the preview: this global's own text in the page beside it (its header, its footer: the home page
+// when its design names no page for it) is typed there into this form, not kept apart as another entry's change.
+watch([builder, () => data.value?.row?.id as string | undefined], ([bridge, id], _old, onCleanup) => {
+  if (!bridge || !id) return
+  onCleanup(bridge.own({ entity: props.entity, id, global: true, apply: applyFromPage, focus: focusField }))
+}, { immediate: true })
+// Beside a page (the sheet): what is typed shows in the page's preview at once, the sheet hears when it is saved.
 useCmsEmbeddedEditor({
   embedded, entity: computed(() => props.entity), id: computed(() => (data.value?.row?.id as string | undefined) ?? null),
   locale: computed(() => (isTranslation.value ? currentLocale.value : null)), body: () => form.body(), dirty, saving, version, title, focus: focusField,
@@ -263,13 +271,20 @@ useCmsEmbeddedEditor({
       <span v-if="readOnly" class="inline-flex items-center gap-1 text-sm text-muted mr-1"><UIcon name="i-lucide-lock" class="size-3.5" />{{ t('readOnly.badge') }}</span>
       <span v-else-if="dirty || pendingCount" class="max-md:hidden text-sm cms-unsaved mr-1">{{ t('editor.unsaved') }}</span>
       <CmsBuilderPending v-if="builder && !embedded" :page="{ dirty, label: title, title: '', icon: meta?.icon }" />
+      <!-- named on a phone too (round 2 of user testing: a phone's preview was the hardest thing to find) -->
       <UButton
-        v-if="previewUrl && !embedded" color="neutral" variant="outline" icon="i-lucide-eye"
-        :class="split ? 'bg-(--cms-nav-active)' : ''" :aria-pressed="split" :aria-label="t('editor.preview')" @click="togglePreview"
-      ><span class="max-sm:hidden">{{ t('editor.preview') }}</span></UButton>
+        v-if="previewUrl && !embedded" color="neutral" variant="outline"
+        :class="split ? 'bg-(--cms-nav-active)' : ''" :aria-pressed="wide ? split : undefined" @click="togglePreview"
+      >
+        <!-- the word without its eye on a phone, as in the entry editor -->
+        <template #leading><UIcon name="i-lucide-eye" class="size-5 shrink-0 max-md:hidden" /></template>
+        {{ t('editor.preview') }}
+      </UButton>
       <UTooltip v-if="!readOnly" :text="t('editor.shortcutSave')">
-        <UButton :loading="saving" @click="() => { save() }">
-          {{ isTranslation ? t('translation.save') : t('common.save') }}
+        <UButton :loading="saving" :disabled="!canSave" :aria-label="isTranslation ? t('translation.save') : undefined" @click="() => { save() }">
+          <!-- phones: "Save" alone, as in the entry editor (the bar has no room for "Save translation" next to the preview) -->
+          <template v-if="isTranslation"><span class="max-md:hidden">{{ t('translation.save') }}</span><span class="md:hidden">{{ t('common.save') }}</span></template>
+          <template v-else>{{ t('common.save') }}</template>
         </UButton>
       </UTooltip>
     </template>

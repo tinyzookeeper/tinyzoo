@@ -37,7 +37,7 @@ Vyberte **Naplánovat**, zadejte den a čas a potvrďte. Položka dostane stav *
 
 Čas se zadává v časovém pásmu, které má web nastavené (u nás zpravidla pražský čas).
 
-Naplánované datum můžete změnit: otevřete položku, upravte **Datum zveřejnění** a klikněte na **Uložit změny**. Chcete-li ji naopak dát na web hned, otevřete **Zveřejnit…** a vyberte **Hned teď**.
+Naplánované datum můžete změnit: otevřete položku, upravte **Datum zveřejnění** a klikněte na **Uložit**. Chcete-li ji naopak dát na web hned, otevřete **Zveřejnit…** a vyberte **Hned teď**.
 
 ## Stažení z webu
 
@@ -48,7 +48,7 @@ Když chcete něco z webu dočasně odstranit:
 
 Zpátky ji dostanete tlačítkem **Zveřejnit…**. Nic se nemaže.
 
-Když upravíte už zveřejněnou položku, klikněte na **Aktualizovat**. Změna je na webu hned. Žádný další krok už není.
+Když upravíte už zveřejněnou položku, klikněte na **Uložit**. Změna je na webu hned. Žádný další krok už není. Dokud nic nezměníte, **Uložit** nejde stisknout. A když změny vrátíte tlačítkem **Zpět** až k uložené verzi, horní lišta napíše **Bez změn**.
 
 ## Zveřejnění překladu
 
@@ -75,7 +75,8 @@ Náhled ukáže, jak bude stránka vypadat pro návštěvníky, a to **ještě p
 - U stránek poskládaných z bloků je náhled **vedle formuláře**. Mění se, jak píšete. Napsané se na web nedostává, vidíte to jen vy, a zmizí, když editor zavřete.
 - Tlačítko **Šířka počítače** a **Šířka telefonu** přepíná, jak široký displej si prohlížíte. Telefon je dobrý na kontrolu, jestli se text nelámá divně.
 - **Znovu načíst náhled** pomůže, když se zdá, že nesedí.
-- U jiných druhů obsahu je nahoře tlačítko **Náhled**. Otevře koncept na webu (web ho obvykle označí jako náhled konceptu).
+- U jiných druhů obsahu je nahoře tlačítko **Náhled**. Otevře koncept na webu (web ho obvykle označí jako náhled konceptu). Na telefonu je **Náhled** v horní liště vedle **Uložit** a otevře stránku přes celou obrazovku.
+- Nastavení celého webu (třeba **Nastavení webu** nebo **Navigace**) ukáže v náhledu stránku, kterou pro něj web má, a jinak úvodní stránku. V její hlavičce a patičce je většina nastavení vidět.
 - Jakmile je položka na webu, najdete v **Další akce** tlačítko **Zobrazit na webu**. Otevře veřejnou stránku v nové záložce.
 
 U náhledu se může objevit hláška **Na webu tu zatím žádná stránka není**. Znamená to, že váš web pro tenhle druh obsahu ještě nemá stránku. Obsah se uloží tak jako tak, stránku na web přidá vývojář. A **Náhled se nenačetl** znamená, že web chvíli neodpovídá. Zkuste to za chvíli znovu.
