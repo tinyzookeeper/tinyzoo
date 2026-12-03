@@ -1,7 +1,7 @@
 # Enclosures: many custom sites in one running app, each in its own repository
 
-Status: plan, 2026-11-30. Steps 1, 2 and 4 are built locally on `feat/enclosures` (section 10);
-nothing is released or deployed. It builds on the one app (`docs/one-app-plan.md`,
+Status: plan, 2026-11-30. Steps 1, 2 and 4 are built and released (section 10); Keeper's Map (section 6) is built
+on `feat/keeper-map`. It builds on the one app (`docs/one-app-plan.md`,
 `defineModels`, `templates/app`) and on multi-tenant mode (`docs/multi-tenant-plan.md`).
 
 ## 1. The idea in short
@@ -191,6 +191,138 @@ Keeper keeps watching sites as today (Watch). It gains:
   - Run actions need their own role and token right, and every action is logged with who did it.
   - This changes Keeper's rule "Keeper never changes a site"; it waits for his decision.
 
+**Built so far (branch `feat/keeper-map`):** the Map. Tables `hosts`, `host_builds`, `host_placements`,
+`host_actions` (migration 0013); the host list validator (`keeper/shared/hostList.ts`); matching sites by their
+status's `host` or by the enclosure's own list of addresses (`keeper/shared/placement.ts`); `/api/hosts`; the Map
+and an enclosure's page in the app; MCP `list_enclosures` and `get_enclosure`; builds are recorded over the API by
+whoever built them. For Run only the seam exists: the runner interface and an in-memory fake runner
+(`keeper/server/run/`), off (`NUXT_RUN_RUNNER` empty), called by nothing. Details: `keeper/README.md`.
+
+Choices made while building the Map (his to overturn):
+
+- An enclosure belongs to one workspace (ours), but its sites may be in any workspace (a client's). A person sees a
+  site in an enclosure only if they see the site; others count as "a site you do not see".
+- An enclosure's id is unique in the whole Keeper, since sites name it in their status. Fine for our own Keeper; a
+  hosted Keeper for others would need ids per workspace and matching by the site's own workspace.
+- Members see enclosures, guests do not. Owners and admins change them (the record only: nothing runs).
+- An address is on one enclosure's list at most. When the list and the site's own status disagree, the Map says so
+  and believes the site.
+
+### 6.1 Run, in detail
+
+Status: design only. Nothing below is built except the interface in `keeper/server/run/types.ts` and the fake runner.
+
+**The rule changes.** Today: "Keeper never changes a site." With Run: "Keeper never changes a site's content,
+settings or secrets. With Run switched on, an operator may build and deploy an enclosure and ask the account app to
+move a site to another enclosure." Run stays off unless `NUXT_RUN_RUNNER` names a runner.
+
+**Who may run.**
+
+- A new right, **operator**, a flag on a person's place in a workspace (`workspace_members.operator`). Only owners
+  and admins can hold it, and only an owner gives or takes it. Nobody is an operator by default, owners included.
+  A flag rather than a fifth role: roles say what someone sees; running is a separate risk on top.
+- Run actions: start or cancel a build, deploy a build, deploy a previous build, move a site. Editing a host list
+  stays with owners and admins: a list does nothing until a build starts.
+- Tokens: the scope gains `run` (read < write < run). A run token acts only where its maker is an operator, and
+  only while they are. The OAuth consent page offers "read, write and run" only to an operator.
+- MCP: no run tools in the first step. Later, if he wants them: `start_build`, `deploy_build`, `deploy_previous`,
+  for a run grant only, each answering with the action log line it wrote.
+
+**The action log.** `host_actions` (built) gets the kinds `build-start`, `build-cancel`, `deploy`,
+`deploy-previous`, `move-site`. Every line has who (person, and token if any), when, the enclosure (kept when it is
+deleted), the build number, the runner and its own reference, and the outcome: `ok`, `refused` (no right, Run off,
+the runner said busy) or `failed` (the runner's error, a sentence, never a token or a log dump). Lines are never
+changed or deleted. The enclosure's page shows them; the action that changed what is live is also e-mailed to the
+workspace's alert addresses.
+
+**The runner interface** (`keeper/server/run/types.ts`, with a contract test any adapter must pass,
+`test/unit/keeper-runner.spec.ts`):
+
+| Call | Does |
+|---|---|
+| `startBuild({ target, list, lockfile })` | starts a build of the list; the previous build's lockfile so only what the list changed moves; `busy` while one runs |
+| `build(ref)` | its state (`queued`, `building`, `built`, `failed`, `cancelled`), the versions resolved, the lockfile, the last 50 log lines |
+| `cancelBuild(ref)` | stops a queued or running build |
+| `deploy(target, buildRef)` | puts a built build live: the newest, or an older one again (deploy the previous build); `not-built` otherwise |
+| `deployment(ref)` | its state (`queued`, `rolling`, `live`, `failed`, `superseded`) |
+| `live(target)` | which build the target serves now |
+
+A target is the enclosure's slug and the runner's own name for the place (a Pushbase environment id, an SSH target's
+name). Keeper's side: `hosts` gets `runner`, `runner_ref` and `runner_token_enc` (encrypted with
+`NUXT_KEEPER_SECRET`, like site tokens; never shown again); `host_builds` gets `lockfile`. A task follows running
+jobs every 10 seconds while any runs (none otherwise), writes their state to `host_builds`, and sets the live build
+when a deployment reaches `live`. After a deploy Keeper checks every site of the enclosure at once and again for 10
+minutes; if any is down that was up before, the enclosure's page and an e-mail say so with **Deploy the previous
+build** first. No automatic rollback in the first step.
+
+**Pushbase adapter** (what Pushbase has today, section 7; nothing new asked of it):
+
+- One Pushbase project per enclosure, with environments `production` and `staging`. Production carries the wildcard
+  (`*.tinyzoo.site`) and the sites' own domains (many names per environment). Files: one storage service, a key
+  prefix per site. Attaching domains and storage links is the account app's job; Keeper's token cannot do it.
+- Keeper's Pushbase token is project-scoped with `project:read`, `deployment:create`, `deployment:rollback` and
+  `logs:read`, nothing else (no env vars, domains, services).
+- The build context is the generic app of 5.6 (`package.json`, `nuxt.config.ts`, `cms.config.ts`, `Dockerfile`,
+  lockfile), made by the engine as a library call (`hostContext(list, lockfile) → files`), so Keeper runs no shell.
+  The adapter tars it in memory and sends `POST /api/deployments/upload?environmentId=<staging>&preset=dockerfile`
+  with the bearer token. The deployment id is the build's reference.
+- Pushbase has no build without a rollout: a deployment is both. So **a build is a deployment to `staging`**
+  (which also proves the app starts), and **deploy** uploads the same context with the build's own lockfile to
+  `production`: the same versions, a second build of a few minutes. If Pushbase later offers to apply one
+  environment's image to another, deploy becomes that call. **Deploy the previous build** uses Pushbase's rollback
+  (it re-applies an earlier image without building) while that deployment still exists, else uploads the older
+  build's context and lockfile again.
+- States map as: `queued` → queued; `building`, `running` → building (on staging) or rolling (on production);
+  `success` → built or live; `failed` → failed; `canceled` → cancelled; `rolled_back` → superseded. A 429 is
+  waited out by its `Retry-After`.
+- The versions actually resolved: Pushbase's log does not carry them reliably. The built app should say them: the
+  status's `host` gains `build: { designs: { <id>: <version> }, tinyzoo }` (the engine thread's part); Keeper reads
+  it from the staging copy once the build succeeds.
+- Private design packages: Pushbase builds get no environment variables, so a registry token cannot reach the
+  build. Proposal: the adapter downloads the design tarballs itself with a read-only registry token (stored in
+  Keeper encrypted, never in the list) and puts them in the context as `file:` packages. No token is in the context
+  or the image. The other way: CI builds the context and uploads it; then Keeper only follows.
+
+**Docker over SSH adapter** (a sketch, for a server of our own):
+
+- Keeper connects with an SSH key of its own to a user whose `authorized_keys` forces one command
+  (`command="tinyzoo-runner",no-pty,no-port-forwarding`). `tinyzoo-runner` knows four verbs: `build` (the context as
+  a tar on stdin; answers a reference), `status <ref>`, `deploy <ref>`, `live`.
+- `build` runs `docker build` and tags `tz-<slug>:<number>`. `deploy` starts the new container, waits for
+  `/api/health/ready`, switches the reverse proxy (Caddy or Traefik), stops the old one. The previous build is the
+  older tag. Registry tokens live in that server's environment, never in Keeper.
+- Smaller surface than an HTTP agent, and plain tools only (rule 1).
+
+**Moving a site without the directory key.**
+
+- Keeper never reads or writes the site directory. It asks the account app: `POST <account>/api/placements` with a
+  credential the account app issued to this Keeper (placements only; stored encrypted), and
+  `{ site, host, design, idempotencyKey, by }` where `by` is the operator's e-mail for the account app's own log.
+- Before asking, Keeper checks that the target's live build carries the design. The account app checks that the site
+  exists, that the target is an enclosure it knows, and that the person may move it; then it changes the row's
+  `template` (the enclosure) and `model` (the design) and answers with the request's state.
+- The site keeps its database and its file prefix (decision 2), so on one platform a move is that row alone. The
+  enclosure picks the row up within a second. Keeper counts the move done when the site's own status names the new
+  enclosure, and logs `move-site` with both enclosures.
+- Moving to another platform (another database server or storage) is not a placement: it is the account app's
+  archive and import, done there.
+
+**Order, once he says yes:** (1) the operator flag, the `run` scope and the log kinds; (2) the runner columns, the
+token, the follower task and the buttons, with the fake runner; (3) the Pushbase adapter, proven by the contract test
+against a mocked Pushbase, then on a throwaway project with his word; (4) the placement API, account app first;
+(5) a first live enclosure (section 8, step 6).
+
+**Waiting for him:**
+
+1. Run at all, and the rule's new wording above.
+2. Operator as a flag on owners and admins (proposal), or a fifth role.
+3. No run tools in MCP at first (proposal), or with a `run` grant from the start.
+4. Pushbase: build on `staging` and build again for `production` (proposal, nothing new on Pushbase), or ask
+   Pushbase for applying one environment's image to another.
+5. Private packages: Keeper downloads the tarballs with a read-only registry token (proposal), or CI makes the
+   context.
+6. No automatic rollback in the first step (proposal), only a loud "Deploy the previous build".
+
 ### 6.2 Watching sites in a shared app
 
 Keeper still watches each site of an enclosure as its own site: its address, its own status token
@@ -247,7 +379,7 @@ until ListenerSets are tried. Nothing new is needed on Pushbase for a first encl
 1. One enclosure or two to start (templates, clients). Proposal: two, grouped by how often their
    code changes.
 2. A site moving in keeps its current database (a database user of its own is added). Proposal: keep.
-3. Keeper gets Run (section 6).
+3. Keeper gets Run (section 6.1, with its own list of choices).
 4. Names: Enclosure and Map, or Hosts and Placement.
 5. Where our design packages live first. Proposal: the self-hosted GitLab's package registry, or
    tarballs for the pilot; nothing is tied to either.

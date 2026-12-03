@@ -4,8 +4,10 @@ import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm'
 import type { H3Event } from 'h3'
 import { z } from 'zod'
 import type { SiteDetail, SiteSummary } from '#keeper/types/keeper'
+import type { HostBuild, HostDetail, HostSummary } from '#keeper/types/hosts'
 import type { SiteLive, TrafficTotals } from '#keeper/types/traffic'
 import { megabytes, memoryHigh } from '#keeper/restarts'
+import { appMemory, groupByApp } from '#keeper/sharedApp'
 
 /**
  * Keeper's MCP server (server/routes/mcp.ts): the fleet for tools that speak MCP. One
@@ -21,6 +23,8 @@ const INSTRUCTIONS = `Keeper watches every tinyzoo site you look after: uptime e
 Start with fleet_summary for what needs attention. A restart without a deploy is a new instance of the site with the same build: a crash, the host stopping it for its memory, or the host moving it; Keeper cannot tell which, and says what memory was at before when it was near the limit. site_traffic tells how many people visit a site and where they come from, today live included; workspace_traffic adds up all the sites of a workspace (or every workspace). Sites are named by id, name or address in the other tools. Results are compact JSON; fields without a value are left out. Times are ISO 8601 (UTC). "behind" means the site runs an older tinyzoo than the newest release on npm.
 
 Sites live in workspaces (a company, or one client), and inside a workspace in teams (list_workspaces). Every tool answers for all the workspaces you are in; pass \`workspace\` (its name, address slug or id) for one. Owners and admins see every team of their workspace, members and guests only their teams. Guests only read.
+
+Enclosures: one running app can carry the designs of several sites (an enclosure). The Map knows each one's host list (tinyzoo version, designs and their versions), which sites run in it (a site says so in its status, or its address is on the enclosure's list), its builds and which one is live. list_enclosures shows them all with what needs a look; get_enclosure shows one in full. An enclosure is named by its id, its name or its uuid. Keeper reads enclosures only: it does not change, build or deploy them through MCP. A site in a shared app (\`app\` in the results) has its own status, token, content, sign-ins, errors and visits, but its memory, restarts and Node.js are the app's: fleet_summary lists a restart or high memory once per app with its sites, and \`appsDown\` when several sites of one app are down together (most likely the app, not each site).
 
 Writes (add_site, update_site, check_site, remove_site) need a write token, and a role that is not guest in the site's workspace.`
 
@@ -69,7 +73,7 @@ function workspaceRef(access: Access, ref: string | undefined): string | undefin
 
 async function loadFleet(access: Access, workspace?: string) {
   const rows = await loadSites(access, workspaceRef(access, workspace))
-  const [uptime, latest, traffic, restarts] = await Promise.all([uptimeFor(rows.map((r) => r.id)), latestKnown(rows), trafficGlances(rows), restartsFor(rows.map((r) => r.id))])
+  const [uptime, latest, traffic, restarts] = await Promise.all([uptimeFor(rows.map((r) => r.id)), latestKnown(rows), trafficGlances(rows), restartsFor(rows)])
   return { rows, latest, sites: rows.map((r) => summarize(r, uptime.get(r.id), latest, traffic.get(r.id) ?? null, restarts.get(r.id))) }
 }
 
@@ -94,6 +98,8 @@ function siteLine(s: SiteSummary) {
     noStatusToken: !s.hasToken || null,
     restarts24h: s.restarts24h || null,
     memPct: s.memory?.percent ?? null,
+    // A site in a shared app: its memory and restarts are the app's.
+    app: s.app?.id ?? null,
   }
 }
 
@@ -141,8 +147,8 @@ async function checksDay(siteId: string) {
 }
 
 /** Everything about one site: the full status, a summary of the day's checks and its incidents. */
-async function siteReport(site: SiteRow, detail?: SiteDetail) {
-  const d = detail ?? await siteDetail(site)
+async function siteReport(site: SiteRow, access: Access, detail?: SiteDetail) {
+  const d = detail ?? await siteDetail(site, access)
   return {
     site: {
       ...siteLine(d),
@@ -163,7 +169,8 @@ async function siteReport(site: SiteRow, detail?: SiteDetail) {
     restarts24h: d.restarts.map((r) => ({ at: r.at, memoryPeakMb: r.memoryPeak == null ? null : megabytes(r.memoryPeak), memoryLimitMb: r.memoryLimit == null ? null : megabytes(r.memoryLimit), hint: r.hint })),
     traffic: trafficLine(d),
     checks24h: await checksDay(site.id),
-    incidents: d.incidents.map((i) => ({ startedAt: i.startedAt, endedAt: i.endedAt, open: !i.endedAt || null, cause: i.cause })),
+    incidents: d.incidents.map((i) => ({ startedAt: i.startedAt, endedAt: i.endedAt, open: !i.endedAt || null, cause: i.cause, app: i.app, alsoDown: i.app ? i.alsoDown : undefined, alsoDownHidden: i.alsoDownHidden || undefined })),
+    app: d.app ? { id: d.app.id, sites: d.app.sites, note: 'This site runs in a shared app: its memory, restarts and Node.js are the app\'s, the same for every site in it.' } : null,
     status: d.status,
   }
 }
@@ -200,6 +207,54 @@ const totalsLine = (t: TrafficTotals) => ({
   bounceRatePct: t.visits ? Math.round((t.bounces * 1000) / t.visits) / 10 : null,
   avgVisitSeconds: t.visits ? Math.round(t.engagedMs / t.visits / 1000) : null,
 })
+
+// ── enclosures ─────────────────────────────────────────────────────────────────
+
+/** A build in a few words. */
+const buildLine = (b: HostBuild | null) => (b ? { number: b.number, state: b.state, finishedAt: b.finishedAt, deployedAt: b.deployedAt, tinyzoo: b.tinyzoo, error: b.error } : null)
+
+/** An enclosure for lists: its versions, designs, sites, builds and problems. */
+function enclosureLine(h: HostSummary) {
+  return {
+    id: h.slug,
+    name: h.name,
+    workspace: h.workspace.name,
+    tinyzoo: h.tinyzoo,
+    liveTinyzoo: h.liveTinyzoo,
+    designs: h.designs.map((d) => ({ id: d.id, package: d.package, version: d.version, liveVersion: d.liveVersion, sites: d.sites })),
+    sites: h.sites,
+    liveBuild: h.liveBuild ? { number: h.liveBuild.number, deployedAt: h.liveBuild.deployedAt, tinyzoo: h.liveBuild.tinyzoo } : null,
+    lastBuild: h.lastBuild ? { number: h.lastBuild.number, state: h.lastBuild.state, finishedAt: h.lastBuild.finishedAt } : null,
+    problems: h.problems || null,
+  }
+}
+
+/**
+ * The enclosure named by `ref`: its id (slug), its name (any case) or its uuid, among the ones this
+ * person sees. Several matches or none: an error saying which.
+ */
+async function findEnclosure(access: Access, ref: string, workspace?: string): Promise<{ ctx: HostContext; host: HostRow }> {
+  const ctx = await loadHostContext(access, workspaceRef(access, workspace))
+  const q = ref.trim().toLowerCase()
+  const choices = ctx.hosts.map((h) => `${h.name} (${h.slug})`).join(', ') || 'none'
+  const matches = ctx.hosts.filter((h) => h.slug === q || h.id === q).length
+    ? ctx.hosts.filter((h) => h.slug === q || h.id === q)
+    : ctx.hosts.filter((h) => h.name.toLowerCase() === q)
+  if (matches.length === 1) return { ctx, host: matches[0]! }
+  if (!matches.length) throw createError({ statusCode: 404, statusMessage: `No enclosure "${ref.trim()}". Yours: ${choices}.` })
+  throw createError({ statusCode: 409, statusMessage: `"${ref.trim()}" matches several enclosures: ${matches.map((h) => `${h.name} (${h.slug}, ${h.workspace.name})`).join(', ')}. Use the id and \`workspace\`.` })
+}
+
+/** One enclosure in full, for get_enclosure. */
+function enclosureReport(d: HostDetail) {
+  return {
+    enclosure: { ...enclosureLine(d), notes: d.notes, listUpdatedAt: d.listUpdatedAt, listUpdatedBy: d.listUpdatedBy },
+    list: d.list,
+    sites: d.placed.map((p) => ({ name: p.name, url: p.url, address: p.address, state: p.state, version: p.version, design: p.design, by: p.by, problems: p.problems.length ? p.problems : null, hidden: !p.name && p.siteId === null && !p.address ? true : null })),
+    builds: d.builds.slice(0, 10).map((b) => ({ ...buildLine(b), live: b.live || null, source: b.source, by: b.by, startedAt: b.startedAt, resolved: b.resolved })),
+    actions: d.actions.slice(0, 10).map((a) => ({ at: a.at, who: a.who, via: a.via, action: a.action, detail: a.detail, outcome: a.outcome === 'ok' ? null : a.outcome })),
+  }
+}
 
 // ── inputs ─────────────────────────────────────────────────────────────────────
 
@@ -292,15 +347,29 @@ export function createKeeperMcp(event: H3Event, access: Access): McpServer {
       latest,
       sites: sites.length,
       up: sites.filter((s) => s.state === 'up').length,
-      down: sites.filter((s) => s.state === 'down').map((s) => ({ ...ref(s), url: s.url, since: s.stateSince, cause: cause.get(s.id) })),
+      down: sites.filter((s) => s.state === 'down').map((s) => ({ ...ref(s), url: s.url, since: s.stateSince, cause: cause.get(s.id), app: s.app?.id })),
+      // Shared apps with several of their sites down at once: the app is down, not each site.
+      appsDown: groupByApp(sites.filter((s) => s.state === 'down'), (s) => s.app?.id).filter((g) => g.app).map((g) => ({
+        app: g.app, sitesInApp: g.items[0]!.app?.sites ?? undefined, sites: g.items.map((s) => s.name), since: g.items.map((s) => s.stateSince).filter(Boolean).sort()[0], cause: cause.get(g.items[0]!.id),
+      })),
       notCheckedYet: sites.filter((s) => s.state === 'unknown').map(ref),
       behind: sites.filter((s) => s.outdated).map((s) => ({ ...ref(s), version: s.version })),
       certificates: certs.map((s) => ({ ...ref(s), expiresAt: s.certExpiresAt, days: daysUntil(s.certExpiresAt) })),
       statusUnreadable: sites.filter((s) => s.statusError || !s.hasToken).map((s) => ({ ...ref(s), error: s.statusError ?? 'No status token set' })),
       serverErrors24h: sites.filter((s) => s.errors24h > 0).map((s) => ({ ...ref(s), errors: s.errors24h })),
       trafficDrops: sites.filter((s) => s.traffic?.drop).map((s) => ({ ...ref(s), since: s.traffic!.drop!.day, perDay: s.traffic!.drop!.perDay, usualPerDay: s.traffic!.drop!.baselinePerDay })),
-      restarts24h: sites.filter((s) => s.restarts24h > 0).map((s) => ({ ...ref(s), restarts: s.restarts24h, lastAt: s.lastRestart?.at, hint: s.lastRestart?.hint })),
-      memoryHigh: sites.filter((s) => memoryHigh(s.memory)).map((s) => ({ ...ref(s), ...memoryLine(s) })),
+      // A shared app's restart and memory are listed once for the app, with its sites.
+      restarts24h: groupByApp(sites.filter((s) => s.restarts24h > 0), (s) => s.app?.id, 1).map((g) => {
+        const s = g.items[0]!
+        const line = { restarts: Math.max(...g.items.map((x) => x.restarts24h)), lastAt: s.lastRestart?.at, hint: s.lastRestart?.hint }
+        return g.app ? { app: g.app, sites: g.items.map((x) => x.name), ...line } : { ...ref(s), ...line }
+      }),
+      memoryHigh: groupByApp(sites.filter((s) => memoryHigh(s.memory)), (s) => s.app?.id, 1).map((g) => {
+        const s = g.items[0]!
+        if (!g.app) return { ...ref(s), ...memoryLine(s) }
+        const m = appMemory(g.items.map((x) => x.memory))
+        return { app: g.app, sites: g.items.map((x) => x.name), ...memoryLine({ ...s, memory: m }) }
+      }),
     })
   }))
 
@@ -353,7 +422,36 @@ export function createKeeperMcp(event: H3Event, access: Access): McpServer {
     description: 'One site in full: its settings, the whole status the site reports (tinyzoo version, Node, database and migrations, collections with entry counts, accounts and sign-ins, media, webhooks, server errors, plugins), a summary of the last 24 hours of uptime checks (count, failures, uptime, average/p95/max response time, the last failure), its last 20 incidents, and its visits when it counts them (the last 7 complete days against the 7 before, any drop; site_traffic has more).',
     inputSchema: z.object({ site: siteRef, workspace: workspaceArg }),
     annotations: readOnlyHints,
-  }, ({ site, workspace }) => run(async () => ok(await siteReport(await findSite(access, site, workspace)))))
+  }, ({ site, workspace }) => run(async () => ok(await siteReport(await findSite(access, site, workspace), access))))
+
+  server.registerTool('list_enclosures', {
+    title: 'List enclosures',
+    description: 'The Map: every enclosure (one running app that carries the designs of several sites) you see, with its id, name, workspace, the tinyzoo version on its host list and the one live, its designs (package, version on the list, version live, how many sites each draws), its sites (total, up, down, and how many you do not see), its live and last build, and how many problems it has (a site naming another enclosure or a design the list lacks, an address Keeper does not watch, a list that differs from the live build). Also the sites that are in no enclosure (a count and up to 50 names) and sites naming an enclosure Keeper does not know. Guests see none.',
+    inputSchema: z.object({ workspace: workspaceArg }),
+    annotations: readOnlyHints,
+  }, ({ workspace }) => run(async () => {
+    const map = buildMap(await loadHostContext(access, workspaceRef(access, workspace)))
+    return ok({
+      latest: map.latest,
+      count: map.hosts.length,
+      enclosures: map.hosts.map(enclosureLine),
+      alone: { count: map.alone.length, sites: map.alone.slice(0, 50).map((s) => ({ name: s.name, workspace: s.workspace.name, url: s.url })) },
+      unknownEnclosures: map.alone.filter((s) => s.reportedHost).map((s) => ({ site: s.name, url: s.url, names: s.reportedHost })),
+    })
+  }))
+
+  server.registerTool('get_enclosure', {
+    title: 'Get an enclosure',
+    description: 'One enclosure in full: its summary, its host list (format tinyzoo-host: tinyzoo version, designs with package and version, registries), the sites in it (name, address, state, tinyzoo version, design, how Keeper knows it is there: its status or the enclosure\'s list of addresses, and problems), its last 10 builds (state, tinyzoo version and the versions resolved, which is live) and its last 10 changes (who, what). Name it by its id, its name or its uuid.',
+    inputSchema: z.object({
+      enclosure: z.string().min(1).max(200).describe('The enclosure: its id (the host list\'s `id`), its name, or its uuid (list_enclosures).'),
+      workspace: workspaceArg,
+    }),
+    annotations: readOnlyHints,
+  }, ({ enclosure, workspace }) => run(async () => {
+    const { ctx, host } = await findEnclosure(access, enclosure, workspace)
+    return ok(enclosureReport(await hostDetail(ctx, host)))
+  }))
 
   server.registerTool('site_traffic', {
     title: 'Site traffic',
@@ -485,7 +583,7 @@ export function createKeeperMcp(event: H3Event, access: Access): McpServer {
     const one = site ? await findSite(access, site, ws) : null
     const rows = await useDb().select({
       id: schema.incidents.id, siteId: schema.sites.id, name: schema.sites.name,
-      startedAt: schema.incidents.startedAt, endedAt: schema.incidents.endedAt, cause: schema.incidents.cause,
+      startedAt: schema.incidents.startedAt, endedAt: schema.incidents.endedAt, cause: schema.incidents.cause, app: schema.incidents.app,
     })
       .from(schema.incidents)
       .innerJoin(schema.sites, eq(schema.sites.id, schema.incidents.siteId))
@@ -508,6 +606,8 @@ export function createKeeperMcp(event: H3Event, access: Access): McpServer {
         minutes: Math.round(((r.endedAt?.getTime() ?? Date.now()) - r.startedAt.getTime()) / 60_000),
         open: !r.endedAt || null,
         cause: r.cause,
+        // The shared app the site ran in: incidents of its sites that start together are one outage of the app.
+        app: r.app ?? undefined,
       })),
     })
   }))
@@ -540,7 +640,7 @@ export function createKeeperMcp(event: H3Event, access: Access): McpServer {
       return fail(seen ? `${twin.name} already watches ${data.url}. Change it with update_site.` : `Keeper already watches ${data.url} in a workspace you are not in.`)
     }
     const id = await createSite(event, access, data, { wait: true })
-    return ok({ added: true, ...(await siteReport((await siteById(id))!)) })
+    return ok({ added: true, ...(await siteReport((await siteById(id))!, access)) })
   }))
 
   server.registerTool('update_site', {
@@ -577,7 +677,7 @@ export function createKeeperMcp(event: H3Event, access: Access): McpServer {
     if (denied) return denied
     const row = await findSite(access, site)
     writableSite(access, row)
-    return ok(await siteReport(row, await checkNow(row)))
+    return ok(await siteReport(row, access, await checkNow(row, access)))
   }))
 
   server.registerTool('remove_site', {

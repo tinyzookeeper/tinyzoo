@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { H3Event } from 'h3'
 import { z } from 'zod'
@@ -6,6 +6,7 @@ import type { SiteDetail, SiteRestart, SiteSummary } from '#keeper/types/keeper'
 import type { TrafficGlance } from '#keeper/types/traffic'
 import { logoRef, type LogoFit } from '#keeper/logo'
 import { memoryGlance, memoryHint } from '#keeper/restarts'
+import { sharedAppOf } from '#keeper/sharedApp'
 
 /** A site with where it lives: its workspace and team. */
 export type SiteRow = typeof schema.sites.$inferSelect & {
@@ -130,17 +131,41 @@ export async function resolveTeam(access: Access, teamId?: string, workspace?: s
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null)
 
-/** Restarts without a deploy in the last 24 hours, per site: how many, and the newest (with its memory hint). */
-export async function restartsFor(siteIds: string[]): Promise<Map<string, SiteRestart[]>> {
+/**
+ * Restarts without a deploy in the last 24 hours, per site: how many, and the newest (with its
+ * memory hint). A site in a shared app has the app's: every restart any of its sites saw (a site
+ * sees a restart only when its status is read between two of them), each once.
+ */
+export async function restartsFor(sites: Pick<SiteRow, 'id' | 'status'>[]): Promise<Map<string, SiteRestart[]>> {
   const out = new Map<string, SiteRestart[]>()
-  if (!siteIds.length) return out
+  if (!sites.length) return out
+  const appOf = new Map(sites.map((s) => [s.id, sharedAppOf(s.status)?.id ?? null]))
+  const apps = [...new Set([...appOf.values()].filter((a): a is string => !!a))]
+  const ids = sites.map((s) => s.id)
   const rows = await useDb().select().from(schema.siteRestarts)
-    .where(and(inArray(schema.siteRestarts.siteId, siteIds), gte(schema.siteRestarts.at, sql`now() - interval '24 hours'`)))
+    .where(and(
+      apps.length ? or(inArray(schema.siteRestarts.siteId, ids), inArray(schema.siteRestarts.app, apps)) : inArray(schema.siteRestarts.siteId, ids),
+      gte(schema.siteRestarts.at, sql`now() - interval '24 hours'`),
+    ))
     .orderBy(desc(schema.siteRestarts.at))
-  for (const r of rows) {
-    const list = out.get(r.siteId) ?? []
-    list.push({ at: r.at.toISOString(), memoryPeak: r.memoryPeak, memoryLimit: r.memoryLimit, hint: memoryHint(r.memoryPeak, r.memoryLimit) })
-    out.set(r.siteId, list)
+  for (const site of sites) {
+    const app = appOf.get(site.id)
+    const list: SiteRestart[] = []
+    const bySecond = new Map<number, SiteRestart>()
+    for (const r of rows) {
+      if (r.siteId !== site.id && (!app || r.app !== app)) continue
+      // One restart of the app is a row per site that saw it: once, with the fullest memory before it.
+      const key = Math.round(r.at.getTime() / 1000)
+      const seen = bySecond.get(key)
+      if (seen) {
+        if ((r.memoryPeak ?? 0) > (seen.memoryPeak ?? 0)) Object.assign(seen, { memoryPeak: r.memoryPeak, memoryLimit: r.memoryLimit, hint: memoryHint(r.memoryPeak, r.memoryLimit) })
+        continue
+      }
+      const one = { at: r.at.toISOString(), memoryPeak: r.memoryPeak, memoryLimit: r.memoryLimit, hint: memoryHint(r.memoryPeak, r.memoryLimit) }
+      bySecond.set(key, one)
+      list.push(one)
+    }
+    if (list.length) out.set(site.id, list)
   }
   return out
 }
@@ -177,6 +202,7 @@ export function summarize(site: SiteRow, uptime: { d1: number | null; d30: numbe
     restarts24h: restarts.length,
     lastRestart: restarts[0] ? { at: restarts[0].at, hint: restarts[0].hint } : null,
     memory: memoryGlance(s?.instance?.memory),
+    app: sharedAppOf(s),
   }
 }
 
@@ -188,7 +214,37 @@ export async function latestKnown(rows: SiteRow[]): Promise<string | null> {
   return fleet && compareVersions(fleet, npm) > 0 ? fleet : npm
 }
 
-export async function siteDetail(site: SiteRow): Promise<SiteDetail> {
+/**
+ * For each incident of a site in a shared app: the other sites of the app that went down within two
+ * minutes of it (the app was down, not the site alone), named when `access` sees them.
+ */
+async function downTogether(site: SiteRow, access: Pick<Access, 'memberships'> | null, list: { id: string; app: string | null; startedAt: Date }[]): Promise<Map<string, { names: string[]; hidden: number }>> {
+  const out = new Map<string, { names: string[]; hidden: number }>()
+  const withApp = list.filter((i) => i.app)
+  if (!withApp.length) return out
+  const apps = [...new Set(withApp.map((i) => i.app!))]
+  // Without a person (an e-mail, a task) no names: only how many.
+  const teams = access ? new Set(visibleTeamIds(access)) : null
+  const oldest = new Date(Math.min(...withApp.map((i) => i.startedAt.getTime())) - 2 * 60_000)
+  const others = await useDb().select({ startedAt: schema.incidents.startedAt, app: schema.incidents.app, siteId: schema.sites.id, name: schema.sites.name, workspaceId: schema.sites.workspaceId, teamId: schema.sites.teamId })
+    .from(schema.incidents).innerJoin(schema.sites, eq(schema.sites.id, schema.incidents.siteId))
+    .where(and(inArray(schema.incidents.app, apps), gte(schema.incidents.startedAt, oldest), sql`${schema.incidents.siteId} <> ${site.id}`))
+  for (const i of withApp) {
+    const near = others.filter((o) => o.app === i.app && Math.abs(o.startedAt.getTime() - i.startedAt.getTime()) <= 2 * 60_000)
+    if (!near.length) continue
+    const seen = new Map<string, string>()
+    const unseen = new Set<string>()
+    for (const o of near) {
+      if (teams?.has(o.teamId)) seen.set(o.siteId, o.name)
+      else unseen.add(o.siteId)
+    }
+    const hidden = unseen.size
+    out.set(i.id, { names: [...seen.values()].sort((a, b) => a.localeCompare(b)), hidden })
+  }
+  return out
+}
+
+export async function siteDetail(site: SiteRow, access: Pick<Access, 'memberships'> | null = null): Promise<SiteDetail> {
   const db = useDb()
   const [uptime, latest, traffic, checks, incidents, recent, [first], restarts] = await Promise.all([
     uptimeFor([site.id]),
@@ -203,10 +259,14 @@ export async function siteDetail(site: SiteRow): Promise<SiteDetail> {
       .where(and(eq(schema.incidents.siteId, site.id), sql`coalesce(${schema.incidents.endedAt}, now()) > now() - interval '30 days'`))
       .orderBy(desc(schema.incidents.startedAt)).limit(500),
     db.select({ at: sql<Date | string | null>`min(${schema.checks.at})` }).from(schema.checks).where(eq(schema.checks.siteId, site.id)),
-    restartsFor([site.id]),
+    restartsFor([site]),
   ])
   const own = restarts.get(site.id) ?? []
-  const incident = (i: typeof incidents[number]) => ({ id: i.id, startedAt: i.startedAt.toISOString(), endedAt: iso(i.endedAt), cause: i.cause })
+  const together = await downTogether(site, access, [...incidents, ...recent])
+  const incident = (i: typeof incidents[number]) => {
+    const t = together.get(i.id)
+    return { id: i.id, startedAt: i.startedAt.toISOString(), endedAt: iso(i.endedAt), cause: i.cause, app: t ? i.app : null, alsoDown: t?.names ?? [], alsoDownHidden: t?.hidden ?? 0 }
+  }
   return {
     ...summarize(site, uptime.get(site.id), latest, traffic.get(site.id) ?? null, own),
     repoUrl: site.repoUrl,
@@ -298,8 +358,8 @@ export async function removeSite(site: SiteRow): Promise<void> {
 }
 
 /** Check a site now (uptime and status; the certificate when it was never read), and answer with the fresh detail. */
-export async function checkNow(site: SiteRow): Promise<SiteDetail> {
+export async function checkNow(site: SiteRow, access: Pick<Access, 'memberships'> | null = null): Promise<SiteDetail> {
   await checkSite(site.id, { forceStatus: true, forceTraffic: true })
   if (!site.certCheckedAt) await checkCertificate(site)
-  return siteDetail((await siteById(site.id))!)
+  return siteDetail((await siteById(site.id))!, access)
 }

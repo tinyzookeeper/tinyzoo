@@ -21,10 +21,15 @@ export interface CmsStatus {
   tinyzoo: string
   /** The Node.js version (`process.version`), or null on a runtime without one. */
   node: string | null
-  /** The instance that answered: a site with several replicas has one of these per replica. */
+  /**
+   * The instance that answered: a site with several replicas has one of these per replica. For a
+   * site in a shared app (`host`), the app's process, the same for all its sites.
+   */
   instance: {
     /** When it started (ISO 8601). */
     startedAt: string
+    /** A random id the process makes when it starts (sites of one shared app report the same one); absent from an older tinyzoo. */
+    id?: string
     /** Its memory now, and the container's limit and peak; absent before tinyzoo 1.10. */
     memory?: CmsStatusMemory
   }
@@ -106,6 +111,18 @@ export interface CmsStatus {
   }
   /** The client's brand as the site's admin shows it (`cms.admin`); absent before tinyzoo 1.9. */
   brand?: CmsStatusBrand
+  /**
+   * The enclosure the site runs in and the design that draws it. Only in multi mode (a site in an
+   * enclosure, docs/enclosures-plan.md); absent for a site that runs alone or on an older tinyzoo.
+   */
+  host?: {
+    id: string
+    design: string
+    /** The enclosure's build the process runs, when its build named one. */
+    build?: string
+    /** How many sites the app serves, this one included; absent from an older tinyzoo. */
+    sites?: number
+  }
 }
 
 /** Memory of the instance that answered, in bytes. */

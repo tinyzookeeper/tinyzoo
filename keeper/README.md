@@ -48,6 +48,57 @@ What someone sees holds everywhere: the API, traffic, the MCP server and alert e
 
 **From clients to workspaces (0.10.0).** Migration 0008 turns each client of the old single workspace into a workspace of its own, with one team named after the client holding its sites. Each client's "also alert" addresses join its workspace's alert list (with the people who heard before). People join the client workspaces they could see (owners and admins all of them), viewers become guests, and existing tokens keep working.
 
+## Enclosures and the Map
+
+An **enclosure** is one running app that carries the designs of several sites. Each design draws one site or more. The idea is in [`docs/enclosures-plan.md`](../docs/enclosures-plan.md). Keeper only **shows** enclosures and keeps what is known about them. It does not build or deploy one yet: that part (*Run*, section 6.1 of the plan) is designed and waits for a decision.
+
+**The host list.** An enclosure has a host list, a small JSON document (format `tinyzoo-host`, version 1; section 5.6 of the plan):
+
+```json
+{
+  "format": "tinyzoo-host",
+  "version": 1,
+  "id": "clients",
+  "tinyzoo": "1.18.0",
+  "designs": [
+    { "id": "alpha", "package": "@acme/alpha-web", "version": "1.4.0" },
+    { "id": "beta", "package": "file:../packs/beta-web-2.1.0.tgz" }
+  ],
+  "registries": { "@acme": "https://gitlab.example.com/api/v4/packages/npm/" }
+}
+```
+
+Keeper checks a list when it is sent, and answers 422 with `path: message` of the first problem:
+
+- `id` is lower case, digits and dashes, at most 40 characters, and never changes: sites name it in their status. `tinyzoo` is an exact version.
+- Each design has a unique `id` and a `package`: an npm name (with an exact version, or a range, which only warns), a `file:` tarball, or an `https://` tarball.
+- `registries` maps `@scope` to a web address. No user name, password or query string in it.
+- No key anywhere may be called like a secret (`token`, `password`, `secret`, `auth`). Registry tokens come from the environment of whoever builds, never from the list.
+- Keys Keeper does not know are kept and ignored.
+
+**Which sites are in an enclosure.** Two things say it. A site on a new tinyzoo reports `host: { id, design }` in its status. And an owner or admin can put an address on the enclosure's list of addresses (for a site that does not report it yet, or runs an older tinyzoo). Keeper matches an address with a site's web address. Where the two disagree, the Map says so: a site that names another enclosure, a design the list lacks, an address Keeper does not watch. A site that is in no enclosure runs alone. Keeper works without any of this.
+
+**Sites in a shared app.** Each site of an enclosure is still watched as its own: its address, its own status token, content, sign-ins, errors and visits. The process is shared, so what belongs to it is shown once, for the app (a site on a new tinyzoo reports `host.sites` and `instance.id`): its memory (the fullest reading of its sites) and restarts are one row in *Needs you* naming the sites, and one e-mail per workspace, at most once a day per app; sites of one app that go down or come back in the same round of checks are one e-mail and one banner ("The shared app clients is down"). Incidents stay per site, marked with the app, and a site's incident lists the other sites of the app that were down with it. A site's page titles its memory *Memory and restarts of the shared app*, and the Map's card shows the app's memory and when it last started. More in section 6.2 of the plan.
+
+**Who sees and changes what.** Owners, admins and members see the enclosures of their workspace. Guests see none. A site in an enclosure shows its name and address only to people who see that site; for others it is counted and nothing more. Only an owner or admin (a write token acts as its maker) makes or changes an enclosure, its list, its addresses and its builds. Every change is written to the enclosure's action log, with who made it and how (signed in, or a token).
+
+**Recording a build.** Whoever builds an enclosure (CI, a laptop) tells Keeper what came out, with a write token:
+
+```sh
+curl -X POST https://keeper.example.com/api/hosts/clients/builds \
+  -H "Authorization: Bearer kpr_…" -H "Content-Type: application/json" \
+  -d '{ "state": "built", "live": true,
+        "resolved": { "tinyzoo": "1.18.0", "designs": [
+          { "id": "alpha", "package": "@acme/alpha-web", "version": "1.4.0" },
+          { "id": "beta", "package": "file:../packs/beta-web-2.1.0.tgz", "version": "2.1.0" } ] } }'
+```
+
+The build is numbered 1, 2, 3 … in its enclosure and made from the enclosure's current list (send `list` to name another one). `live: true` also marks it as the build the enclosure serves now; so does `POST /api/hosts/<id>/builds/<build>/live` later. Only a `built` build can be live. The API: `GET /api/hosts`, `POST /api/hosts` (`workspace`, `name`, `list`, `notes`), `GET`, `PATCH` and `DELETE /api/hosts/<id or slug>`, `POST /api/hosts/<id>/placements` (`address`, `design`) and `DELETE …/placements/<placement>`.
+
+**The Map in the app.** *Map* sits in the sidebar after *Versions* (not for guests), for one workspace and across every workspace. It shows a card per enclosure: its id, the tinyzoo version on the list (and the live one when it differs), the designs with their site counts, the sites as state dots, the live build and how many things need a look. Below, *Running alone* lists the sites that are in no enclosure, and the ones that name an enclosure Keeper does not know. An enclosure's page has its sites (and what is off about each), designs, builds, the action log and the host list. Owners and admins add an enclosure by pasting a host list (checked while typing), edit the list, add or remove an address, mark a built build live, rename and delete.
+
+**MCP.** `list_enclosures` and `get_enclosure` read the Map: the lists, the designs and their versions (on the list, and live), the sites, the builds and the last changes. There are no write tools for enclosures.
+
 ## Connect a site
 
 1. On the site, set `NUXT_CMS_STATUS_TOKEN` to a long random value (`openssl rand -hex 32`) and redeploy. It needs tinyzoo 1.1 or newer; without the token, Keeper still checks uptime and the certificate. For traffic, the site also uses `tinyzoo/analytics` on tinyzoo 1.3 or newer, which shares its daily totals.
@@ -55,7 +106,7 @@ What someone sees holds everywhere: the API, traffic, the MCP server and alert e
 
 ## The MCP server, OAuth and access tokens
 
-`POST /mcp` is an MCP server (Streamable HTTP, stateless, both protocol eras). Read tools: `fleet_summary` (also traffic drops), `list_workspaces` (`list_clients` is its older name), `list_sites`, `get_site` (also this week's visitors against last), `site_traffic` (visitors, pageviews, the trend and the top lists over 7 to 365 days, and today live), `workspace_traffic` (all the sites of a workspace, a team or every workspace added up, with a line per site, today live or over 7, 30 or 90 days), `list_versions`, `list_incidents`. Write tools, for a write grant: `add_site`, `update_site`, `check_site`, `remove_site`. Every tool answers for all your workspaces, or for one given as `workspace` (name, slug or id); `add_site` takes `workspace` and `team`. They go through the same code as the API, and no tool ever returns a site's status token.
+`POST /mcp` is an MCP server (Streamable HTTP, stateless, both protocol eras). Read tools: `fleet_summary` (also traffic drops), `list_workspaces` (`list_clients` is its older name), `list_sites`, `get_site` (also this week's visitors against last), `site_traffic` (visitors, pageviews, the trend and the top lists over 7 to 365 days, and today live), `workspace_traffic` (all the sites of a workspace, a team or every workspace added up, with a line per site, today live or over 7, 30 or 90 days), `list_versions`, `list_incidents`, `list_enclosures` and `get_enclosure` (the Map, below). Write tools, for a write grant: `add_site`, `update_site`, `check_site`, `remove_site`. Every tool answers for all your workspaces, or for one given as `workspace` (name, slug or id); `add_site` takes `workspace` and `team`. They go through the same code as the API, and no tool ever returns a site's status token.
 
 **Signing in (OAuth).** A program that speaks OAuth needs only the address. It finds Keeper's sign-in from the 401 (`/.well-known/oauth-protected-resource`, RFC 9728), registers itself (RFC 7591) and sends you to Keeper's consent page. You choose read or read and write; it gets an access token for an hour and a refresh token that lasts 60 days from its last use. PKCE (S256) is required. Codes and tokens are stored only as SHA-256. Each connection shows in *Settings → Access tokens* as "Signed in from …" and is disconnected there (or by the program, RFC 7009).
 
@@ -90,6 +141,8 @@ cp keeper/.env.example keeper/.env   # fill in the secrets
 pnpm --filter tinyzoo-keeper dev     # http://localhost:3100
 ```
 
+To look at the Map with made-up data, run `pnpm --filter tinyzoo-keeper seed:map` (into the first workspace, or `-- --workspace <slug>`; safe to repeat). Keeper's checks mark the made-up sites down after two minutes.
+
 The database (`NUXT_DATABASE_URL`) is migrated when Keeper starts: the SQL ships inside the server build. The first visit asks for the first account and its workspace's name; in production it also asks for `NUXT_SETUP_TOKEN`.
 
 | Variable | |
@@ -107,6 +160,7 @@ The database (`NUXT_DATABASE_URL`) is migrated when Keeper starts: the SQL ships
 | `NUXT_MAIL_SMTP_REQUIRE_TLS` | `true` refuses to send without STARTTLS (port 587) |
 | `NUXT_MAIL_SMTP_TLS_REJECT_UNAUTHORIZED` | `false` accepts a self-signed certificate |
 | `NUXT_MAIL_SMTP_NAME` | the host name Keeper greets the server with |
+| `NUXT_RUN_RUNNER` | empty (off) by default. `fake` is an in-memory runner for trying things locally. Nothing calls it yet: Run is designed, not built |
 | `NUXT_CHECKS_DOWN_AFTER` | failed checks in a row before a site is down (default 2) |
 | `NUXT_CHECKS_TIMEOUT_MS` | how long a check waits (default 10000) |
 | `NUXT_CHECKS_STATUS_EVERY_MIN` | how often the status is read (default 5) |

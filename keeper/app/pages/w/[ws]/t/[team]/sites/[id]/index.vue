@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { SiteDetail } from '#keeper/types/keeper'
+import { appLabel } from '#keeper/sharedApp'
 import type { Fact } from '../../../../../../../components/FactList.vue'
 
 const route = useRoute()
@@ -53,8 +54,9 @@ const tinyzooFacts = computed<Fact[]>(() => {
   return [
     { label: 'Version', value: d.version ?? '—', mono: true, tone: d.outdated ? 'warning' : 'default' },
     { label: 'Newest release', value: d.latest ?? '—', mono: true, tone: 'muted' },
+    ...(d.app ? [{ label: 'Runs in', value: appLabel(d.app.id).replace(/^the /, '') + (d.app.sites ? ` · ${d.app.sites} sites` : '') }] : []),
     { label: 'Node.js', value: s.value?.node ?? '—', mono: true },
-    { label: 'Instance started', value: s.value ? timeAgo(s.value.instance.startedAt, now.value) : '—' },
+    { label: d.app ? 'App started' : 'Instance started', value: s.value ? timeAgo(s.value.instance.startedAt, now.value) : '—' },
     { label: 'Languages', value: s.value?.site.locales?.join(', ') ?? (s.value ? 'one' : '—') },
     { label: 'Sign-in', value: s.value?.site.auth === 'external' ? 'the site’s own' : s.value ? 'tinyzoo' : '—' },
     { label: 'Webhooks', value: s.value ? (s.value.webhooks.urls ? `${s.value.webhooks.urls}${s.value.webhooks.signed ? ', signed' : ', not signed'}` : 'none') : '—', tone: s.value && s.value.webhooks.urls && !s.value.webhooks.signed ? 'warning' : 'default' },
@@ -107,6 +109,14 @@ const memoryFacts = computed<Fact[]>(() => {
     { label: 'Restarts without a deploy, 24 h', value: d.restarts24h, tone: d.restarts24h ? 'warning' : 'muted' },
     ...(d.restarts[0] ? [{ label: 'Last one', value: timeAgo(d.restarts[0].at, now.value), tone: 'muted' as const }] : []),
   ]
+})
+// A site in a shared app: its memory and restarts are the app's, the same on every site of it.
+const appNote = computed(() => {
+  const a = site.value?.app
+  if (!a) return ''
+  const n = a.sites ? a.sites - 1 : null
+  const others = n == null ? ' with other sites' : n === 1 ? ' with one other site' : ` with ${n} other sites`
+  return `This site runs in ${appLabel(a.id)}${others}. The memory and restarts are the app’s: every site in it shows the same.`
 })
 const errorFacts = computed<Fact[]>(() => {
   const e = s.value!.errors
@@ -237,13 +247,14 @@ const collections = computed(() => [...(s.value?.content.collections ?? [])].sor
 
         <InfoCard v-if="s" title="Errors, last 24 h">
           <FactList :facts="errorFacts" />
-          <p class="mt-2 text-xs text-muted">Counted by the instance that answered; a restart starts again from 0.</p>
+          <p class="mt-2 text-xs text-muted">{{ site.app ? 'This site’s own, counted by the shared app; a restart of the app starts again from 0.' : 'Counted by the instance that answered; a restart starts again from 0.' }}</p>
         </InfoCard>
 
-        <InfoCard v-if="showMemory" title="Memory and restarts">
+        <InfoCard v-if="showMemory" :title="site.app ? 'Memory and restarts of the shared app' : 'Memory and restarts'">
           <FactList :facts="memoryFacts" />
-          <p v-if="site.restarts[0]?.hint" class="mt-2 text-xs text-pretty text-warning">Before the last restart, its {{ site.restarts[0].hint }}: the host likely stopped it for its memory.</p>
-          <p v-else class="mt-2 text-xs text-pretty text-muted">A restart without a deploy is a crash, the host stopping the site for its memory, or the host moving it to another machine.</p>
+          <p v-if="appNote" class="mt-2 text-xs text-pretty text-toned">{{ appNote }}</p>
+          <p v-if="site.restarts[0]?.hint" class="mt-2 text-xs text-pretty text-warning">Before the last restart, its {{ site.restarts[0].hint }}: the host likely stopped {{ site.app ? 'the app' : 'it' }} for its memory.</p>
+          <p v-else class="mt-2 text-xs text-pretty text-muted">A restart without a deploy is a crash, the host stopping {{ site.app ? 'the app' : 'the site' }} for its memory, or the host moving it to another machine.</p>
         </InfoCard>
 
         <InfoCard title="Certificate">

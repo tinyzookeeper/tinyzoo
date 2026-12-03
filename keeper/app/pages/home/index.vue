@@ -33,8 +33,10 @@ function troubles(s: SiteSummary): string[] {
   if (s.statusError) out.push('status unreadable')
   if (s.traffic?.drop) out.push('visitors dropped')
   if (s.errors24h > 0) out.push(`${s.errors24h} server error${s.errors24h === 1 ? '' : 's'}`)
-  if (s.restarts24h > 0) out.push(`restarted without a deploy${s.restarts24h > 1 ? ` (${s.restarts24h}×)` : ''}`)
-  else if (s.memory?.percent != null && s.memory.percent >= 80) out.push(`memory at ${s.memory.percent} %`)
+  // A site in a shared app: the restart and the memory are the app's.
+  const whose = s.app ? 'its shared app ' : ''
+  if (s.restarts24h > 0) out.push(`${whose}restarted without a deploy${s.restarts24h > 1 ? ` (${s.restarts24h}×)` : ''}`)
+  else if (s.memory?.percent != null && s.memory.percent >= 80) out.push(`${s.app ? 'its shared app’s ' : ''}memory at ${s.memory.percent} %`)
   if (s.outdated) out.push(`runs tinyzoo ${s.version}`)
   return out
 }

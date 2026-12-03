@@ -2,8 +2,10 @@ import type { CmsStatus } from './status'
 import type { TrafficGlance } from './traffic'
 import type { LogoRef } from '../logo'
 import type { MemoryGlance } from '../restarts'
+import type { SharedApp } from '../sharedApp'
 
 export type { CmsStatus }
+export type { SharedApp }
 export type { LogoRef }
 
 /** Where a team's or workspace's logo comes from: its own upload, or borrowed from a site or a team (by name). */
@@ -69,8 +71,13 @@ export interface SiteSummary extends SiteScope {
   restarts24h: number
   /** The newest of them, and what memory was at before it when that was near the limit ("memory was at 243 of 256 MB"). */
   lastRestart: { at: string; hint: string | null } | null
-  /** Its memory from the last status (tinyzoo 1.10+), or null. */
+  /** Its memory from the last status (tinyzoo 1.10+), or null. For a site in a shared app, the app's. */
   memory: MemoryGlance | null
+  /**
+   * The shared app the site runs in (an enclosure: one process for several sites), or null when it
+   * runs alone. Its memory, restarts and outages are the app's: Keeper shows them once for the app.
+   */
+  app: SharedApp | null
 }
 
 /** One restart without a deploy, with the memory the status before it reported (bytes). */
@@ -98,6 +105,12 @@ export interface Incident {
   startedAt: string
   endedAt: string | null
   cause: string
+  /** The shared app the site ran in, when other sites of it Keeper watches were down at the same time (the app, not the site); else null. */
+  app: string | null
+  /** Those other sites you see, by name (only with `app`). */
+  alsoDown: string[]
+  /** Those you do not see (another team or workspace). */
+  alsoDownHidden: number
 }
 
 export interface SiteDetail extends SiteSummary {

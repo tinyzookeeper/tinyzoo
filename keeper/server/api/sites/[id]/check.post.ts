@@ -3,5 +3,5 @@ export default defineEventHandler(async (event) => {
   const me = await requireAccess(event)
   const site = await siteOf(event, me)
   writableSite(me, site)
-  return checkNow(site)
+  return checkNow(site, me)
 })

@@ -102,7 +102,7 @@ export async function sendMail(mail: Mail): Promise<MailResult> {
   }
 }
 
-interface AlertSite { id: string; workspaceId: string; teamId: string; name: string }
+export interface AlertSite { id: string; workspaceId: string; teamId: string; name: string }
 
 /**
  * Who hears about a site: its workspace's alert addresses, or, without them, everyone there who
@@ -139,4 +139,19 @@ export async function alertTeam(site: AlertSite, kind: AlertKind, subject: strin
   const icon = ICONS[kind]
   const to = await recipients(site)
   if (to.length) await sendMail({ to, subject: `${icon} ${subject}`, text: `${text}${link}\n\n— Keeper` })
+}
+
+/**
+ * E-mail the people of one workspace about several of its sites at once: the sites of a shared
+ * app that went down, came back or restarted together. Everyone who would hear about one of the
+ * sites hears it once; the link goes to the workspace's sites.
+ */
+export async function alertSites(sites: AlertSite[], kind: AlertKind, subject: string, text: string): Promise<void> {
+  if (!sites.length) return
+  if (sites.length === 1) return alertTeam(sites[0]!, kind, subject, text)
+  const base = String(useRuntimeConfig().publicUrl || '').replace(/\/+$/, '')
+  const [where] = await useDb().select({ ws: schema.workspaces.slug }).from(schema.workspaces).where(eq(schema.workspaces.id, sites[0]!.workspaceId))
+  const link = base && where ? `\n\n${base}/w/${where.ws}/t/all` : ''
+  const to = [...new Set((await Promise.all(sites.map(recipients))).flat())]
+  if (to.length) await sendMail({ to, subject: `${ICONS[kind]} ${subject}`, text: `${text}${link}\n\n— Keeper` })
 }

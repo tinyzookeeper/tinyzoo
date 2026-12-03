@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { OverviewResponse, SiteSummary } from '#keeper/types/keeper'
+import { appLabel, appMemory, appSitesLine, groupByApp, namesLine } from '#keeper/sharedApp'
 
 const toast = useToast()
 const { me } = useKeeperUser()
@@ -40,6 +41,7 @@ const summary = computed(() => {
   if (!n) return canWrite.value ? 'Add your first site and Keeper starts watching it within a minute.' : 'There are no sites for you to see yet.'
   const parts: string[] = []
   if (down.value.length === 1) parts.push(`${down.value[0]!.name} is down.`)
+  else if (downApp.value) parts.push(`${cap(appLabel(downApp.value))} is down: ${down.value.length} sites.`)
   else if (down.value.length) parts.push(`${down.value.length} sites are down.`)
   else if (all.value.every((s) => s.state === 'up')) parts.push(n === 1 ? 'Your site is up.' : n === 2 ? 'Both sites are up.' : `All ${n} sites are up.`)
   else parts.push(n === 1 ? 'Your site is not checked yet.' : `${n} sites, ${all.value.filter((s) => s.state === 'up').length} of them up.`)
@@ -50,10 +52,24 @@ const summary = computed(() => {
 // The overview's opening card. A site that is down outranks the greeting (one site: its name
 // and how long; more: how many and which), and a workspace with nothing to watch yet opens on
 // Keeper itself. Otherwise the cream greeting.
+const cap = (t: string) => `${t[0]!.toUpperCase()}${t.slice(1)}`
+// Every site that is down runs in one shared app: the app is down, not each site.
+const downApp = computed(() => {
+  const d = down.value
+  const app = d[0]?.app?.id
+  return d.length > 1 && app && d.every((s) => s.app?.id === app) ? app : null
+})
 const downBanner = computed(() => {
   const d = down.value
   if (!d.length) return null
   const first = d[0]!
+  if (downApp.value) {
+    return {
+      title: `${cap(appLabel(downApp.value))} is down`,
+      text: `${namesLine(d.map((s) => s.name))} run in it and none of them answers, for ${duration(first.stateSince ?? first.lastCheckAt ?? '', null, now.value)}. Keeper checks them every minute.`,
+      seed: first.id, to: '#needs', action: 'See which',
+    }
+  }
   if (d.length === 1) {
     return {
       title: `${first.name} is down`,
@@ -73,10 +89,32 @@ const firstRun = computed(() => status.value !== 'pending' && !all.value.length)
 
 // ── what needs someone ──
 interface Need { site: SiteSummary; title: string; detail: string; tone: 'error' | 'warning' | 'neutral'; action: { label: string; to: string; external?: boolean } }
+// A shared app's outage, restart and memory are one row for the app, naming its sites (the
+// first one's page is where to look: its memory and restarts are the app's).
 const needs = computed<Need[]>(() => {
   const out: Need[] = []
+  const appSites = (list: SiteSummary[]) => `${appSitesLine(list.length, list[0]!.app?.sites ?? null)}: ${namesLine(list.map((x) => x.name))}`
+  for (const g of groupByApp(all.value.filter((s) => s.state === 'down'), (s) => s.app?.id)) {
+    const s = g.items[0]!
+    const since = `For ${duration(s.stateSince ?? s.lastCheckAt ?? '', null, now.value)}`
+    if (g.app) out.push({ site: s, tone: 'error', title: `${cap(appLabel(g.app))} is down`, detail: `${since} · ${appSites(g.items)}`, action: { label: 'Look', to: link(`/sites/${s.id}`) } })
+    else out.push({ site: s, tone: 'error', title: `${s.name} is down`, detail: `${since}${teamOf(s) ? ' · ' + teamOf(s) : ''}`, action: { label: 'Look', to: link(`/sites/${s.id}`) } })
+  }
+  const restarted = new Set<string>()
+  for (const g of groupByApp(all.value.filter((s) => s.app && s.restarts24h > 0), (s) => s.app?.id, 1)) {
+    const s = g.items[0]!
+    restarted.add(g.app!)
+    // Every site of the app counts the app's restarts.
+    const n = Math.max(...g.items.map((x) => x.restarts24h))
+    out.push({ site: s, tone: 'warning', title: `${cap(appLabel(g.app!))} restarted ${n === 1 ? 'once' : `${n} times`} without a deploy`, detail: `In the last 24 hours${s.lastRestart?.hint ? `; before the last one, its ${s.lastRestart.hint}` : ''} · ${appSites(g.items)}`, action: { label: 'Look', to: link(`/sites/${s.id}`) } })
+  }
+  for (const g of groupByApp(all.value.filter((s) => s.app && !restarted.has(s.app.id)), (s) => s.app?.id, 1)) {
+    const m = appMemory(g.items.map((x) => x.memory))
+    if (m?.percent == null || m.percent < 80) continue
+    const s = g.items.find((x) => x.memory === m) ?? g.items[0]!
+    out.push({ site: s, tone: 'neutral', title: `${cap(appLabel(g.app!))}: memory at ${m.percent} % of its limit`, detail: `The host stops the app, with all its sites, when it goes over · ${appSites(g.items)}`, action: { label: 'Look', to: link(`/sites/${s.id}`) } })
+  }
   for (const s of all.value) {
-    if (s.state === 'down') out.push({ site: s, tone: 'error', title: `${s.name} is down`, detail: `For ${duration(s.stateSince ?? s.lastCheckAt ?? '', null, now.value)}${teamOf(s) ? ' · ' + teamOf(s) : ''}`, action: { label: 'Look', to: link(`/sites/${s.id}`) } })
     const days = certDays(s)
     if (days != null && days < CERT_WARN_DAYS) out.push({ site: s, tone: 'warning', title: days < 0 ? `${s.name}: certificate expired` : `${s.name}: certificate expires in ${days} days`, detail: hostOf(s.url), action: { label: 'Look', to: link(`/sites/${s.id}`) } })
     if (s.statusError) out.push({ site: s, tone: 'warning', title: `${s.name}: status unreadable`, detail: s.statusError, action: { label: 'Fix token', to: link(`/sites/${s.id}/edit`) } })
@@ -86,6 +124,7 @@ const needs = computed<Need[]>(() => {
       out.push({ site: s, tone: 'warning', title: `${s.name}: visitors down by ${fell} %`, detail: `${d.perDay} a day over the last 7 days, usually ${d.baselinePerDay}`, action: { label: 'Look', to: link(`/sites/${s.id}#traffic`) } })
     }
     if (s.errors24h > 0) out.push({ site: s, tone: 'neutral', title: `${s.name}: ${s.errors24h} server error${s.errors24h === 1 ? '' : 's'}`, detail: 'Reported by the site in the last 24 hours', action: { label: 'Look', to: link(`/sites/${s.id}`) } })
+    if (s.app) continue
     if (s.restarts24h > 0) out.push({ site: s, tone: 'warning', title: `${s.name}: restarted ${s.restarts24h === 1 ? 'once' : `${s.restarts24h} times`} without a deploy`, detail: s.lastRestart?.hint ? `In the last 24 hours; before the last one, its ${s.lastRestart.hint}` : 'In the last 24 hours', action: { label: 'Look', to: link(`/sites/${s.id}`) } })
     else if (s.memory?.percent != null && s.memory.percent >= 80) out.push({ site: s, tone: 'neutral', title: `${s.name}: memory at ${s.memory.percent} % of its limit`, detail: 'The host stops a site that goes over it', action: { label: 'Look', to: link(`/sites/${s.id}`) } })
   }

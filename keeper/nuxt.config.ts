@@ -75,6 +75,11 @@ export default defineNuxtConfig({
       // greets the server with (default: this machine's).
       smtp: { host: '', port: 587, secure: false, requireTls: false, tlsRejectUnauthorized: true, user: '', pass: '', name: '' },
     },
+    run: {
+      // NUXT_RUN_RUNNER: '' (off, the default) or 'fake' (an in-memory runner for local tries; it
+      // never deploys anything).
+      runner: '',
+    },
     public: {
       // Set by the build, not meant to be overridden.
       keeper: { version, builtAt: new Date().toISOString() },

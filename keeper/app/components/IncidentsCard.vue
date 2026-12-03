@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Incident } from '#keeper/types/keeper'
+import { namesLine } from '#keeper/sharedApp'
 
 // A site's incidents, next to its Uptime card: newest first, one still going on top in the error
 // tone. Simple says the cause in words (the raw cause on hover), Detailed shows it as recorded.
@@ -10,6 +11,12 @@ import type { Incident } from '#keeper/types/keeper'
 // "All N incidents", which opens the full list in place: it scrolls inside the same height, so the
 // two cards stay level. On phones it takes its own height and shows the newest 5.
 const props = defineProps<{ incidents: Incident[]; simple: boolean }>()
+
+/** An incident of the whole shared app: which of its other sites were down with it. */
+function appLine(i: Incident): string {
+  const names = [...i.alsoDown, ...(i.alsoDownHidden ? [`${i.alsoDownHidden} more`] : [])]
+  return `The shared app${i.app!.startsWith('process:') ? '' : ` ${i.app}`} was down: ${namesLine(names)} ${names.length === 1 && !i.alsoDownHidden ? 'was' : 'were'} down too.`
+}
 const now = useNow()
 
 const PHONE = 5
@@ -103,6 +110,7 @@ const lasted = (i: Incident) => minutesInWords((i.endedAt ? Date.parse(i.endedAt
             <p class="text-[0.78125rem] text-muted tabular"><ClientOnly>{{ incidentWhen(i.startedAt, now) }}<template #fallback>&nbsp;</template></ClientOnly></p>
             <p v-if="simple" class="mt-0.5 text-[0.8125rem] text-toned" :title="i.cause || undefined">{{ causeInWords(i.cause) }}</p>
             <p v-else class="mt-0.5 truncate font-mono text-xs text-toned" :title="i.cause">{{ i.cause || 'unknown' }}</p>
+            <p v-if="i.app" class="mt-0.5 text-[0.78125rem] text-pretty text-muted">{{ appLine(i) }}</p>
           </li>
         </ul>
         <div v-if="hidden > 0 || expanded" ref="more" :class="follow ? 'absolute inset-x-0 bottom-0 bg-(--k-surface) pt-2.5' : scrolls ? 'sticky bottom-0 border-t border-(--ui-border-muted) bg-(--k-surface) pt-2.5 pb-1' : 'pt-3'">
