@@ -10,6 +10,8 @@ Experimental, the editor in the preview (`NUXT_CMS_BUILDER=on`) on a site's own 
 - Blocks a design draws with its own loop (instead of `<CmsBlocks>`) are selected, moved, duplicated, deleted and typed in like any other, also when the design wraps each block in a component of its own.
 - The page outside its blocks (a header, a footer, an entry's own page with no blocks) answers a click: a text of an entry, a global or the page's own entry is typed where it stands, a value opens its box, anything else opens its field. A text made from a field without being its value (one line of an address, a number with words around it, a line put together from an entry's values) opens that field.
 - A text the design writes itself says so where it was clicked ("This text is part of the website's design and cannot be changed here"), with the name of the part of the design that draws it.
+- A block selected that the page's design does not draw (a copy on a page that shows only its first section) gets a note at the top of the preview: "This page's design does not draw this part, so it will not show on the website."
+- On a phone-sized admin with the preview's sheet open, notifications stand at the top of the screen: above the sheet they covered the selected block's toolbar, so the tap after a move hit the notification.
 - The cookie banner no longer covers the page in the admin's preview.
 - A preview the design sent to another address (a redirect that drops `?preview`) is asked again with the preview kept.
 - The admin graph gains `content` (whether a collection is on the public content API); field renderers that ignore unknown keys are unaffected.
