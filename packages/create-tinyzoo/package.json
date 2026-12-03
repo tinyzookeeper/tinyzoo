@@ -1,6 +1,6 @@
 {
   "name": "create-tinyzoo",
-  "version": "1.18.2",
+  "version": "1.18.3",
   "type": "module",
   "description": "Make a new website with tinyzoo: pnpm create tinyzoo",
   "license": "UNLICENSED",
