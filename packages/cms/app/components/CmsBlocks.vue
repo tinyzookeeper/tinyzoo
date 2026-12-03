@@ -65,7 +65,7 @@ function freshBlocks() {
     }
     return null
   }
-  return computed<readonly CmsBlock[] | undefined>(() => {
+  return computed<readonly CmsBlock[] | null | undefined>(() => {
     const given = props.blocks
     if (!cmsBuilderOn.value || !given?.length) return given
     try {
