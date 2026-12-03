@@ -2,16 +2,25 @@
 // router is made (the router's `routes()` and the designs plugin both wait for it) and registers
 // what it brings: its layouts, its global and named route middleware, its plugins' hooks.
 import { markRaw } from 'vue'
-import { createError, defineNuxtRouteMiddleware, tryUseNuxtApp, type NuxtApp } from '#imports'
+import { createError, defineNuxtRouteMiddleware, reloadNuxtApp, tryUseNuxtApp, type NuxtApp } from '#imports'
 import { registerPluginHooks } from '#app/nuxt'
 import layouts from '#build/layouts'
 import { registry } from '#tz-enclosure/designs'
+import { chunkLoader } from './chunk-once'
 import { currentDesignId, rememberDesign, type EnclosureDesign } from './state'
 
 interface Loading { _tzDesignLoad?: Promise<EnclosureDesign | null> }
 
-// The browser draws one design for the page's whole life; the chunk is fetched once.
-let browserChunk: Promise<EnclosureDesign> | undefined
+// The browser draws one design for the page's whole life; the chunk is fetched once. A failed fetch
+// is not kept (chunk-once.ts). The page is then loaded again, once (Nuxt's own guard against a loop,
+// `reloadNuxtApp`): after a deploy the old chunk's file is gone, and the new page names the new one.
+const browserChunk = chunkLoader<EnclosureDesign>(
+  (url) => import(/* @vite-ignore */ url).then((m) => m.default as EnclosureDesign),
+  (error) => {
+    tryUseNuxtApp()?.callHook('app:chunkError', { error })
+    reloadNuxtApp({ path: location.pathname + location.search })
+  },
+)
 let browserDesign: EnclosureDesign | null = null
 
 /** The design's own router options (`scrollBehavior`), which vue-router calls outside any app context: the browser's one design. */
@@ -22,10 +31,7 @@ export function designRouterOptions(): EnclosureDesign['routerOptions'] {
 async function fetchDesign(id: string): Promise<EnclosureDesign> {
   if (import.meta.client) {
     const url = document.documentElement.dataset.tzChunk
-    if (url) {
-      browserChunk ??= import(/* @vite-ignore */ url).then((m) => m.default as EnclosureDesign)
-      return browserChunk
-    }
+    if (url) return browserChunk(url)
   }
   // The server's bundle (and `nuxt dev`) holds every design: the registry is in no browser build.
   const load = registry[id]
@@ -38,7 +44,8 @@ export function loadDesign(nuxtApp: NuxtApp | null | undefined = tryUseNuxtApp()
   const app = nuxtApp as (NuxtApp & Loading) | null | undefined
   const id = currentDesignId(app)
   if (!app || !id) return Promise.resolve(null)
-  return app._tzDesignLoad ??= (async () => {
+  if (app._tzDesignLoad) return app._tzDesignLoad
+  const load: Promise<EnclosureDesign | null> = app._tzDesignLoad = (async () => {
     const design = await fetchDesign(id)
     const rootApp = design.app ? markRaw((await design.app()).default) : null
     // Layouts are registered by `<id>--<name>`: on the server one process holds several designs.
@@ -59,6 +66,9 @@ export function loadDesign(nuxtApp: NuxtApp | null | undefined = tryUseNuxtApp()
     rememberDesign(app, design, rootApp)
     return design
   })()
+  // A failed load is forgotten, so the next ask (a navigation) tries again.
+  load.catch(() => { if (app._tzDesignLoad === load) app._tzDesignLoad = undefined })
+  return load
 }
 
 export function applies(mode: 'client' | 'server' | 'all' | undefined): boolean {
