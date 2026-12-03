@@ -56,8 +56,11 @@ export function embeddedMediaIds(doc: any, out: string[] = []): string[] {
  * text. The rich-text scan matches BOTH the cms_media id (our images carry it as
  * `mediaId`) AND the storage key (always present in the image `src`), so an embedded
  * image whose `mediaId` was lost (paste/import/legacy) is still protected from GC.
+ * A site's hidden custom types and fields count (cmsRegistryWithHidden).
  */
-export async function isMediaReferenced(db: any, reg: CmsRegistry, mediaId: string, mediaKey?: string): Promise<boolean> {
+export async function isMediaReferenced(db: any, current: CmsRegistry, mediaId: string, mediaKey?: string): Promise<boolean> {
+  // A site's hidden content types and fields keep their values (they can be restored): their pictures are in use too.
+  const reg = cmsRegistryWithHidden() ?? current
   for (const { table, col } of mediaColumns(reg)) {
     const [hit] = await db.select({ id: table.id }).from(table).where(eq(col, mediaId)).limit(1)
     if (hit) return true

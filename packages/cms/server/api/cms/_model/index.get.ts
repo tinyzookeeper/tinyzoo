@@ -1,4 +1,4 @@
-import { emptyModelDoc } from 'tinyzoo'
+import { designShowsCustomPages, emptyModelDoc } from 'tinyzoo'
 
 // GET /api/cms/_model — the site's own content types, for the structure editor (experimental;
 // cmsCustomTypes.ts): the document with its hidden things, what the instance could not build,
@@ -21,6 +21,8 @@ export default defineEventHandler(async (event) => {
     // Removed types do not count toward the limit.
     used: { types: doc.types.filter((t) => !t.removedAt).length },
     design: describeDesignTypes(cmsDesignModel().reg),
+    // Whether the design draws a page for an entry: without it a type is made without pages.
+    pages: designShowsCustomPages(cmsDesignModel().reg),
     entries: await countModelEntries(part?.doc ?? null),
   }
 })

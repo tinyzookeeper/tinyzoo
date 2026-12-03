@@ -326,6 +326,7 @@ function fieldOfConstraint(e: CmsEntity, constraint: string | undefined): string
  *  - unique violation → 409, with a Zod-shaped issue on the field when known
  *  - FK violation on delete → 409 (still referenced, e.g. `onDelete: 'restrict'`)
  *  - FK violation on write → 422 (points at a row that does not exist)
+ *  - a character the database cannot hold (a zero character) → 422
  */
 export function rethrowDbError(err: any, e: CmsEntity, op: 'write' | 'delete'): never {
   // Drizzle wraps driver errors (DrizzleQueryError) and keeps the original as `cause`.
@@ -343,6 +344,10 @@ export function rethrowDbError(err: any, e: CmsEntity, op: 'write' | 'delete'): 
       throw createError({ statusCode: 409, statusMessage: 'Still in use by other content; remove those references first' })
     }
     throw createError({ statusCode: 422, statusMessage: 'Refers to an item that does not exist' })
+  }
+  // A zero character, or half of a surrogate pair, which text in the database cannot hold.
+  if (pgErr?.code === '22021' || pgErr?.code === '22P05') {
+    throw createError({ statusCode: 422, statusMessage: 'The text has a character that cannot be saved. Remove it and try again' })
   }
   throw err
 }

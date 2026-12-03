@@ -360,7 +360,11 @@ export function planModelDdl(before: DbShape, after: DbShape, allow: ModelDdlAll
       }
       if (old.notNull && !c.notNull) altered.push(alterColumn(name, c.name, 'DROP NOT NULL'))
       if (old.default !== c.default) {
-        altered.push(alterColumn(name, c.name, c.default === null ? 'DROP DEFAULT' : `SET DEFAULT ${c.default}`))
+        // A choice's default goes through text: a choice added in the same change (ALTER TYPE … ADD
+        // VALUE) cannot be used as a value before the change commits (55P04), but a cast that runs
+        // only when a row is written can name it.
+        const value = c.default !== null && c.enum && /^'(?:[^']|'')*'$/.test(c.default) ? `(${c.default}::text)::${quoteIdent(c.type)}` : c.default
+        altered.push(alterColumn(name, c.name, value === null ? 'DROP DEFAULT' : `SET DEFAULT ${value}`))
       }
       if (old.unique !== c.unique) {
         refused.push(c.unique === null ? `The unique rule of ${at} is removed.` : `The column ${at} becomes unique. A unique rule cannot be added to an existing table.`)
@@ -448,7 +452,7 @@ const ALLOWED_SHAPES: RegExp[] = [
   `ALTER\\s+TABLE\\s+${PREFIXED}\\s+ADD\\s+COLUMN\\s+${COLUMN}`,
   `ALTER\\s+TABLE\\s+${PREFIXED}\\s+ADD\\s+CONSTRAINT\\s+${ID}\\s+FOREIGN\\s+KEY\\s*\\(\\s*${IDS}\\s*\\)\\s+REFERENCES\\s+${ID}\\s*\\(\\s*${IDS}\\s*\\)\\s+ON\\s+DELETE\\s+(?:cascade|restrict|set\\s+null|no\\s+action)\\s+ON\\s+UPDATE\\s+no\\s+action`,
   `CREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+${ID}\\s+ON\\s+${PREFIXED}\\s+USING\\s+btree\\s*\\(\\s*${IDS}\\s*\\)`,
-  `ALTER\\s+TABLE\\s+${PREFIXED}\\s+ALTER\\s+COLUMN\\s+${ID}\\s+(?:DROP\\s+NOT\\s+NULL|SET\\s+NOT\\s+NULL|DROP\\s+DEFAULT|SET\\s+DEFAULT\\s+${DEFAULT})`,
+  `ALTER\\s+TABLE\\s+${PREFIXED}\\s+ALTER\\s+COLUMN\\s+${ID}\\s+(?:DROP\\s+NOT\\s+NULL|SET\\s+NOT\\s+NULL|DROP\\s+DEFAULT|SET\\s+DEFAULT\\s+(?:${DEFAULT}|\\(${LIT}::text\\)::${PREFIXED}))`,
   `ALTER\\s+TABLE\\s+${PREFIXED}\\s+DROP\\s+COLUMN\\s+${ID}`,
   `DROP\\s+TABLE\\s+${PREFIXED}`,
   `DROP\\s+TYPE\\s+${PREFIXED}`,

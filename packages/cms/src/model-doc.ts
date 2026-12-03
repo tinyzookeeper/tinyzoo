@@ -219,6 +219,8 @@ export interface ModelContext {
   purgeEmptyAfterMs?: number
   /** How long after hiding a person may delete a thing for good; default `MODEL_DELETE_WAIT_MS`. (The tests make it shorter.) */
   deleteWaitMs?: number
+  /** Does the design draw a page for an entry (`designShowsCustomPages`)? False refuses a new type with pages. Default true. */
+  pages?: boolean
 }
 
 /** The waits before a deletion, when they are not the defaults. @internal */
@@ -290,8 +292,17 @@ const columnOf = (key: string, kind: ModelFieldType): string => snake(key) + suf
 /** The name of the Postgres type a select field makes. */
 const choiceTypeName = (type: string, key: string): string => `${snake(type)}_${snake(key)}`
 
+/** Half of a surrogate pair, which no database text can hold. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+
+/**
+ * The names every JavaScript object has (`constructor`, `toString`, …). A field of such a name
+ * reads as a function wherever an entry is an object, so no entry of its type could be saved.
+ */
+const OBJECT_KEYS: ReadonlySet<string> = new Set(Object.getOwnPropertyNames(Object.prototype))
+
 function isReservedKey(key: string): boolean {
-  return RESERVED_FIELD_NAMES.has(key) || LIST_PARAMS.includes(key) || MAPPER_KEYS.includes(key) || key.startsWith('_')
+  return RESERVED_FIELD_NAMES.has(key) || LIST_PARAMS.includes(key) || MAPPER_KEYS.includes(key) || key.startsWith('_') || OBJECT_KEYS.has(key)
 }
 
 function typeNameProblem(name: string): string | null {
@@ -635,7 +646,10 @@ function checkLabel(r: Run, label: ModelLabel, what: string, kind: 'label' | 'he
   if (entries.length === 0) fail(r, 'invalid-label', `${what} needs at least one language`)
   for (const [lang, text] of entries) {
     if (!LANG.test(lang)) fail(r, 'invalid-label', `${what}: "${lang}" is not a language key (use cs, en or pt-BR)`)
-    if (text.trim() === '') fail(r, 'invalid-label', `${what}: the text for "${lang}" is empty`)
+    // Spaces and invisible characters alone (a zero-width space) read as an empty label.
+    if (text.replace(/[\s\p{Cf}\p{Z}]/gu, '') === '') fail(r, 'invalid-label', `${what}: the text for "${lang}" is empty`)
+    // The database cannot hold a zero character or half of a surrogate pair.
+    if (text.includes('\u0000') || LONE_SURROGATE.test(text)) fail(r, 'invalid-label', `${what}: the text for "${lang}" has a character that cannot be saved`)
     if (text.length > max) fail(r, kind === 'label' ? 'limit-label' : 'limit-help', `${what}: the text for "${lang}" is longer than ${max} characters`)
   }
 }
@@ -736,6 +750,9 @@ function typeAdd(r: Run, op: Extract<ModelOp, { op: 'type.add' }>): void {
   }
 
   let page: ModelPage | null = null
+  if (op.page && r.ctx.pages === false) {
+    fail(r, 'pages-not-shown', 'The website\'s design does not show a page for each entry of a content type made here, so the type is made without pages. Its entries can still be shown by the website\'s own code')
+  }
   if (op.page) {
     let prefix: string
     if (op.page.prefix !== undefined) {

@@ -1,7 +1,7 @@
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
-import { buildRegistry, defineEntity, defineSingleton, eq, f } from '../../packages/cms/src/index'
-import { modelEntities } from '../../packages/cms/src/model-map'
+import { buildRegistry, customTypeBlocks, defineEntity, defineSingleton, eq, f } from '../../packages/cms/src/index'
+import { designShowsCustomPages, modelEntities } from '../../packages/cms/src/model-map'
 import type { ModelDoc, ModelField, ModelType } from '../../packages/cms/src/model-doc'
 
 // The mapper turns a model document into entities through defineEntity and f.*. These tests write
@@ -14,7 +14,9 @@ const category = () => defineEntity('category', {
   content: { public: true },
 })
 const settings = () => defineSingleton('settings', { label: 'Settings', titleField: 'siteName', fields: { siteName: f.text({ required: true }) } })
-const designOf = () => ({ category: category(), settings: settings() })
+// The pages offer the generic blocks: the design draws a custom type's pages (designShowsCustomPages).
+const pages = () => defineEntity('page', { label: 'Pages', titleField: 'title', fields: { title: f.text({ required: true }), sections: f.blocks(customTypeBlocks()) } })
+const designOf = () => ({ category: category(), settings: settings(), page: pages() })
 
 const type = (name: string, fields: ModelField[], more: Partial<ModelType> = {}): ModelType => ({
   name,
@@ -395,6 +397,17 @@ describe('what the content API sees', () => {
     expect(e.content!.path).toBe('/kurzy/:slug')
     expect(e.content!.slug).toBe('slug')
     expect(e.publish!.preview).toBe('/kurzy/:slug')
+    expect(Object.keys(e.fields)).toEqual(['title', 'slug', 'status'])
+  })
+
+  it('gives no address on a design that draws no page for an entry (no block with a binding), and keeps the slug', () => {
+    const plain = { category: category(), settings: settings() }
+    expect(designShowsCustomPages(buildRegistry(plain))).toBe(false)
+    expect(designShowsCustomPages(buildRegistry(designOf()))).toBe(true)
+    const e = modelEntities(doc(type('custom_paged', [title()], { page: { prefix: 'kurzy' }, publish: true })), plain).entities.custom_paged!
+    expect(e.content!.path).toBeUndefined()
+    expect(e.publish!.preview).toBeUndefined()
+    expect(e.content!.slug).toBe('slug')
     expect(Object.keys(e.fields)).toEqual(['title', 'slug', 'status'])
   })
 

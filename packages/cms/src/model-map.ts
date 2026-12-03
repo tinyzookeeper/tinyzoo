@@ -30,6 +30,8 @@ interface Build {
   /** The entities of this pass, filled as they are built. */
   built: Record<string, Entity>
   withHidden: boolean
+  /** Does the design draw a page for an entry of a custom type (designShowsCustomPages)? */
+  pages: boolean
 }
 
 const asAny = <T>(v: unknown): T => v as T
@@ -159,7 +161,8 @@ function buildType(t: ModelType, build: Build, problems: ModelMapProblem[]): Ent
     ? listed
     : [t.titleField, ...docKeys.filter((k) => k !== t.titleField).slice(0, 3)]
 
-  const path = page ? `/${page.prefix}/:slug` : undefined
+  // A design that draws no page for an entry gets no address: nothing lists a page that would not answer.
+  const path = page && build.pages ? `/${page.prefix}/:slug` : undefined
   const def = {
     label: t.label,
     ...(t.labelSingular != null ? { labelSingular: t.labelSingular } : {}),
@@ -176,6 +179,21 @@ function buildType(t: ModelType, build: Build, problems: ModelMapProblem[]): Ent
     ...(publish ? { publish: { field: 'status', publishedValue: 'published', draftValue: 'draft', ...(path ? { preview: path } : {}) } } : {}),
   }
   return defineEntity(t.name, asAny(def))
+}
+
+/**
+ * Does a design draw what a site's own content types need on the website: the generic blocks and
+ * the page of one entry (the hosted templates' kit does both)? Read from its blocks: a design that
+ * offers a block with a binding (`customTypeBlocks()`, `customTypeCard()`) draws them. A design
+ * without such a block (a site's own coded design) shows custom types only through its own code,
+ * so their entries get no address: the sitemap, the search and the Markdown copies list no page
+ * for them, and a type cannot be made with pages there.
+ * @internal
+ */
+export function designShowsCustomPages(reg: CmsRegistry): boolean {
+  const hasBinding = (block: any) => Object.values(block?.fields ?? {}).some((fld: any) => fld?.type === 'binding')
+  return reg.entities.some((e: CmsEntity) =>
+    Object.values(e.fields as Record<string, any>).some((fld) => fld?.type === 'blocks' && Object.values(fld.blocks ?? {}).some(hasBinding)))
 }
 
 /** Every database and schema name a type takes, as `[camelCase, sql]` pairs. */
@@ -281,7 +299,7 @@ function map(types: ModelType[], design: Record<string, unknown>, withHidden: bo
   let built: Record<string, Entity> = {}
   let fieldProblems: ModelMapProblem[] = []
   for (;;) {
-    const build: Build = { design: reg, alive: new Map(alive.map((t) => [t.name, t])), built: {}, withHidden }
+    const build: Build = { design: reg, alive: new Map(alive.map((t) => [t.name, t])), built: {}, withHidden, pages: designShowsCustomPages(reg) }
     fieldProblems = []
     let failed: { type: ModelType; message: string } | null = null
     for (const t of alive) {

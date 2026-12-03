@@ -1,4 +1,4 @@
-import { buildRegistry, CUSTOM_PREFIX, DEFAULT_MODEL, modelEntities, modelPurgeDue, modelsOf, parseModelDoc, sql, type CmsRegistry, type ModelDoc, type ModelMapProblem } from 'tinyzoo'
+import { buildRegistry, CUSTOM_PREFIX, DEFAULT_MODEL, modelEntities, modelPurgeDue, modelsOf, parseModelDoc, snake, sql, type CmsRegistry, type ModelDoc, type ModelMapProblem } from 'tinyzoo'
 // virtual alias provided by the module (build-time); typed through the host's tsconfig paths.
 // The only server file that reads the build's config: everything else asks for the site's model here.
 import * as appConfig from '#cms/config'
@@ -135,6 +135,16 @@ async function readStored(db: any): Promise<{ version: number; doc: unknown } | 
   return row ? { version: Number(row.version), doc: row.doc } : null
 }
 
+/** The visible custom types of the document whose table the database does not have. */
+async function missingTables(db: any, doc: ModelDoc): Promise<Set<string>> {
+  const visible = doc.types.filter((t) => !t.removedAt)
+  if (!visible.length) return new Set()
+  const names = visible.map((t) => snake(t.name))
+  const rows = rowsOf(await db.execute(sql`select c.relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = current_schema() and c.relkind in ('r', 'p') and c.relname in (${sql.join(names.map((n) => sql`${n}`), sql`, `)})`))
+  const present = new Set(rows.map((r) => r.name as string))
+  return new Set(visible.filter((t) => !present.has(snake(t.name))).map((t) => t.name))
+}
+
 /** Does the document hold something the sweep could ever delete: a type or a field hidden while it held nothing? Nothing else is deleted by a timer. */
 const hasSweepable = (doc: ModelDoc): boolean => doc.types.some((t) => (!!t.removedAt && t.removedEmpty === true) || t.fields.some((f) => !!f.removedAt && f.removedEmpty === true))
 
@@ -182,8 +192,17 @@ async function readCustomPart(): Promise<CmsCustomPart> {
     }
   }
 
-  const built = modelEntities(doc, design.config)
-  for (const p of built.problems) console.warn(`[cms] site ${site.id}: ${p.message}`)
+  // A type whose table is not in the database (removed by hand, a partial restore) is left out, so
+  // its routes answer 404 instead of failing on every query. It stays in the document.
+  const gone = await missingTables(db, doc)
+  const usable: ModelDoc = gone.size ? { ...doc, types: doc.types.filter((t) => !gone.has(t.name)) } : doc
+  const built = modelEntities(usable, design.config)
+  for (const name of gone) {
+    const message = `The content type ${name} is left out: its table is missing from the site's database`
+    console.error(`[cms] site ${site.id}: ${message}`)
+    built.problems.push({ type: name, message })
+  }
+  for (const p of built.problems) if (!gone.has(p.type)) console.warn(`[cms] site ${site.id}: ${p.message}`)
   if (hasSweepable(doc)) startSweep()
   const names = Object.keys(built.entities)
   if (!names.length) return { version, doc, model: null, problems: built.problems }
@@ -264,6 +283,26 @@ export function cmsAfterSiteReady<T>(fn: () => T, failed?: (err: unknown) => unk
     if (!failed) throw err
     return failed(err) as Awaited<T>
   })
+}
+
+const withHidden = cmsProcessWide(new WeakMap<CmsCustomPart, CmsRegistry>(), 'kept by each loaded model (its custom part object), so a site sees only its own')
+
+/**
+ * The current site's registry with its hidden custom types and hidden fields too, or null when it
+ * has none (then `useCms().reg` is the whole truth). A hidden thing keeps its values until it is
+ * deleted for good, so what checks whether something is still referenced (a picture in the media
+ * library) must see them. Built once per loaded model.
+ */
+export function cmsRegistryWithHidden(): CmsRegistry | null {
+  const part = cmsLoadedCustomPart()
+  const doc = part?.doc
+  if (!part || !doc || !doc.types.some((t) => t.removedAt || t.fields.some((f) => f.removedAt))) return null
+  let reg = withHidden.get(part)
+  if (!reg) {
+    reg = modelPlanningBuild(doc, cmsDesignModel().config).reg
+    withHidden.set(part, reg)
+  }
+  return reg
 }
 
 /** What the current instance loaded of the site's own types; null before the load and with the feature off. Never loads. */

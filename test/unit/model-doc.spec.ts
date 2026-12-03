@@ -266,7 +266,7 @@ describe('names', () => {
     const doc = courses()
     const add = (key: string, type: 'text' | 'relation' = 'text') =>
       [{ op: 'field.add', type: 'custom_course', field: type === 'text' ? { type, key, label: L('A') } : { type, key, label: L('A'), to: 'category' } }] as ModelOp[]
-    for (const key of ['id', 'createdAt', 'locale', 'path', 'preview', 'page', 'limit', 'sort', 'q', 'slug', 'status', 'position', '_hidden']) {
+    for (const key of ['id', 'createdAt', 'locale', 'path', 'preview', 'page', 'limit', 'sort', 'q', 'slug', 'status', 'position', '_hidden', 'constructor', 'toString', 'valueOf', 'hasOwnProperty']) {
       expect(refusal(() => apply(doc, add(key))).code, key).toBe('reserved-key')
     }
     for (const key of ['Title', '1a', 'a_b', 'a-b', '']) {
@@ -338,6 +338,16 @@ describe('type.add', () => {
     expect(withDesignName.doc.types[0]!.name).toBe('custom_page2')
   })
 
+  it('makes a key from a label that is a name every object has, never that name', () => {
+    const made = apply(courses(), [{ op: 'field.add', type: 'custom_course', field: { type: 'text', label: L('Constructor') } }], empty()).doc
+    expect(made.types[0]!.fields.at(-1)!.key).not.toBe('constructor')
+  })
+
+  it('refuses pages on a design that draws no page for an entry, and makes the type without them', () => {
+    refuse(emptyModelDoc(), [{ op: 'type.add', label: L('Kurzy'), page: {} }], 'pages-not-shown', 0, ctx({ pages: false }))
+    expect(apply(emptyModelDoc(), [{ op: 'type.add', label: L('Kurzy') }], ctx({ pages: false })).doc.types[0]!.page ?? null).toBeNull()
+  })
+
   it('refuses a name or prefix that is taken', () => {
     const doc = courses()
     refuse(doc, [{ op: 'type.add', name: 'custom_course', label: L('A') }], 'name-taken')
@@ -358,6 +368,10 @@ describe('type.add', () => {
     const doc = emptyModelDoc()
     refuse(doc, [{ op: 'type.add', label: {} }], 'invalid-label', 0)
     refuse(doc, [{ op: 'type.add', label: { cs: '  ' } }], 'invalid-label', 0)
+    refuse(doc, [{ op: 'type.add', label: { cs: '\u200b' } }], 'invalid-label', 0)
+    refuse(doc, [{ op: 'type.add', label: { cs: 'Kurzy\u0000' } }], 'invalid-label', 0)
+    refuse(doc, [{ op: 'type.add', label: { cs: 'Kurzy \ud800' } }], 'invalid-label', 0)
+    expect(apply(doc, [{ op: 'type.add', label: { cs: 'Kurzy 🎉' } }]).doc.types.at(-1)!.label).toEqual({ cs: 'Kurzy 🎉' })
     refuse(doc, [{ op: 'type.add', label: { 'czech': 'A' } }], 'invalid-label', 0)
     refuse(doc, [{ op: 'type.add', label: { cs: 'a'.repeat(81) } }], 'limit-label', 0)
     expect(() => apply(doc, [{ op: 'type.add', label: { cs: 'a'.repeat(80) } }])).not.toThrow()
