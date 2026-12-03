@@ -1807,3 +1807,70 @@ slower on 2 CPUs) stands until then.
 - [x] Databases: a database and user each on the shared server; a project not linked to a Postgres
       server still reaches it over the network (a wrong password came back as such, not as a timeout).
 - [ ] Rollback: console only (above).
+
+### 10.18 A repeatable build and deploy
+
+**The problem.** The host build folder is the Docker build context, and with nine designs it was about 510 MB:
+the designs' tarballs in `packs/` (250 MB) and every design unpacked again in `designs/` (262 MB). Two designs
+carry big public files (one 128 MB of photos, one 79 MB of videos). Pushbase refuses an upload above roughly
+150 to 230 MB. The workaround of 10.17 was a hand-edited copy of the folder: `designs/` left out and unpacked in
+the Dockerfile, the two big tarballs downloaded in the Dockerfile from the build bucket. It worked, and nobody
+could repeat it.
+
+**What the platform allows** (its docs): the build has no environment variables and no build secrets; storage is
+S3 compatible with private objects only (no public object, no bucket policy); a signed GET address (SigV4) lives 7
+days at most. So an address that never expires is impossible without putting a credential into the upload. And
+the big files cannot be left out of the build to be served from storage later: the designs module makes the
+smaller copies of a design's public pictures during `nuxt build` (`prepareStaticImages`).
+
+**What was decided.**
+
+1. `designs/` is never in the context. The build writes `host-designs.mjs` (plain Node, the id of each design with
+   its package name) and the Dockerfile runs it after the install: it copies the real folder of each installed
+   package to `designs/<id>`, without any `node_modules` and with links followed, as step 3 of the build does
+   here. `.dockerignore` names `designs` (the root folder only; a template's own folder under `templates/` can
+   have one).
+2. `tinyzoo host context <build> --out <dir> [--fetch-over <size>]` writes a context with only what the
+   Dockerfile needs. A pack at or above `--fetch-over` is uploaded to the build bucket under
+   `packs/<sha256>/<file>` (once: not again when the object is there) and the Dockerfile downloads it before the
+   install with a signed address, checking the sha256 (and the lockfile's integrity checks it again). The
+   links expire by design (`--hours`, 24 by default, 168 at most), so the context is made right before each
+   deploy, not kept.
+
+**The sequence** (a folder outside any git checkout for the deploy: 10.17 found an ignored folder inside one
+packed as "nothing to deploy"):
+
+```
+tinyzoo host build clients.host.json --out build/clients          # resolves, locks and builds once here: the check
+export TZ_BUILD_S3_ENDPOINT=… TZ_BUILD_S3_BUCKET=… TZ_BUILD_S3_REGION=… \
+       TZ_BUILD_S3_ACCESS_KEY_ID=… TZ_BUILD_S3_SECRET_ACCESS_KEY=… TZ_BUILD_S3_FORCE_PATH_STYLE=true
+                                                                   # the build bucket's key (a storage link with --key TZ_BUILD_S3)
+tinyzoo host context build/clients --out deploy/clients --fetch-over 50MB
+npx -y pushbase@0.4.1 deploy --dir deploy/clients --preset dockerfile --project <project> --env production
+```
+
+A download that fails in the build stops it and says so ("the link is older than the --hours it was made for:
+make the context again with `tinyzoo host context`"). The addresses are in the context's Dockerfile, in the build
+stage only: the image has none. The context holds signed addresses, so it is not kept in version control.
+
+**Tried on the real nine designs** (the live list of 10.17, this branch's tinyzoo packed from `packages/cms`;
+MinIO standing in for the bucket; the databases restored from the local copies):
+
+| | Result |
+|---|---|
+| `host build` (install and `nuxt build`, warm package store) | 118 s in all (108 s of it `nuxt build`) |
+| The old context (`packs/` + `designs/` + the app) | 513 MB |
+| `host context` without `--fetch-over` | 231 MB: `designs/` gone, a warning names the three biggest packs |
+| `host context --fetch-over 50MB` | 23.8 MB, 24 files: the two big packs (128.2 MB and 79.1 MB) went to the bucket (the whole command took 2 s on a local MinIO, one PUT each) |
+| `docker build` of that context | 3 min 7 s, image 1.12 GB |
+| `designs/` in the build stage against the local build | 966 files, byte for byte the same (sha256 of every file) |
+| Home page of each of the 9 sites by its host name | 9 of 9 answer 200 |
+| A big public file of each big design | the photo (19.8 MB) and the video (10.3 MB) answer 200, sha256 the same as in the tarball |
+| Run as production (`--cpus 2 --memory 1g --read-only --tmpfs /tmp --user 65532:65532`) | healthy, 156 MiB with the nine sites warm |
+
+A single PUT of the 128 MB pack worked against MinIO; no multipart upload was written. Whether Pushbase's storage
+accepts a single PUT of that size is not tried (the cap there is not documented); the context step says what the
+bucket answered if it does not.
+
+**Not done.** A multipart upload (not needed for the size tried). Pruning old packs in the bucket (the objects are
+named by their hash and are not removed). A link longer than 7 days is not possible on the platform.
