@@ -1,6 +1,6 @@
 import type { ComputedRef, InjectionKey, Ref, ShallowRef } from 'vue'
 import { cmsBuilderPathOf, cmsBuilderPlaceAnchor, type CmsBuilderListKinds, type CmsBuilderPath, type CmsBuilderPlace, type CmsBuilderToAdmin, type CmsBuilderToPage } from '../../shared/builder'
-import { changedBlock, findBlock, kindsAlong, pathOfId, pathOfListKey, textEdit, type BlockKindDef, type BlockList } from '../../shared/block-tree'
+import { changedBlock, emptyRequiredFields, findBlock, kindsAlong, pathOfId, pathOfListKey, textEdit, type BlockKindDef, type BlockList } from '../../shared/block-tree'
 import { createBuilderHistory } from '../../shared/builder-history'
 import { isEntryStep, type CmsBuilderStep } from '../../shared/builder-pending'
 import { cmsBuilderEntryAddress, type CmsBuilderEntity, type CmsBuilderSource } from '../../shared/builder-sources'
@@ -276,11 +276,17 @@ function createBridge(deps: CmsBuilderDeps): CmsBuilder {
   function changed() {
     void nextTick(() => panel?.postNow())
   }
+  /** The names of the block's required fields still empty, for the page to say why it does not draw it yet. */
+  function unfilledAt(path: CmsBuilderPath): { unfilled?: string[] } {
+    const list = owner(path[0])
+    const empty = list ? emptyRequiredFields(list.root(), path) : []
+    return empty.length ? { unfilled: empty.map((f) => deps.fieldLabel(f)) } : {}
+  }
   function select(path: CmsBuilderPath | null) {
     selectedBy.value = 'admin'
     selectedPath.value = path
     if (path) owner(path[0])?.reveal(path)
-    panel?.send(path ? { type: 'cms:builder:select', id: path[path.length - 1]!, path, scroll: true } : { type: 'cms:builder:select', id: null, scroll: false })
+    panel?.send(path ? { type: 'cms:builder:select', id: path[path.length - 1]!, path, scroll: true, ...unfilledAt(path) } : { type: 'cms:builder:select', id: null, scroll: false })
   }
 
   // ── the history (one per editor; the steps name the field they belong to) ──
@@ -389,7 +395,10 @@ function createBridge(deps: CmsBuilderDeps): CmsBuilder {
       if (selectedPath.value?.join('/') === path.join('/')) return
       selectedBy.value = 'admin'
       selectedPath.value = path
-      panel?.send({ type: 'cms:builder:select', id: path[path.length - 1]!, path, scroll: true })
+      // After the form's value has the block (one just added is in it from the next tick), for what it lacks.
+      void nextTick(() => {
+        if (selectedPath.value === path) panel?.send({ type: 'cms:builder:select', id: path[path.length - 1]!, path, scroll: true, ...unfilledAt(path) })
+      })
     },
     open(path) {
       openPath.value = { path, at: Date.now() }

@@ -18,10 +18,14 @@ import { cmsBuilderBlocks, cmsBuilderInstances, cmsBuilderMarkers, cmsBuilderOn,
 const designPrefix = inject<string>('tinyzoo:blocks-design', '')
 const props = withDefaults(defineProps<CmsBlocksProps>(), { prefix: 'Block' })
 const pascal = (s: string) => s.replace(/(^|[-_])(\w)/g, (_m, _s, c: string) => c.toUpperCase())
+// The app's global components, for a list read outside a render: the editor in the preview reads it when it
+// marks the blocks, and a design that keeps a copy of its content changes it with no render of its own, where
+// resolveDynamicComponent finds nothing (no component is rendering) and every block would be left out.
+const appComponents = getCurrentInstance()?.appContext.components ?? {}
 function componentFor(type: string) {
   if (!renderableBlockType(type)) return null
   const name = designPrefix + props.prefix + pascal(type)
-  const c = resolveDynamicComponent(name)
+  const c = appComponents[name] ?? resolveDynamicComponent(name)
   if (typeof c === 'string') {
     if (import.meta.dev) console.warn(`[CmsBlocks] no component "${name}" for block type "${type}" (add components/${props.prefix.toLowerCase()}s/${pascal(type)}.vue and make it global)`)
     return null

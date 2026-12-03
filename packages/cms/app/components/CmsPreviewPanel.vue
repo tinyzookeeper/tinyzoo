@@ -280,7 +280,7 @@ function sendOn() {
       chooseField: t('builderCard.chooseField'), fieldMissing: t('builderCard.fieldMissing', { name: '{name}' }),
       fieldUnfit: t('builderCard.fieldUnfit', { name: '{name}' }), emptyCard: t('builderCard.emptyCard'), sampleCard: t('builderCard.sampleCard'),
       editEntry: t('builderCard.editEntry'),
-      design: t('builderSources.design'), designWhere: t('builderSources.designWhere', { name: '{name}' }), notDrawn: t('builderSources.notDrawn'),
+      design: t('builderSources.design'), designWhere: t('builderSources.designWhere', { name: '{name}' }), notDrawn: t('builderSources.notDrawn'), notFilled: t('builderSources.notFilled', { fields: '{fields}' }),
     },
     selected: bridge.selected.value,
     selectedPath: bridge.selectedPath.value,

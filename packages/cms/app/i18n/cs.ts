@@ -1083,6 +1083,7 @@ export default {
     design: 'Tento text je součástí designu webu, tady ho změnit nejde.',
     designWhere: 'Změní ho ten, kdo web vytvořil (část {name}).',
     notDrawn: 'Tuhle část design stránky nekreslí, na webu se neukáže. Ve formuláři zůstává.',
+    notFilled: 'Na stránce se ukáže, až vyplníte: {fields}.',
   },
   builderPending: {
     shared: 'Změna se projeví všude, kde se to zobrazuje.',

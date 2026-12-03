@@ -262,3 +262,7 @@ Every tester is told once, at the start, that the preview beside the form can be
 - Check: the saved page has every section it had.
 
 **R7. On the phone.** R1 and R2 at 390 px with touch.
+
+**R8. A new part of a page.**
+- Told: "Add a new part under the first one, with the heading 'Zápis na jaro' and one sentence of text." (A design's own block types, some with required fields.)
+- Check: the saved page has the new part where it was asked for, with both texts, and the public page shows it.

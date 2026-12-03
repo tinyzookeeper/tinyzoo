@@ -1905,9 +1905,13 @@ function sayIfNotDrawn(path: CmsBuilderPath) {
     if (!samePath(path, selected) || !words?.notDrawn) return
     nodes = scan()
     if (nodeAt(path)) return
-    showSay(words.notDrawn, '', { x: innerWidth / 2, y: 72 * k() })
+    // A block just added with its required fields empty is left out of the preview until they are filled in.
+    const text = unfilled.length && words.notFilled ? words.notFilled.replace('{fields}', unfilled.join(', ')) : words.notDrawn
+    showSay(text, '', { x: innerWidth / 2, y: 72 * k() })
   }, 1800)
 }
+/** The names of the selected block's required fields still empty, as the admin last said. */
+let unfilled: string[] = []
 
 /**
  * A click on something the editor cannot change: a text the design draws itself (a word of its own, a heading
@@ -2849,6 +2853,7 @@ export function handleCmsBuilderMessage(message: CmsBuilderToPage) {
     hintTarget = null
     if (hint?.kind === 'field') setHint(null)
     scrollToSelected = message.scroll && message.id !== null
+    unfilled = path ? message.unfilled ?? [] : []
     if (path) sayIfNotDrawn(path)
     // Picked in the admin while a sheet covers the frame: the block follows into the room above it.
     if (path && !scrollToSelected && inset > 0) coverCheck = 'pick'

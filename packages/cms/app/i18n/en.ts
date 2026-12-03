@@ -1026,6 +1026,7 @@ export default {
     design: 'This text is part of the website’s design and cannot be changed here.',
     designWhere: 'Whoever built the website can change it (part {name}).',
     notDrawn: 'This page’s design does not draw this part, so it will not show on the website. It is kept in the form.',
+    notFilled: 'It shows on the page once you fill in: {fields}.',
   },
   builderPending: {
     shared: 'The change shows everywhere this appears.',

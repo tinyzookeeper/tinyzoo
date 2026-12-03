@@ -3,7 +3,8 @@
 // the content API for drafts whatever client the design uses.
 import { describe, expect, it } from 'vitest'
 import { cmsBlockProp, cmsDraftBlockLists, cmsDraftBlocks } from '../../packages/cms/app/builder/own-blocks'
-import { isCmsBuilderEntities } from '../../packages/cms/shared/builder'
+import { emptyRequiredFields, type BlockDefs } from '../../packages/cms/shared/block-tree'
+import { isCmsBuilderEntities, isCmsBuilderToPage } from '../../packages/cms/shared/builder'
 import { cmsBuilderEntities, cmsContentRequest, cmsContentWithPreview, cmsDerivedField } from '../../packages/cms/shared/builder-sources'
 
 describe('blocks a design draws with its own loop', () => {
@@ -99,5 +100,31 @@ describe('the preview asks for drafts', () => {
     expect(cmsContentRequest('/api/content/_global/siteSettings', origin)).toEqual({ entity: 'siteSettings', global: true })
     expect(cmsContentRequest('https://elsewhere.example/api/content/news', origin)).toBeNull()
     expect(cmsContentRequest('/api/other', origin)).toBeNull()
+  })
+})
+
+describe('a block just added with its required fields empty', () => {
+  const defs: BlockDefs = {
+    split: { fields: [
+      { key: 'eyebrow', type: 'text' },
+      { key: 'heading', type: 'text', required: true, meta: { label: 'Nadpis' } },
+      { key: 'body', type: 'richtext', required: true },
+      { key: 'wide', type: 'boolean', required: true },
+      { key: 'rows', type: 'blocks', meta: { blocks: { row: { fields: [{ key: 'label', type: 'text', required: true }] } } } },
+    ] },
+  }
+  const root = (items: any[]) => ({ items, defs, max: null })
+  it('names the required fields that are still empty, at any depth', () => {
+    const fresh = { id: 'a1', type: 'split', eyebrow: null, heading: null, body: { type: 'doc', content: [] }, wide: false, rows: [{ id: 'r1', type: 'row', label: '  ' }] }
+    expect(emptyRequiredFields(root([fresh]), ['a1']).map((f) => f.key)).toEqual(['heading', 'body'])
+    expect(emptyRequiredFields(root([fresh]), ['a1', 'r1']).map((f) => f.key)).toEqual(['label'])
+    const filled = { ...fresh, heading: 'Kurzy', body: { type: 'doc', content: [{ type: 'paragraph' }] } }
+    expect(emptyRequiredFields(root([filled]), ['a1'])).toEqual([])
+    expect(emptyRequiredFields(root([filled]), ['nope'])).toEqual([])
+  })
+  it('the page takes their names with the selection', () => {
+    expect(isCmsBuilderToPage({ type: 'cms:builder:select', id: 'a1', path: ['a1'], scroll: true, unfilled: ['Nadpis'] })).toBe(true)
+    expect(isCmsBuilderToPage({ type: 'cms:builder:select', id: 'a1', path: ['a1'], scroll: true, unfilled: [3] })).toBe(false)
+    expect(isCmsBuilderToPage({ type: 'cms:builder:select', id: 'a1', path: ['a1'], scroll: true, unfilled: 'Nadpis' })).toBe(false)
   })
 })
