@@ -104,6 +104,23 @@ export function modelCountQueries(customEntities: Record<string, CmsEntity | Ent
 }
 
 /**
+ * The first entries of a custom type that have no value for a field, newest first: `id` and
+ * `title` (null when the title is translated). For a refusal to make the field required, so the
+ * administrator knows which entries to fill in. Null when the field has no column of its own.
+ */
+export function modelMissingEntriesQuery(customEntities: Record<string, CmsEntity | Entity>, name: string, key: string, titleKey: string, limit = 5): string | null {
+  const e = entityOf(customEntities, name)
+  const fld = fieldOf(customEntities, name, key)
+  if (!e || !fld || fld.isLocalized) return null
+  const column = (e.table as any)[propOf(key, fld)]?.name
+  if (typeof column !== 'string') return null
+  const tf = fieldOf(customEntities, name, titleKey)
+  const titleColumn = tf && !tf.isLocalized ? (e.table as any)[propOf(titleKey, tf)]?.name : undefined
+  const title = typeof titleColumn === 'string' ? `${quoteIdent(titleColumn)}::text` : 'null'
+  return `select "id"::text as id, ${title} as title from ${quoteIdent(snake(e.name))} where ${quoteIdent(column)} is null order by "updated_at" desc nulls last limit ${Math.max(1, Math.min(20, Math.trunc(limit)))}`
+}
+
+/**
  * What the statements may do beyond adding and loosening, for this call only: `SET NOT NULL` for
  * the fields an operation of it made required, drops for what a `purge` of it removed. SQL names.
  */

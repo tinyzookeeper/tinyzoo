@@ -262,7 +262,8 @@ describe('defaults', () => {
     expect(out.refused).toEqual([])
     expect(out.statements).toEqual([
       `ALTER TABLE "custom_course" ALTER COLUMN "price" SET DEFAULT 0`,
-      `ALTER TABLE "custom_course" ALTER COLUMN "level" SET DEFAULT 'advanced'`,
+      // Through text: a choice added in the same change can be the default (55P04 otherwise).
+      `ALTER TABLE "custom_course" ALTER COLUMN "level" SET DEFAULT ('advanced'::text)::"custom_course_level"`,
       `ALTER TABLE "custom_course" ALTER COLUMN "created_at" DROP DEFAULT`,
     ])
   })

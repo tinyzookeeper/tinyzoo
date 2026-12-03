@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { MODEL_HELP_MAX, MODEL_LABEL_MAX, type ModelField, type ModelType } from '../../src/model-doc'
 import {
-  CMS_MODEL_KINDS, cmsModelAddOptionRow, cmsModelBlankForm, cmsModelCanRequire, cmsModelFieldAddOp, cmsModelFieldCheck, cmsModelFieldUpdateOp, cmsModelFormOf,
+  CMS_MODEL_KINDS, cmsModelAddOptionRow, cmsModelBlankForm, cmsModelCanRequire, cmsModelFieldAddOp, cmsModelFieldCheck, cmsModelFieldTwin, cmsModelFieldUpdateOp, cmsModelFormOf,
   cmsModelKindIcon, cmsModelNewFieldKey, cmsModelNotesText, cmsModelOfferedRows, cmsModelPreset, cmsModelRemoveOptionRow, cmsModelRestoreOptionRow,
   cmsModelVisibleTypes, cmsSheetUi, type CmsModelData, type CmsModelFieldForm, type CmsModelFieldFormErrors, type CmsModelKindId,
 } from '../utils/cmsModel'
@@ -23,6 +23,8 @@ const step = ref<'kind' | 'form'>('kind')
 const form = reactive<CmsModelFieldForm>(cmsModelBlankForm('text'))
 const errors = reactive<CmsModelFieldFormErrors & { help?: string; key?: string; required?: string }>({})
 const failed = ref('')
+// A field that cannot be required yet: the first entries without a value, to open and fill in.
+const missingEntries = ref<{ id: string; title: string | null }[]>([])
 // The website's code reads what the change takes away (409 `breaks-code`): the refusal, with a link to that code.
 const codeRefusal = ref('')
 const saving = ref(false)
@@ -35,6 +37,7 @@ function clearErrors() {
   for (const k of Object.keys(errors)) delete (errors as Record<string, unknown>)[k]
   failed.value = ''
   codeRefusal.value = ''
+  missingEntries.value = []
 }
 function reset() {
   clearErrors()
@@ -103,6 +106,9 @@ const formats: { id: 'plain' | 'email' | 'url'; icon: string }[] = [
 async function submit() {
   clearErrors()
   const found = cmsModelFieldCheck(form, t as any)
+  // Two fields of one type with the same name are easy to mix up, and to remove the wrong one.
+  const twin = !found.label ? cmsModelFieldTwin(props.type, form.label, read, props.field?.key, locale.value) : null
+  if (twin) found.label = t('model.validation.fieldLabelTaken', { name: read(twin.label) || twin.key })
   if (Object.keys(found).length) {
     Object.assign(errors, found)
     await cmsFocusInvalid(formEl.value)
@@ -127,6 +133,7 @@ async function submit() {
       return
     }
     const { problem } = res
+    missingEntries.value = problem.entries ?? []
     if (problem.at === 'key') { errors.key = problem.text; devOpen.value = true }
     else if (problem.at && problem.at in { label: 1, help: 1, options: 1, required: 1, to: 1 }) (errors as Record<string, string>)[problem.at] = problem.text
     else if (problem.kind === 'breaks-code') codeRefusal.value = problem.text
@@ -168,6 +175,7 @@ const title = computed(() => {
           </p>
           <UButton v-if="!editing" color="neutral" variant="ghost" size="sm" icon="i-lucide-arrow-left" @click="() => { step = 'kind' }">{{ t('model.field.changeKind') }}</UButton>
         </div>
+        <p v-if="editing" class="-mt-3 text-xs text-muted">{{ t('model.field.kindFixed') }}</p>
 
         <div class="flex flex-col gap-4">
           <UFormField :label="t('model.field.label')" name="label" :error="errors.label || undefined" required>
@@ -185,7 +193,17 @@ const title = computed(() => {
             <label for="cms-model-required" class="text-sm text-default">{{ t('model.field.requiredSwitch') }}</label>
             <USwitch id="cms-model-required" v-model="form.required" :disabled="requiredBlocked || isTitle" :aria-invalid="errors.required ? 'true' : undefined" />
           </div>
-          <p v-if="errors.required" class="text-sm text-error" role="alert">{{ errors.required }}</p>
+          <template v-if="errors.required">
+            <p class="text-sm text-error" role="alert">{{ errors.required }}</p>
+            <div v-if="missingEntries.length" class="flex flex-col gap-1 text-sm">
+              <span class="text-muted">{{ t('model.field.missingIn') }}</span>
+              <ul class="flex flex-col gap-0.5">
+                <li v-for="e in missingEntries" :key="e.id" class="min-w-0">
+                  <NuxtLink :to="`/admin/${type.name}/${e.id}`" class="block truncate text-primary underline-offset-2 hover:underline">{{ e.title || t('model.field.missingUntitled') }}</NuxtLink>
+                </li>
+              </ul>
+            </div>
+          </template>
           <p v-else-if="isTitle" class="text-xs text-muted">{{ t('model.field.requiredTitle') }}</p>
           <p v-else-if="requiredBlocked" class="text-xs text-muted text-pretty">{{ t('model.field.requiredBlocked') }}</p>
         </section>

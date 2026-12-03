@@ -126,7 +126,9 @@ async function remove() {
           <!-- 2. what happens to the content -->
           <p class="flex items-start gap-3 text-sm text-default text-pretty">
             <UIcon name="i-lucide-files" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
-            <span v-if="field">{{ t('model.remove.fieldKeeps') }}</span>
+            <span v-if="field && values">{{ t('model.remove.fieldValuesKept', { count: values }) }}</span>
+            <span v-else-if="field && values === 0">{{ t('model.remove.fieldNoValues') }}</span>
+            <span v-else-if="field">{{ t('model.remove.fieldKeeps') }}</span>
             <span v-else-if="entries">{{ t('model.remove.entriesHold', { count: entries }) }}</span>
             <span v-else>{{ t('model.remove.noEntries') }}</span>
           </p>
@@ -139,7 +141,7 @@ async function remove() {
             <UIcon name="i-lucide-clock" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
             <span>{{ t('model.remove.hiddenSoon', { time: formatDateWith(purgeAt, { timeStyle: 'short' }) }) }}</span>
           </p>
-          <p v-else-if="field" class="flex items-start gap-3 text-sm text-muted text-pretty">
+          <p v-else-if="field && values === null" class="flex items-start gap-3 text-sm text-muted text-pretty">
             <UIcon name="i-lucide-clock" class="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
             <span>{{ t('model.remove.fieldEmptyHour') }}</span>
           </p>

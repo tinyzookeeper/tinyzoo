@@ -219,7 +219,7 @@ function checkName(name: string): void {
 function codeFailure(err: unknown, what: string): never {
   if ((err as any)?.statusCode) throw err
   const pg = (err as any)?.code ? err : (err as any)?.cause
-  if (pg?.code === '55P03') throw codeRefusal(503, 'busy', 'The content types are being changed right now. Try again in a few seconds')
+  if (pg?.code === '55P03' || pg?.code === '57014') throw codeRefusal(503, 'busy', 'The content types are being changed right now. Try again in a few seconds')
   console.error(`[cms] site ${useCmsSite().id}: ${what}`, scrubError(err))
   throw createError({ statusCode: 500, statusMessage: 'The registration could not be saved' })
 }
@@ -243,6 +243,7 @@ export async function cmsRegisterCode(event: any, input: { name: string; file: u
   try {
     return await db.transaction(async (tx: any) => {
       const exec = execOn(tx)
+      await exec(`set local lock_timeout = '${MODEL_LOCK_WAIT}'`)
       await exec(`select pg_advisory_xact_lock(${MODEL_LOCK})`)
       await exec(`set local lock_timeout = '2s'`)
       await exec(CMS_MODEL_CODE_TABLE_SQL)
@@ -280,6 +281,7 @@ export async function cmsRemoveCode(event: any, name: string): Promise<{ removed
   try {
     return await db.transaction(async (tx: any) => {
       const exec = execOn(tx)
+      await exec(`set local lock_timeout = '${MODEL_LOCK_WAIT}'`)
       await exec(`select pg_advisory_xact_lock(${MODEL_LOCK})`)
       await exec(`set local lock_timeout = '2s'`)
       const [gone] = await tableExists(exec, 'cms_model_code') ? await exec('delete from "cms_model_code" where name = $1 returning name', [name]) : []

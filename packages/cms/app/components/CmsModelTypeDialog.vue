@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { MODEL_LABEL_MAX, modelPagePrefix, type ModelDoc } from '../../src/model-doc'
 import {
-  CMS_MODEL_DEFAULT_ICON, cmsModelNewType, cmsModelTakenPrefixes, cmsSheetUi,
+  CMS_MODEL_DEFAULT_ICON, cmsModelNewType, cmsModelSameLabel, cmsModelTakenPrefixes, cmsSheetUi,
   type CmsModelData, type CmsModelStarter,
 } from '../utils/cmsModel'
 
 // A new content type in three plain questions: what they are called, whether each has a page of its
 // own, and whether they start as drafts. The names, the address and the first fields are made from the
 // answers; one request does all of it, so a refusal leaves nothing half made.
-const props = defineProps<{ doc: ModelDoc; design: CmsModelData['design']; limits: CmsModelData['limits']; used: CmsModelData['used'] }>()
+// `pages` false: the website's design draws no page for an entry, so the question is not asked.
+const props = withDefaults(defineProps<{ doc: ModelDoc; design: CmsModelData['design']; limits: CmsModelData['limits']; used: CmsModelData['used']; pages?: boolean }>(), { pages: true })
 const emit = defineEmits<{ created: [name: string] }>()
 const open = defineModel<boolean>('open', { default: false })
 const { t, locale, entityLabel } = useCmsI18n()
@@ -17,12 +18,12 @@ const { t, locale, entityLabel } = useCmsI18n()
 // (Only the rows the menu has: a settings page or a form it does not list is no twin.)
 const { data: graph } = useNuxtData<any[]>('cms-graph')
 const { data: menuLayout } = useNuxtData<any>('cms-menu')
+// Case, spaces, punctuation and emoji aside: "kytice" is taken by "Kytice 💐".
 const sameName = (label: string) => {
-  const want = label.trim().toLocaleLowerCase(locale.value)
   return (graph.value ?? [])
     .filter((e) => !menuLayout.value || cmsMenuHasRow(menuLayout.value, e.name))
     .map((e) => String(entityLabel(e) ?? ''))
-    .find((l) => l.trim().toLocaleLowerCase(locale.value) === want) ?? null
+    .find((l) => l.trim().toLocaleLowerCase(locale.value) === label.trim().toLocaleLowerCase(locale.value) || cmsModelSameLabel(l, label, locale.value)) ?? null
 }
 const toast = useToast()
 const model = useCmsModel()
@@ -38,7 +39,7 @@ const saving = ref(false)
 const formEl = ref<HTMLElement | null>(null)
 
 function reset() {
-  Object.assign(form, { plural: '', singular: '', icon: CMS_MODEL_DEFAULT_ICON, pages: true, prefix: '', drafts: true, starters: ['picture', 'summary'] })
+  Object.assign(form, { plural: '', singular: '', icon: CMS_MODEL_DEFAULT_ICON, pages: props.pages, prefix: '', drafts: props.pages, starters: ['picture', 'summary'] })
   editingPrefix.value = false
   draftsTouched.value = false
   failed.value = ''
@@ -126,7 +127,8 @@ async function submit() {
 
         <section class="flex flex-col gap-3" aria-labelledby="cms-model-q-pages">
           <h3 id="cms-model-q-pages" class="text-sm font-semibold text-highlighted">{{ t('model.dialog.questionPages') }}</h3>
-          <div class="flex items-center justify-between gap-4">
+          <p v-if="!props.pages" class="text-sm text-muted">{{ t('model.dialog.pagesNone') }}</p>
+          <div v-else class="flex items-center justify-between gap-4">
             <label for="cms-model-pages" class="text-sm text-default">{{ t('model.dialog.pagesSwitch') }}</label>
             <USwitch id="cms-model-pages" v-model="form.pages" />
           </div>

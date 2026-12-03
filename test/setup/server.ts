@@ -20,7 +20,8 @@ import { BUILD_CRON, BUILD_SECRETS, TEST_TIMERS } from './timers'
  *
  * Only the server process started here is ever stopped (by its own PID).
  */
-const cacheDir = join(repoRoot, 'node_modules/.cache/cms-test')
+// CMS_TEST_CACHE_DIR: another place for the build, so two runs on one machine never share one.
+const cacheDir = process.env.CMS_TEST_CACHE_DIR || join(repoRoot, 'node_modules/.cache/cms-test')
 const buildDir = join(cacheDir, 'nuxt')
 const outputDir = join(cacheDir, 'output')
 

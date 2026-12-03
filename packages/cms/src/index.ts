@@ -35,7 +35,7 @@ export {
   type ModelDoc, type ModelType, type ModelField, type ModelFieldType, type ModelFieldInput, type ModelOption, type ModelPage, type ModelOrder, type ModelLabel,
   type ModelLimits, type ModelOp, type ModelContext, type ModelNote, type ModelPurgeTimes,
 } from './model-doc'
-export { modelEntities, type ModelMapProblem } from './model-map'
+export { designShowsCustomPages, modelEntities, type ModelMapProblem } from './model-map'
 export {
   MODEL_FILE_NAME, MODEL_FILE_ASSET, modelFileOf, writeModelFile, parseModelFile, modelFileDoc, diffModelFile, mergeModelFileAdditions, describeModelOps, customModelConfig,
   type ModelFile, type ModelFileType, type ModelFileField, type ModelDiffProblem,

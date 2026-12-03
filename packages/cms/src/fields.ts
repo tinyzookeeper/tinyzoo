@@ -316,7 +316,8 @@ export const f = {
   datetime: (o: { default?: 'now'; allDay?: boolean } = {}) =>
     as<ScalarKind<Date, Date | string>>(createField({
       type: 'datetime', ui: { edit: 'CmsFieldDate', cell: 'CmsCellDate' },
-      base: { kind: 'timestamp' }, zod: () => z.coerce.date(),
+      // No value is not a date: coercing would turn null into 1 January 1970.
+      base: { kind: 'timestamp' }, zod: () => z.custom<unknown>((v) => v !== null && v !== undefined && v !== '', { message: 'Required' }).pipe(z.coerce.date()),
       meta: o.allDay ? { allDay: true } : undefined,
     }, { dbDefault: o.default === 'now' ? 'now' : undefined })),
 

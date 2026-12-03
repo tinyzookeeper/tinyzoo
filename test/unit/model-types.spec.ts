@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defineEntity, f, eq } from '../../packages/cms/src/index'
+import { customTypeBlocks, defineEntity, f, eq } from '../../packages/cms/src/index'
 import { modelEntities } from '../../packages/cms/src/model-map'
 import { emitContentTypes } from '../../packages/cms/src/sdk'
 import { buildOpenApiDocument } from '../../packages/cms/src/openapi'
@@ -18,7 +18,8 @@ const category = () => defineEntity('category', {
   },
   content: { public: true },
 })
-const design = () => ({ category: category() })
+// The pages offer the generic blocks: the design draws a custom type's pages.
+const design = () => ({ category: category(), page: defineEntity('page', { label: 'Pages', titleField: 'title', fields: { title: f.text({ required: true }), sections: f.blocks(customTypeBlocks()) } }) })
 
 const courseDoc: ModelType = {
   name: 'custom_course',

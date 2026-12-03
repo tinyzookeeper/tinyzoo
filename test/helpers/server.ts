@@ -6,7 +6,7 @@ import { prepareTestDatabase, repoRoot, testDatabaseUrl } from '../setup/databas
 import { TEST_TIMERS } from '../setup/timers'
 
 /** The production build of the playground the API suites share (made by the global setup). */
-export const builtServer = join(repoRoot, 'node_modules/.cache/cms-test/output/server/index.mjs')
+export const builtServer = join(process.env.CMS_TEST_CACHE_DIR || join(repoRoot, 'node_modules/.cache/cms-test'), 'output/server/index.mjs')
 
 /** A scratch database next to the suite's own (`<test db>_<suffix>`), migrated and empty. */
 export async function scratchDatabase(suffix: string): Promise<{ url: string; drop: () => Promise<void> }> {

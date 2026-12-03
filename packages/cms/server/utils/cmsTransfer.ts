@@ -7,7 +7,7 @@ import type { CmsRegistry } from 'tinyzoo'
 // The same code as `tinyzoo export` / `import` (the archive format is in cli/transfer.ts).
 import { exportContent } from '../../cli/export'
 import { importContent, ImportRefused, type ImportReport } from '../../cli/import'
-import type { TransferStorage } from '../../cli/transfer'
+import { refuseCustomTypes, type TransferStorage } from '../../cli/transfer'
 import { cleanS3Prefix } from '../../shared/storage-delivery'
 
 /**
@@ -142,8 +142,11 @@ export async function siteHasNoContent(): Promise<{ empty: boolean; found: strin
   return { empty: found.length === 0, found }
 }
 
-/** Refuse a push into a site that has content. */
+/** Refuse a push into a site that has content, or content types of its own. */
 export async function requireEmptySite(): Promise<void> {
+  // A site with content types of its own takes no push: refused before the first file is stored.
+  try { await refuseCustomTypes(useCms().db as any, 'import') }
+  catch (err) { asRefusal(err) }
   const { empty, found } = await siteHasNoContent()
   if (!empty) {
     throw transferRefusal(409, 'not-empty', `This site already has content (${found.join(', ')}). tinyzoo push only fills a site that has none: people may already be working in this one.`)

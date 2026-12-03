@@ -1,6 +1,6 @@
-import { applyModelOps, emptyModelDoc, linkFieldsOf, linkRef, ModelProblem, or, parseModelDoc, propOf, snake, sql, sqlWithParams, type CmsBinding, type CmsEntity, type CmsRegistry, type ModelContext, type ModelDoc, type ModelNote, type ModelOp } from 'tinyzoo'
+import { applyModelOps, designShowsCustomPages, emptyModelDoc, linkFieldsOf, linkRef, ModelProblem, or, parseModelDoc, propOf, snake, sql, sqlWithParams, type CmsBinding, type CmsEntity, type CmsRegistry, type ModelContext, type ModelDoc, type ModelNote, type ModelOp } from 'tinyzoo'
 import { bindingBlockTypes, bindingFields, bindingMissing, bindingsIn, bindingUses, type BindingMissing } from './cmsBindings'
-import { designTypesForModel, modelCountQueries, modelPlanningBuild, ModelStatementRefused, planModelChange, runModelStatements } from './cmsModelPlan'
+import { designTypesForModel, modelCountQueries, modelMissingEntriesQuery, modelPlanningBuild, ModelStatementRefused, planModelChange, runModelStatements } from './cmsModelPlan'
 import { scrubError } from './cmsScrub'
 
 /**
@@ -19,6 +19,8 @@ import { scrubError } from './cmsScrub'
 export const MODEL_LOCK = 72_011_070
 /** The channel of the shared store a change of structure is announced on. */
 export const MODEL_CHANNEL = 'model'
+/** How long a change (or a registration) waits for another change of the same site to finish. */
+export const MODEL_LOCK_WAIT = '10s'
 /** How many versions of the model are kept. */
 const KEEP_VERSIONS = 200
 /** At most this many places per collection in a refusal. */
@@ -321,6 +323,53 @@ async function fillRestored(before: ModelDoc, after: ModelDoc, design: Record<st
   }
 }
 
+// ── what the database answered ────────────────────────────────────────────────
+
+/** The quoted name in a Postgres message (`relation "custom_course" already exists`), when it is one of the site's own. */
+function namedObject(message: unknown): string | null {
+  const m = /"([^"]{1,80})"/.exec(String(message ?? ''))
+  return m && /^[a-z0-9_]+$/.test(m[1]!) ? m[1]! : null
+}
+
+/**
+ * A failure of the database during a change that a person can understand, as a refusal; null for
+ * anything else (logged and answered 500 by the caller). The transaction is rolled back in every
+ * case, so nothing of the change is left.
+ */
+export function modelDatabaseRefusal(err: unknown, siteId: string): Error | null {
+  const pg = (err as any)?.code ? err as any : (err as any)?.cause
+  switch (pg?.code) {
+    // A lock not had in time (the structure's, or a table's), or the pool's statement limit while waiting.
+    case '55P03':
+    case '57014':
+      return refusal(503, 'busy', 'The content is being saved or changed right now, so the structure cannot change this moment. Try again in a few seconds')
+    // An entry was saved without the field between the count and the statement.
+    case '23502':
+      return refusal(409, 'has-missing-values', 'Some entries have no value for a field that would be required. Fill them in first')
+    // The database has a table or a type of that name already, made outside the content types.
+    case '42P07':
+    case '42710': {
+      const name = namedObject(pg.message)
+      console.warn(`[cms] site ${siteId}: a change of the content types met ${name ? `"${name}"` : 'a name'} that its database has already, outside the content types`)
+      return refusal(409, 'database-name-taken', `The site's database already has ${name ? `something named "${name}"` : 'a table or type of that name'}, made outside the content types. Pick another name, or ask the developer to remove it`, { name })
+    }
+    // A new choice used in the same change (Postgres takes a new choice into use only after the change is saved).
+    case '55P04':
+      return refusal(422, 'new-choice-in-use', 'A choice added in this change cannot be used in the same change. Save the new choice first, then make it the default')
+    // The site's own database user may not make or change tables.
+    case '42501':
+      console.error(`[cms] site ${siteId}: the site's database user may not change its tables (${String(pg.message ?? '').slice(0, 120)}). Content types need the right to create in the schema public, and to own the custom_ tables`)
+      return refusal(500, 'database-right', 'The site\'s database does not allow changing its tables, so content types cannot be changed now. The site\'s operator has been told in the server log')
+    // A table of a custom type is missing (removed by hand).
+    case '42P01': {
+      const name = namedObject(pg.message)
+      console.error(`[cms] site ${siteId}: the table ${name ? `"${name}"` : ''} of a content type is missing from its database`)
+      return refusal(409, 'table-missing', `The table ${name ? `"${name}" ` : ''}of a content type is missing from the site's database. The site's operator has been told in the server log`, { name })
+    }
+  }
+  return null
+}
+
 // ── the function ───────────────────────────────────────────────────────────────
 
 /**
@@ -365,6 +414,9 @@ async function changeModel(event: any, input: CmsModelChangeInput, beforeLoad: b
   try {
     result = await db.transaction(async (tx: any) => {
       const exec = async (text: string, params: unknown[] = []) => rowsOf(await tx.execute(sqlWithParams(text, params)))
+      // Another change of the site holds the lock: wait for it a while, then answer busy (55P03),
+      // never until the pool's statement limit cuts the wait (57014) or, without one, for ever.
+      await exec(`set local lock_timeout = '${MODEL_LOCK_WAIT}'`)
       await exec(`select pg_advisory_xact_lock(${MODEL_LOCK})`)
       await exec(`set local lock_timeout = '2s'`)
       await exec(CMS_MODEL_TABLE_SQL)
@@ -382,8 +434,21 @@ async function changeModel(event: any, input: CmsModelChangeInput, beforeLoad: b
         const [row] = await exec(q.text)
         counts[q.kind][q.key] = Number(row?.n ?? 0)
       }
-      const ctx: ModelContext = { design: designTypesForModel(design.reg), limits: feature.limits, now: new Date(), counts, internal: !!input.internal, ...cmsModelPurgeTimes() }
-      const applied = applyModelOps(before, input.ops, ctx)
+      const ctx: ModelContext = { design: designTypesForModel(design.reg), limits: feature.limits, now: new Date(), counts, internal: !!input.internal, pages: designShowsCustomPages(design.reg), ...cmsModelPurgeTimes() }
+      let applied: ReturnType<typeof applyModelOps>
+      try {
+        applied = applyModelOps(before, input.ops, ctx)
+      }
+      catch (err) {
+        // A field that cannot be required yet: name the first entries without a value, so they can be filled in.
+        if (err instanceof ModelProblem && err.code === 'has-missing-values') {
+          const op = (input.ops as any[])[err.op]
+          const t = before.types.find((x) => x.name === op?.type)
+          const q = t && typeof op?.key === 'string' ? modelMissingEntriesQuery(planned.entities, t.name, op.key, t.titleField) : null
+          if (q) throw new ModelProblem(err.code, err.message, err.op, { ...err.details, entries: (await exec(q)).map((row: any) => ({ id: String(row.id), title: row.title ?? null })) })
+        }
+        throw err
+      }
 
       // The guard: what the stored content shows or links to.
       const inUse = await placesInUse(tx, planned.reg, input.ops)
@@ -426,10 +491,8 @@ async function changeModel(event: any, input: CmsModelChangeInput, beforeLoad: b
     if (err instanceof ModelProblem) throw refusal(422, err.code, err.message, { op: err.op, details: err.details ?? null })
     if (err instanceof ModelStatementRefused) throw refusal(422, 'not-allowed', 'This change needs a statement that is not allowed here', { reasons: [err.reason] })
     if ((err as any)?.statusCode) throw err
-    const pg = (err as any)?.code ? err : (err as any)?.cause
-    if (pg?.code === '55P03') throw refusal(503, 'busy', 'The content is being saved right now, so the structure cannot change this moment. Try again in a few seconds')
-    // An entry was saved without the field between the count and the statement.
-    if (pg?.code === '23502') throw refusal(409, 'has-missing-values', 'Some entries have no value for a field that would be required. Fill them in first')
+    const known = modelDatabaseRefusal(err, site.id)
+    if (known) throw known
     console.error(`[cms] site ${site.id}: a change of the content types failed`, scrubError(err))
     throw createError({ statusCode: 500, statusMessage: 'The content types could not be changed' })
   }
@@ -509,7 +572,14 @@ export async function countModelEntries(doc: ModelDoc | null): Promise<Record<st
   const out: Record<string, number> = {}
   if (!doc?.types.length) return out
   const { db } = useCms()
+  // A table removed by hand is left out (the admin then shows no count), instead of failing the whole screen.
+  const names = doc.types.map((t) => snake(t.name))
+  const present = new Set(rowsOf(await db.execute(sql`select c.relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = current_schema() and c.relkind in ('r', 'p') and c.relname in (${sql.join(names.map((n) => sql`${n}`), sql`, `)})`)).map((r) => r.name as string))
   for (const t of doc.types) {
+    if (!present.has(snake(t.name))) {
+      console.error(`[cms] site ${useCmsSite().id}: the table "${snake(t.name)}" of the content type ${t.name} is missing from its database`)
+      continue
+    }
     const [row] = rowsOf(await db.execute(sql.raw(`select count(*)::int as n from ${quoteIdent(snake(t.name))}`)))
     out[t.name] = Number(row?.n ?? 0)
   }

@@ -421,7 +421,10 @@ describe('the databases', () => {
   it('the site\'s own user opens its own database only', async () => {
     expect((await siteQuery(t.b, 'select current_database() d'))[0].d).toBe(t.b.database)
     expect((await siteQuery(t.a, 'select current_database() d'))[0].d).toBe(t.a.database)
-    await expect(siteQuery({ databaseUrl: t.b.databaseUrl.replace(t.b.database, t.a.database) }, 'select 1')).rejects.toThrow()
+    // B's own user and password, A's database (a plain replace would also change the user name, which holds the database name).
+    const wrong = new URL(t.b.databaseUrl)
+    wrong.pathname = `/${t.a.database}`
+    await expect(siteQuery({ databaseUrl: wrong.toString() }, 'select 1')).rejects.toThrow(expect.objectContaining({ code: '42501' }))
   })
 })
 

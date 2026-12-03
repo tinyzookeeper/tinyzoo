@@ -329,6 +329,6 @@ const lastChange = computed(() => {
     </div>
 
     <CmsModelDeleteDialog v-if="data && deleteType" v-model:open="deleteOpen" :type="deleteType" :field="null" :data="data" />
-    <CmsModelTypeDialog v-if="data" v-model:open="dialogOpen" :doc="doc" :design="data.design" :limits="data.limits" :used="data.used" @created="created" />
+    <CmsModelTypeDialog v-if="data" v-model:open="dialogOpen" :doc="doc" :design="data.design" :limits="data.limits" :used="data.used" :pages="data.pages !== false" @created="created" />
   </CmsPage>
 </template>
