@@ -10,7 +10,7 @@ import {
   cmsModelParseNumber, cmsModelPointingAt, cmsModelPreset, cmsModelPurgeFromNow, cmsModelRemovedLine, cmsModelRemoveOp, cmsModelRemoveOptionRow,
   cmsModelRestoreOptionRow, cmsModelSameKeys, cmsModelSettingsCheck, cmsModelSettingsFormOf, cmsModelSettingsOp, cmsModelUsageCount,
   cmsModelDeleteNeedsName, cmsModelFieldsAtLimit, cmsModelFieldsUsed, cmsModelNameMatches, cmsModelPurgeBlockers, cmsModelPurgeOp, cmsModelSecondsLeft, cmsModelTypesAtLimit,
-  cmsModelCodeRefusalText, cmsModelCodeRow, cmsModelListText, cmsModelMisfitList, cmsModelMisfitName,
+  cmsModelCodeRefusalText, cmsModelCodeRow, cmsModelListText, cmsModelMisfitList, cmsModelMisfitName, cmsModelSameLabel, cmsModelFieldTwin,
   type CmsModelCodeBreak, type CmsModelCodeRegistration,
 } from '../../packages/cms/app/utils/cmsModel'
 import cs from '../../packages/cms/app/i18n/cs'
@@ -210,6 +210,12 @@ describe('a refusal in words', () => {
     expect(at('unknown-target')).toBe('to')
     expect(at('target-hidden')).toBe('to')
     expect(at('invalid-icon', newType)).toBe('icon')
+  })
+
+  it('lists the entries a field cannot be required for', () => {
+    const p = cmsModelProblem(refusal('has-missing-values', { op: 0, details: { missing: 2, entries: [{ id: 'a1', title: 'Tango' }, { id: 'a2', title: null }, { nope: 1 }] } }), t, fieldOps)
+    expect(p.entries).toEqual([{ id: 'a1', title: 'Tango' }, { id: 'a2', title: null }])
+    expect(p.missing).toBe(2)
   })
 
   it('says a taken name is about the label of a new type and the key of a field', () => {
@@ -941,5 +947,29 @@ describe('code that reads the types', () => {
     expect(cs.model.code.title).toBe('Kód, který tyto typy čte')
     expect(de.model.code.title).toBe('Code, der diese Typen liest')
     expect(en.account.tokens.model).toBe('Content types')
+  })
+})
+
+describe('labels that read as the same name', () => {
+  it('ignores case, spaces, punctuation and emoji, but not letters', () => {
+    expect(cmsModelSameLabel('Kytice 💐', 'kytice', 'cs')).toBe(true)
+    expect(cmsModelSameLabel(' Cena (Kč) ', 'cena kč', 'cs')).toBe(true)
+    expect(cmsModelSameLabel('Kurzy', 'Kůrzy', 'cs')).toBe(false)
+    expect(cmsModelSameLabel('💐', '🌷', 'cs')).toBe(false)
+  })
+
+  it('finds a visible field of the type with the same name, but not the one being edited or a removed one', () => {
+    const type = {
+      name: 'custom_course', label: { cs: 'Kurzy' }, titleField: 'title',
+      fields: [
+        { key: 'title', type: 'text', label: { cs: 'Název' }, required: true },
+        { key: 'price', type: 'text', label: { cs: 'Cena' } },
+        { key: 'old', type: 'text', label: { cs: 'Poznámka' }, removedAt: '2026-12-01T00:00:00.000Z' },
+      ],
+    } as any
+    const read = (l: any) => l?.cs ?? ''
+    expect(cmsModelFieldTwin(type, 'cena', read, undefined, 'cs')?.key).toBe('price')
+    expect(cmsModelFieldTwin(type, 'Cena', read, 'price', 'cs')).toBeNull()
+    expect(cmsModelFieldTwin(type, 'Poznámka', read, undefined, 'cs')).toBeNull()
   })
 })

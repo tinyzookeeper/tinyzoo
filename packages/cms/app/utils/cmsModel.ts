@@ -24,6 +24,8 @@ export interface CmsModelData {
   used: { types: number }
   design: CmsModelDesignType[]
   entries: Record<string, number>
+  /** Does the website's design draw a page for an entry? Without it a type is made without pages. */
+  pages?: boolean
 }
 
 /** One type of the website's design, as the server describes it (read-only here). */
@@ -106,6 +108,8 @@ export interface CmsModelProblemInfo {
   secondsLeft?: number
   fields?: { type: string; key: string }[]
   missing?: number
+  /** `has-missing-values`: the first entries without a value (newest first), to fill in. */
+  entries?: { id: string; title: string | null }[]
 }
 
 /** The modal's classes that make it a full sheet on a phone (Nuxt UI centres it with translate; these undo that below 640 px). */
@@ -311,6 +315,11 @@ export function cmsModelProblem(err: any, t: T, ops: ModelOp[] = []): CmsModelPr
       out.text = t('model.errors.hasMissingValues', { count: details.missing })
     }
     else out.text = t('model.errors.hasMissingValuesSome')
+    if (Array.isArray(details.entries)) {
+      out.entries = details.entries
+        .filter((e: any) => e && typeof e.id === 'string')
+        .map((e: any) => ({ id: e.id, title: typeof e.title === 'string' ? e.title : null }))
+    }
   }
   else if (code === 'limit-removed-types' || code === 'limit-removed-fields') {
     out.text = t(`model.errors.${camel(code)}`, { limit: typeof details.limit === 'number' ? details.limit : 0 })
@@ -561,6 +570,21 @@ export function cmsModelParseNumber(text: string): number | null | undefined {
 export interface CmsModelFieldFormErrors { label?: string; options?: string; to?: string; range?: string }
 
 /** What the form cannot send yet, in words, by the part of the form it is about. */
+/**
+ * Whether two labels read as the same name in a menu or a list: case, spaces, punctuation and
+ * emoji aside ("Kytice 💐" and "kytice"). Labels with no letter or digit are never the same.
+ */
+export function cmsModelSameLabel(a: string, b: string, locale?: string): boolean {
+  const norm = (s: string) => s.normalize('NFC').toLocaleLowerCase(locale).replace(/[^\p{L}\p{N}]/gu, '')
+  const x = norm(a)
+  return x !== '' && x === norm(b)
+}
+
+/** The visible field of a type, other than `except`, whose label in `locale` reads as `label`. */
+export function cmsModelFieldTwin(type: ModelType, label: string, read: (l: any) => string, except?: string, locale?: string): ModelField | null {
+  return type.fields.find((f) => !f.removedAt && f.key !== except && cmsModelSameLabel(read(f.label), label, locale)) ?? null
+}
+
 export function cmsModelFieldCheck(form: CmsModelFieldForm, t: T): CmsModelFieldFormErrors {
   const errors: CmsModelFieldFormErrors = {}
   if (!form.label.trim()) errors.label = t('model.validation.labelRequired')
