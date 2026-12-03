@@ -33,6 +33,7 @@ import { ASSET_OWNERS, assetOwners, leakProblems, listFiles, mergeRefs, scanRefs
 import { designFaceFamilies, fontFaceProblems, fontsPerDesign, releaseDesignFonts, type DesignFontOptions } from './fonts'
 import { designOver } from './runtime/merge'
 import { designsOnlyNitroPluginCode, designsOnlyPluginCode, packageOfFile, scopedPackages } from './modules'
+import { guardOgFontReader, showShareImagesToOgImage } from './og-image'
 
 export { mergeFontOptions } from './fonts'
 
@@ -197,6 +198,10 @@ export default defineNuxtModule<DesignsOptions>({
       const appConfig = await appConfigOf([scan.appConfig, ...layers.map((l) => l.appConfig)], entry.id)
       designs.push({ entry, scan, css, stylesheets, appConfig, publicFiles: scan.publicDir ? filesUnder(scan.publicDir, () => true) : [] })
     }
+    // nuxt-og-image reads a share image's typefaces (and inlines its classes and pictures) only in the
+    // OgImage folders it registered itself: it is shown the designs' folders while it looks (og-image.ts).
+    // Here, not at modules:done: its hook for the components folders must come after this one.
+    showShareImagesToOgImage(nuxt, designs.map((d) => join(d.scan.root, 'app/components')).filter((dir) => existsSync(join(dir, 'OgImage'))))
     // The pictures of each design's public/ get the smaller copies a site built alone gets
     // (src/staticImages.ts), filed under the design's own cache folder and carried with its public
     // files (`_tz/img/…`), so only its sites are served them. The design's pages pick them by the
@@ -713,6 +718,8 @@ export default defineNuxtModule<DesignsOptions>({
 
     nuxt.hook('nitro:config', (nitro) => {
       nitro.virtual ||= {}
+      // A share image's font files another design's sites own are skipped, not asked for (og-image.ts).
+      guardOgFontReader(nitro.virtual as Record<string, unknown>, runtime)
       nitro.virtual['#tz-enclosure/server'] = () => [
         `export const host = ${JSON.stringify({ id: options.host?.id ?? '', build: options.host?.build ?? '' })}`,
         'export const designs = {',
