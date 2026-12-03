@@ -64,7 +64,7 @@ You can see the status in four places: at the top by the title (**English · Dra
 - **On the website**: visitors can see it.
 - **Follows the default language**: the language doesn't have its own status yet. It goes on and off the website together with Czech. Every language starts like this until someone publishes or unpublishes it separately. That's why nothing changes on the website when the developer switches this option on.
 
-Open the language and use **Publish…**, **Update** or **Schedule**. In the **More actions** menu (the three dots) you'll find **Unpublish** and **Follow the default language again**. All of this applies only to the language you have open. The other languages don't change.
+Open the language and use **Publish…**, **Save** or **Schedule**. In the **More actions** menu (the three dots) you'll find **Unpublish** and **Follow the default language again**. All of this applies only to the language you have open. The other languages don't change.
 
 ### A new translation of a post that's already on the website
 

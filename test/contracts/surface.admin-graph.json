@@ -1406,7 +1406,11 @@
     "plugin": null,
     "singleton": true,
     "content": true,
-    "previewPaths": null,
+    "previewPaths": {
+      "cs": "/",
+      "en": "/en/",
+      "de": "/de/"
+    },
     "editor": "form",
     "listLayout": "table",
     "listColumns": [

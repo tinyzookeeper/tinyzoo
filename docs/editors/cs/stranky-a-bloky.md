@@ -33,7 +33,7 @@ Koncepty, které jste ještě nedokončili, bývají v seznamu nahoře ve skupin
 
 1. Otevřete seznam (třeba **Stránky**) a klikněte na název položky. Novou vytvoříte tlačítkem **+** vpravo nahoře, na kterém je název druhu obsahu (třeba **Aktualita**).
 2. Vyplňte pole. Povinná jsou označená.
-3. Klikněte na **Uložit**. U konceptu je to **Uložit koncept**, u položky, která už je na webu, **Aktualizovat**, a u nové položky bez konceptů **Vytvořit**. Stejně funguje **Ctrl+S**, na Macu **⌘S**.
+3. Klikněte na **Uložit**. U konceptu je to **Uložit koncept**, u položky, která už je na webu, také **Uložit**, a u nové položky bez konceptů **Vytvořit**. Stejně funguje **Ctrl+S**, na Macu **⌘S**.
 
 Podle druhu obsahu vypadá úprava trochu jinak:
 

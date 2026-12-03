@@ -64,7 +64,7 @@ Stav vidíte na čtyřech místech: nahoře u názvu (**Angličtina · Koncept**
 - **Na webu**: návštěvníci ho vidí.
 - **Řídí se výchozím jazykem**: jazyk zatím nemá vlastní stav. Jde na web a z webu spolu s češtinou. Takhle začíná každý jazyk, dokud ho někdo nezveřejní nebo nestáhne zvlášť. Proto se na webu nic nezmění, když vývojář tuhle volbu zapne.
 
-Otevřete jazyk a použijte **Zveřejnit…**, **Aktualizovat** nebo **Naplánovat**. V nabídce **Další akce** (tři tečky) je **Stáhnout z webu** a **Znovu se řídit výchozím jazykem**. Všechno to platí jen pro jazyk, který máte otevřený. Ostatní jazyky se nezmění.
+Otevřete jazyk a použijte **Zveřejnit…**, **Uložit** nebo **Naplánovat**. V nabídce **Další akce** (tři tečky) je **Stáhnout z webu** a **Znovu se řídit výchozím jazykem**. Všechno to platí jen pro jazyk, který máte otevřený. Ostatní jazyky se nezmění.
 
 ### Nový překlad článku, který už je na webu
 

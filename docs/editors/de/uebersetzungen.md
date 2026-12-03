@@ -64,7 +64,7 @@ Den Status sehen Sie an vier Stellen: oben beim Titel (**Englisch · Entwurf**),
 - **Auf der Website**: Besucher sehen sie.
 - **Folgt der Standardsprache**: Die Sprache hat noch keinen eigenen Status. Sie geht zusammen mit Tschechisch online und offline. So beginnt jede Sprache, bis jemand sie einzeln veröffentlicht oder von der Website nimmt. Deshalb ändert sich auf der Website nichts, wenn der Entwickler diese Möglichkeit einschaltet.
 
-Öffnen Sie die Sprache und verwenden Sie **Veröffentlichen…**, **Aktualisieren** oder **Planen**. Im Menü **Weitere Aktionen** (drei Punkte) finden Sie **Von der Website nehmen** und **Wieder der Standardsprache folgen**. All das gilt nur für die Sprache, die Sie gerade geöffnet haben. Die anderen Sprachen ändern sich nicht.
+Öffnen Sie die Sprache und verwenden Sie **Veröffentlichen…**, **Speichern** oder **Planen**. Im Menü **Weitere Aktionen** (drei Punkte) finden Sie **Von der Website nehmen** und **Wieder der Standardsprache folgen**. All das gilt nur für die Sprache, die Sie gerade geöffnet haben. Die anderen Sprachen ändern sich nicht.
 
 ### Eine neue Übersetzung für einen Artikel, der schon online ist
 

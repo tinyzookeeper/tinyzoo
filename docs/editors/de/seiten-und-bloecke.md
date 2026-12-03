@@ -33,7 +33,7 @@ Entwürfe, die Sie noch nicht fertiggestellt haben, stehen in der Liste meist ob
 
 1. Öffnen Sie die Liste (etwa **Seiten**) und klicken Sie auf den Titel des Eintrags. Einen neuen legen Sie mit der Schaltfläche **+** rechts oben an, auf der der Name der Inhaltsart steht (etwa **Neuigkeit**).
 2. Füllen Sie die Felder aus. Pflichtfelder sind gekennzeichnet.
-3. Klicken Sie auf **Speichern**. Bei einem Entwurf heißt die Schaltfläche **Entwurf speichern**, bei einem Eintrag, der schon auf der Website ist, **Aktualisieren**, und bei einem neuen Eintrag ohne Entwürfe **Erstellen**. Genauso funktioniert **Strg+S**, auf dem Mac **⌘S**.
+3. Klicken Sie auf **Speichern**. Bei einem Entwurf heißt die Schaltfläche **Entwurf speichern**, bei einem Eintrag, der schon auf der Website ist, ebenfalls **Speichern**, und bei einem neuen Eintrag ohne Entwürfe **Erstellen**. Genauso funktioniert **Strg+S**, auf dem Mac **⌘S**.
 
 Je nach Inhaltsart sieht das Bearbeiten etwas anders aus:
 

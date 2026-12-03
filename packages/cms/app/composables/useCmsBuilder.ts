@@ -220,6 +220,8 @@ export interface CmsBuilder {
 export interface CmsBuilderOwn {
   entity: string
   id: string
+  /** A global's form: it is one row, so it takes its text whatever id the page has for it. */
+  global?: boolean
   /** Set a value of the entry (`at`: the field, then the items inside it), as an edit made in the form. */
   apply: (at: string[], value: unknown) => void
   /** Bring a field into view in the form. */
@@ -370,7 +372,7 @@ function createBridge(deps: CmsBuilderDeps): CmsBuilder {
     entryRequest.value = { entity, id, field: field ?? null, at: Date.now() }
   }
   let ownForm: CmsBuilderOwn | null = null
-  const ownOf = (entity: string, id: string | null) => (ownForm && ownForm.entity === entity && ownForm.id === id ? ownForm : null)
+  const ownOf = (entity: string, id: string | null) => (ownForm && ownForm.entity === entity && (ownForm.global || ownForm.id === id) ? ownForm : null)
   return {
     lists, selected, selectedPath, selection, openPath, labels, kinds, select, history, fieldRequest, focusPanel,
     typing, selectedBy, send: (message) => panel?.send(message),

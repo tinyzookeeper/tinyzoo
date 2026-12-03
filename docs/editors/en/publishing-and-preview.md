@@ -37,7 +37,7 @@ Choose **Schedule**, enter a day and time, and confirm. The entry gets the **Sch
 
 You enter the time in the time zone the website is set to (for a Czech website, usually Prague time).
 
-You can change the scheduled date: open the entry, change the **Publish date** and click **Save changes**. If you'd rather put it on the website straight away, open **Publish…** and choose **Right now**.
+You can change the scheduled date: open the entry, change the **Publish date** and click **Save**. If you'd rather put it on the website straight away, open **Publish…** and choose **Right now**.
 
 ## Taking something off the website
 
@@ -48,7 +48,7 @@ When you want to remove something from the website for a while:
 
 You bring it back with the **Publish…** button. Nothing is deleted.
 
-When you edit an entry that's already published, click **Update**. The change is on the website straight away. There's no further step.
+When you edit an entry that's already published, click **Save**. The change is on the website straight away. There's no further step. Until you change something, **Save** can't be pressed. And when you undo your changes with **Undo** all the way back to the saved version, the top bar says **No changes**.
 
 ## Publishing a translation
 
@@ -75,7 +75,8 @@ The preview shows how the page will look to visitors, **before it's published**.
 - For pages built from blocks, the preview is **beside the form**. It changes as you type. What you type doesn't go on the website; only you can see it, and it disappears when you close the editor.
 - The **Desktop width** and **Phone width** buttons switch how wide a screen you're looking at. The phone view is good for checking that text doesn't break in odd places.
 - **Reload preview** helps when it seems to be out of step.
-- Other kinds of content have a **Preview** button at the top. It opens the draft on the website (the website usually marks it as a draft preview).
+- Other kinds of content have a **Preview** button at the top. It opens the draft on the website (the website usually marks it as a draft preview). On a phone, **Preview** is in the top bar next to **Save** and opens the page full screen.
+- Settings for the whole website (such as **Site settings** or **Navigation**) show the page the website has for them in the preview, or else the home page. Most settings can be seen in its header and footer.
 - Once the entry is on the website, you'll find a **View on the website** button in **More actions**. It opens the public page in a new tab.
 
 The preview may show the message **The website has no page here yet**. It means your website doesn't have a page for this kind of content yet. Your content is saved either way; the developer adds the page to the website. And **The preview didn’t load** means the website isn't answering for a moment. Try again in a little while.

@@ -74,6 +74,13 @@ const readOnly = computed(() => cannotCreate.value || (!isNew.value && can.value
 provide('cmsReadOnly', readOnly)
 
 const savedAt = ref<string | null>(null)
+// The saved version the form was last changed from in this visit (undefined: not changed since it opened or was
+// saved). Changes undone back to it make the bar say "No changes" rather than when it was saved (round 2 of user testing).
+const changedFrom = ref<string | null | undefined>(undefined)
+watch(unsaved, (now) => { if (now) changedFrom.value = savedAt.value })
+const saveStatus = computed(() => cmsSaveStatus({ saving: saving.value || pendingSaving.value, unsaved: unsaved.value, savedAt: savedAt.value, changedFrom: changedFrom.value }))
+// Nothing changed since the last save: the save button waits (a translation not made yet can be saved as it is).
+const canSave = computed(() => cmsCanSave({ unsaved: unsaved.value, neverSaved: isNew.value || !savedAt.value }))
 const createdAt = ref<string | null>(null)
 // The version this tab edits (the entry's updatedAt): sent with every save, so saving
 // over someone else's newer version is refused unless the editor chooses to.
@@ -194,14 +201,19 @@ const collabHeaders = (): Record<string, string> => {
 // ── the "…" menu: whatever applies here ──
 // A draft's top bar on a phone: "Save" while there is something to save (publishing moves into the menu).
 const phoneSave = computed(() => narrow.value && dirty.value && !!publish.value && canPublish.value && !isPublished.value && ownsPublishing.value && !readOnly.value)
+// A phone's bar has room for "Preview" or the details' button, not both (390 px): the details go into "…".
+const detailsInMenu = computed(() => narrow.value && !wide.value && showAside.value && !!previewUrl.value && !embedded.value)
 const draftActions = computed(() => !!publish.value && canPublish.value && !isPublished.value && ownsPublishing.value)
 const menuGroups = computed(() => {
   const groups: any[][] = []
   if (narrow.value) {
     const g: any[] = []
     if (phoneSave.value) g.push({ label: t('editor.publishEllipsis'), icon: 'i-lucide-send', onSelect: () => { reviewOpen.value = true } })
-    else if (draftActions.value && !readOnly.value) g.push({ label: t('editor.saveDraft'), icon: 'i-lucide-save', onSelect: () => save() })
+    else if (draftActions.value && !readOnly.value) g.push({ label: t('editor.saveDraft'), icon: 'i-lucide-save', disabled: !canSave.value, onSelect: () => save() })
+    // Also a button in the bar itself; kept here, where the first testers looked.
     if (previewUrl.value && !embedded.value) g.push({ label: t('editor.preview'), icon: 'i-lucide-eye', onSelect: togglePreview })
+    // The bar gave its room to "Preview": the way to the details waits here.
+    if (detailsInMenu.value) g.push({ label: t('editor.details'), icon: 'i-lucide-sliders-horizontal', onSelect: toDetails })
     if (!isNew.value && !embedded.value) g.push({ label: t('revisions.open'), icon: 'i-lucide-history', onSelect: () => { historyOpen.value = true } })
     if (locales.value && !isNew.value) g.push({ label: t('translation.language'), icon: 'i-lucide-languages', children: localeItems.value })
     if (g.length) groups.push(g)
@@ -637,7 +649,7 @@ let redirectsMade = 0
 /** The phone preview's save: the words of the bar's own save, as a phone shows them. */
 const previewSaveLabel = computed(() => {
   if (isTranslation.value && !(perLocale.value && publish.value && canPublish.value)) return t('common.save')
-  if (publish.value && canPublish.value) return isPublished.value && !isNew.value ? (futureDate.value ? t('editor.saveChanges') : t('editor.update')) : t('common.save')
+  if (publish.value && canPublish.value) return t('common.save')
   if (isNew.value) return publish.value ? t('editor.saveDraft') : t('common.create')
   return publish.value ? t('editor.saveDraft') : t('common.save')
 })
@@ -648,6 +660,12 @@ const redirectNote = () => (redirectsMade ? { successTitle: t('editor.savedRedir
  * whose save is refused stays waiting, with the reason, and does not stop the others.
  */
 async function save(successTitle?: string | null): Promise<boolean> {
+  const ok = await saveAll(successTitle)
+  // Saved: the bar says so again (also when only entries changed in the preview were saved, and the page's time stayed).
+  if (ok && !unsaved.value) changedFrom.value = undefined
+  return ok
+}
+async function saveAll(successTitle?: string | null): Promise<boolean> {
   const pending = builder.value?.pending
   if (!pending?.count.value || isNew.value) return !!await saveOwn(successTitle)
   const withPage = successTitle !== undefined || dirty.value || Object.keys(form.changedFields()).length > 0
@@ -990,7 +1008,7 @@ const previewUrl = computed(() => {
   return ok ? `${url}?preview${isTranslation.value ? `&locale=${currentLocale.value}` : ''}` : null
 })
 
-defineShortcuts({ meta_s: { usingInput: true, handler: () => { if (!saving.value && !pendingSaving.value) save() } } })
+defineShortcuts({ meta_s: { usingInput: true, handler: () => { if (!saving.value && !pendingSaving.value && canSave.value) save() } } })
 
 /** Since 2g, beside a page: a value changed in the page goes into this form (a field, or a field of an item of a list), as an edit made here. */
 function applyFromPage(at: string[], value: unknown) {
@@ -1055,11 +1073,12 @@ const embed = useCmsEmbeddedEditor({
       </UDropdownMenu>
       <span v-else-if="isNew" class="shrink-0" :class="saving || unsaved ? 'max-md:hidden' : ''">{{ t('editor.newEntry') }}</span>
       <span v-if="readOnly" class="inline-flex items-center gap-1 text-muted"><UIcon name="i-lucide-lock" class="size-3.5" />{{ t('readOnly.badge') }}</span>
-      <span v-if="!readOnly && ((publish && !isNew) || isNew) && (saving || unsaved || savedAt)" class="text-dimmed max-md:hidden" aria-hidden="true">·</span>
+      <span v-if="!readOnly && ((publish && !isNew) || isNew) && saveStatus" class="text-dimmed max-md:hidden" aria-hidden="true">·</span>
       <span v-if="!readOnly" class="truncate" :class="[unsaved ? 'cms-unsaved' : '', saving || unsaved ? '' : 'max-md:hidden']">
-        <template v-if="saving || pendingSaving">{{ t('editor.saving') }}</template>
-        <template v-else-if="unsaved"><span class="md:hidden">{{ t('editor.unsavedShort') }}</span><span class="max-md:hidden">{{ t('editor.unsaved') }}</span></template>
-        <CmsTime v-else-if="savedAt" v-slot="{ text }" :value="savedAt" relative>{{ t('editor.savedAgo', { time: text }) }}</CmsTime>
+        <template v-if="saveStatus === 'saving'">{{ t('editor.saving') }}</template>
+        <template v-else-if="saveStatus === 'unsaved'"><span class="md:hidden">{{ t('editor.unsavedShort') }}</span><span class="max-md:hidden">{{ t('editor.unsaved') }}</span></template>
+        <template v-else-if="saveStatus === 'unchanged'">{{ t('editor.noChanges') }}</template>
+        <CmsTime v-else-if="saveStatus === 'saved' && savedAt" v-slot="{ text }" :value="savedAt" relative>{{ t('editor.savedAgo', { time: text }) }}</CmsTime>
       </span>
     </template>
     <template #actions>
@@ -1078,34 +1097,42 @@ const embed = useCmsEmbeddedEditor({
       >{{ t('editor.details') }}</UButton>
       <!-- phones: the details sit under the text; this says they exist and goes there -->
       <UButton
-        v-if="!wide && showAside" color="neutral" variant="ghost" icon="i-lucide-sliders-horizontal"
+        v-if="!wide && showAside && !detailsInMenu" color="neutral" variant="ghost" icon="i-lucide-sliders-horizontal"
         :aria-label="t('editor.details')" @click="toDetails"
       />
+      <!-- on a phone too, next to the save (round 2 of user testing: under "…" it was the hardest thing to find); the form
+           still opens first -->
       <UButton
-        v-if="previewUrl && !embedded" color="neutral" variant="outline" icon="i-lucide-eye" class="max-md:hidden"
-        :class="split ? 'bg-(--cms-nav-active)' : ''" :aria-pressed="split" @click="togglePreview"
-      >{{ t('editor.preview') }}</UButton>
+        v-if="previewUrl && !embedded" color="neutral" variant="outline"
+        :class="split ? 'bg-(--cms-nav-active)' : ''" :aria-pressed="wide ? split : undefined" @click="togglePreview"
+      >
+        <!-- the word without its eye on a phone: the bar is short, and the word is what says what it does -->
+        <template #leading><UIcon name="i-lucide-eye" class="size-5 shrink-0 max-md:hidden" /></template>
+        {{ t('editor.preview') }}
+      </UButton>
 
       <!-- the editor in the preview: what one save stores when it is more than this page -->
       <CmsBuilderPending v-if="builder && !embedded" :page="{ dirty, label: entitySingular(meta), title: heading, icon: meta?.icon }" />
 
       <!-- one primary action (none for someone who cannot save here) -->
       <template v-if="readOnly" />
-      <UButton v-else-if="isTranslation && !(perLocale && publish && canPublish)" :loading="saving" :aria-label="t('translation.save')" @click="() => { save() }">
+      <UButton v-else-if="isTranslation && !(perLocale && publish && canPublish)" :loading="saving" :disabled="!canSave" :aria-label="t('translation.save')" @click="() => { save() }">
         <!-- phones: the bar has no room for "Save translation" next to the language and its state -->
         <span class="max-md:hidden">{{ t('translation.save') }}</span><span class="md:hidden">{{ t('common.save') }}</span>
       </UButton>
       <template v-else-if="publish && canPublish">
-        <UButton v-if="isPublished && !isNew" :loading="saving" @click="() => { save() }">{{ futureDate ? t('editor.saveChanges') : t('editor.update') }}</UButton>
+        <!-- on the website (or scheduled): a save changes it there, so it is the one "Save" -->
+        <UButton v-if="isPublished && !isNew" :loading="saving" :disabled="!canSave" @click="() => { save() }">{{ t('common.save') }}</UButton>
         <template v-else>
-          <UButton color="neutral" variant="outline" :loading="saving" class="max-md:hidden" @click="() => { save() }">{{ t('editor.saveDraft') }}</UButton>
+          <!-- a draft: "Save draft" beside "Publish…" says the save keeps it off the website -->
+          <UButton color="neutral" variant="outline" :loading="saving" :disabled="!canSave" class="max-md:hidden" @click="() => { save() }">{{ t('editor.saveDraft') }}</UButton>
           <!-- phones: with unsaved changes the bar offers Save (Publish waits in the menu), otherwise Publish -->
           <UButton v-if="phoneSave" class="md:hidden" :loading="saving" @click="() => { save() }">{{ t('common.save') }}</UButton>
           <UButton :disabled="saving" :class="phoneSave ? 'max-md:hidden' : ''" @click="() => { reviewOpen = true }">{{ t('editor.publishEllipsis') }}</UButton>
         </template>
       </template>
       <UButton v-else-if="isNew" :loading="saving" @click="() => { save() }">{{ publish ? t('editor.saveDraft') : t('common.create') }}</UButton>
-      <UButton v-else :loading="saving" @click="() => { save() }">{{ publish ? t('editor.saveDraft') : t('common.save') }}</UButton>
+      <UButton v-else :loading="saving" :disabled="!canSave" @click="() => { save() }">{{ publish ? t('editor.saveDraft') : t('common.save') }}</UButton>
       <UDropdownMenu v-if="menuGroups.length" :items="menuGroups" :content="{ align: 'end' }">
         <UButton color="neutral" variant="ghost" icon="i-lucide-ellipsis" :aria-label="t('editor.moreActions')" />
       </UDropdownMenu>

@@ -831,6 +831,19 @@ export function listLayout(e: CmsEntity): CmsListLayout {
   return 'table'
 }
 
+/**
+ * The address an entry is previewed at: the one its design names, or for a global the website shows (on the
+ * public content API) and that names none, the home page, where the header and footer show most settings (round 2
+ * of user testing, decided by the owner). A global the website never shows (who gets the form's emails) has none.
+ *
+ * @internal
+ */
+export function previewTemplate(e: CmsEntity): PathTemplate | null {
+  const named = e.publish?.preview ?? e.admin?.preview
+  if (named) return named
+  return e.singleton && e.content?.public ? '/' : null
+}
+
 /** The graph entry with what plugins add to it (their `graph` functions) and the owner, if a plugin brought it. */
 function withPlugins<G extends { adminCreate: boolean; notices: any[]; plugin: string | null }>(g: G, e: CmsEntity, plugins: CmsPlugin[], pluginOf: Map<string, string>): G {
   const out = { ...g, plugin: pluginOf.get(e.name) ?? null }
@@ -864,7 +877,7 @@ function entityGraph(e: CmsEntity, locales: LocalesDef | null) {
     content: !!e.content?.public,
     publish: e.publish,
     // The preview address per language, prefix included ({ cs: '/aktuality/:slug', en: '/en/news/:slug' }).
-    previewPaths: prefixedTemplates(e.publish?.preview ?? e.admin?.preview, locales),
+    previewPaths: prefixedTemplates(previewTemplate(e), locales),
     editor: editorLayout(e),
     listLayout: listLayout(e),
     listColumns: e.admin?.list?.columns ?? Object.keys(e.fields).slice(0, 4),

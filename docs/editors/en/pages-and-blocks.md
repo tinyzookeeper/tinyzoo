@@ -33,7 +33,7 @@ Drafts you haven't finished yet are usually at the top of the list, in the **In 
 
 1. Open the list (**Pages**, for example) and click the entry's title. To create a new one, use the **+** button at the top right, which shows the name of the kind of content (**News item**, for example).
 2. Fill in the fields. Required ones are marked.
-3. Click **Save**. For a draft it's **Save draft**, for an entry that's already on the website it's **Update**, and for a new entry without drafts it's **Create**. **Ctrl+S** (**⌘S** on a Mac) does the same.
+3. Click **Save**. For a draft it's **Save draft**, for an entry that's already on the website it's **Save** too, and for a new entry without drafts it's **Create**. **Ctrl+S** (**⌘S** on a Mac) does the same.
 
 Editing looks a little different depending on the kind of content:
 
