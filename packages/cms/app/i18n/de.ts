@@ -246,6 +246,7 @@ export default {
     previewDesktop: 'Desktopbreite',
     previewPhone: 'Smartphonebreite',
     previewReload: 'Vorschau neu laden',
+    previewClose: 'Vorschau schließen',
     scheduled: 'Geplant',
     schedule: 'Planen',
     scheduledFor: 'Wird am {date} veröffentlicht',

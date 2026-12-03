@@ -266,3 +266,52 @@ Every tester is told once, at the start, that the preview beside the form can be
 **R8. A new part of a page.**
 - Told: "Add a new part under the first one, with the heading 'Zápis na jaro' and one sentence of text." (A design's own block types, some with required fields.)
 - Check: the saved page has the new part where it was asked for, with both texts, and the public page shows it.
+
+### Report (2026-12-03)
+
+**The conclusion.** 18 of 20 goals were reached; the two left were both R3 (a heading the design writes). Every R1 and R2 was reached, R1 on every site with a detour. The detour was the same on three sites: the phone number sits in a section, and a click on it selected the section, whose form has no phone. Since then a first click on a global's text in a section types it where it stands. On a phone, the preview was the hardest thing to find: one of two testers never saw it. All the fixes below are in this round's changes; what is left is listed under "Not changed".
+
+Eight sessions, one tester each, on eight of the nine copies (the ninth was covered by the scripted pass only), signed in with an account of their own. The phone sessions ran at 390 × 844 px with a mouse: the browser tool has no touch. Touch was checked by the scripted pass in Chromium and WebKit. Two testers broke a rule once (one searched the site's files for a field's name, one scrolled the preview with a script); their results are kept and marked.
+
+| Session | Tester | Site | Goals and results |
+|---|---|---|---|
+| s1 | First-timer, 1440 | A studio | R1 detour, R3 done (the heading was a section's field), R8 detour |
+| s2 | Returning owner, 1440 | A dance club (sections in the design's own loop) | R4 detour, R6 done, R2 done (all in the form, never in the preview) |
+| s3 | On the phone | A firewood and earthworks firm | R1 detour, R5 detour (never saw the preview) |
+| s4 | First-timer, 1440 | A car service (keeps a copy of its content) | R2 done in the preview, R1 done in the preview, R6 detour |
+| s5 | Returning owner, 1440 | Holiday apartments | R6 detour, R3 gave up, R8 detour |
+| s6 | On the phone | An optician (keeps a copy of its content) | R1 detour, R2 not sure (the goal's wording fitted two items) |
+| s7 | First-timer, 1440 | A small shop | R1 detour, R3 done in the preview |
+| s8 | Returning owner, 1440 | A cheer club (no pages of sections) | R2 detour, R3 gave up |
+
+Every result was checked in the site's database after the session: the saved values are the ones the testers reported.
+
+**Stops the goal**
+
+1. *A click beside a short heading the design writes said nothing* (s5, R3). The note that a text is the design's showed only for a click right on its letters; this heading was as wide as its column, and the tester clicked its middle. **Fixed:** a click inside an element with a text of its own, a few lines high at most, counts as on the text.
+2. *A section brought back by "Vrátit", or one just added, was an empty area in the preview until the page was saved* (s5, R6 and R8). The design keeps sections hidden until its scroll reveal has seen them, and it looks for new ones only when a page has finished. **Fixed:** after the preview draws the form's changes it calls `page:finish`. With it, the note "Na stránce se ukáže, až vyplníte: Nadpis." now goes away once the section is drawn.
+
+**Detour**
+
+3. *A phone number in a section: the click selected the section, whose form has no phone* (s1, s6, s7; three sites). The testers found the number through "Obsah odjinud" and "Upravit" in the section's panel ("Tato sekce ukazuje obsah z nastavení Nastavení webu."). **Fixed:** a first click on a global's text in a section that is not selected selects it and types the text where it stands (or opens its box), as outside every section. The Czech note now reads "Tato sekce ukazuje obsah z „Nastavení webu“."
+4. *On a phone the preview is under "Další akce" → "Náhled"* (s3, s6). One tester found it, the other went to "Nastavení webu" through the menu, which has no preview on that site (a global gets one only when its design names a page). **Not changed:** see below.
+5. *Two buttons named "Zavřít"* (s1, s7): with the settings panel open, the first "Zavřít" closed the preview, not the panel. **Fixed:** the preview's button is "Zavřít náhled".
+6. *Adding a section under another one* (s1): the tester looked in the section's "…" menu, which had only move, duplicate and remove; the gap between rows that adds there shows only on hover. **Fixed:** the menu has "Přidat blok pod".
+7. *The same phone number typed a second time in the site's content* (s3: in a contact entry; s7: in a button of a call-to-action section). After the settings were changed the public page still showed the old number in one place, and the testers found it only on the public page. A site-wide find and replace would catch it; the sites' content is the owner's to clean up.
+
+**Rough**
+
+8. After "Vrátit" the top bar went back to "Uloženo před 2 týdny", and two testers (s2, s4) did not know whether they still had to save. It is true (the page is as saved), but it reads like nothing happened.
+9. After "Vrátit" the form jumped into the restored section's own view (s4): "it looked as if I had opened it".
+10. On a phone the top bar's "Aktualizovat" was read as "refresh the preview" and saved an unchanged page (s6).
+11. The design's note says what cannot be done but not where to go (s8, on a link of the header).
+12. The news list shows when an item was changed ("před 2 týdny"), not its date; two testers could not tell which item was the newest (s2, s6).
+13. One design has field names in English ("Heading", "Kicker"); another's help says "V horní liště, v kontaktech a v patičce." under a phone field that the design does not show (it shows a contact's). Both are for the designs' makers.
+
+**Not changed (decisions for the owner)**
+
+- How a phone finds the preview: a "Náhled" button in the phone's top bar, or the preview opening first on a phone.
+- A preview for the settings of a site whose design names no page for them (the home page would do).
+- The words "Uloženo před 2 týdny" after an undo back to the saved state, and "Aktualizovat" on a phone.
+
+**Not tested.** A real phone and a real touch screen (touch was emulated in the scripted pass only), the on-screen keyboard, screen readers, a second language of a site.

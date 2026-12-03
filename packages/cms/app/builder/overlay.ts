@@ -1201,6 +1201,17 @@ function onClick(e: MouseEvent) {
     if (derivedClick(current, target, e.clientX, e.clientY)) return
     return designNote(target, e.clientX, e.clientY)
   }
+  // A text of a global in a block not selected yet (the phone number in a contact section): the block's own
+  // form cannot change it, so the block is selected and the text is typed where it stands (or its box opens)
+  // at once, as outside every block. People clicked the number and looked for it in the block's form.
+  const site = !current || next.key !== current.key ? entryPartAt(next, target, e.clientX, e.clientY) : null
+  const siteEdit = site && entityOf(site.part.entity)?.global ? entryEdit(site.part) : null
+  if (site && siteEdit) {
+    choose(next.path)
+    if (siteEdit.how === 'type') beginEntry(next, site, siteEdit, e.clientX, e.clientY)
+    else openBox(next, site, siteEdit)
+    return
+  }
   choose(next.path)
 }
 

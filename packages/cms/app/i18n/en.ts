@@ -247,6 +247,7 @@ export default {
     previewDesktop: 'Desktop width',
     previewPhone: 'Phone width',
     previewReload: 'Reload preview',
+    previewClose: 'Close the preview',
     scheduled: 'Scheduled',
     schedule: 'Schedule',
     scheduledFor: 'Goes live {date}',

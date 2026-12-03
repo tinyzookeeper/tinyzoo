@@ -480,7 +480,7 @@ onBeforeUnmount(() => {
         <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-external-link" :class="sheet && $slots.save ? 'max-sm:hidden' : ''" :to="url" target="_blank" :aria-label="t('editor.preview')" />
         <!-- the page's own save, where the panel covers the page's bar (a phone-sized admin) -->
         <slot name="save" />
-        <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-x" :aria-label="t('common.close')" @click="emit('close')" />
+        <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-x" :aria-label="t('editor.previewClose')" @click="emit('close')" />
       </div>
     </div>
     <div v-if="problem" class="cms-preview__stage grid place-items-center p-6">

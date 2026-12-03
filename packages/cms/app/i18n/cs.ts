@@ -246,6 +246,7 @@ export default {
     previewDesktop: 'Šířka počítače',
     previewPhone: 'Šířka telefonu',
     previewReload: 'Znovu načíst náhled',
+    previewClose: 'Zavřít náhled',
     scheduled: 'Naplánováno',
     schedule: 'Naplánovat',
     scheduledFor: 'Zveřejní se {date}',
