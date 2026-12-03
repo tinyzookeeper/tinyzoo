@@ -1,5 +1,52 @@
 # tinyzoo
 
+## 1.20.0
+
+### Minor Changes
+
+- Experimental, the editor in the preview (`NUXT_CMS_BUILDER=on`) on a site's own design:
+
+  - The preview shows drafts whatever way the design loads its content: every request to the content API from the preview frame asks for the draft, also from a generated content client made before the page loaded.
+  - The editor loads the collections and globals the site may show by itself, so a page that keeps its content in its own state (fetched once) can still be changed where it stands. Collections that are not on the public content API are left alone (no more 404s in the browser console).
+  - A design that keeps a copy of its content (a composable returning `data.value`) still shows every change in the preview: `<CmsBlocks>` draws the list the preview loaded last. Its blocks are also selectable now: they were left out as soon as the preview loaded the form's values again, because `<CmsBlocks>` looked their components up outside a render. A text typed in the page that the design does not draw again follows its field afterwards, so undo and redo show on the page.
+  - Blocks a design draws with its own loop (instead of `<CmsBlocks>`) are selected, moved, duplicated, deleted and typed in like any other, also when the design wraps each block in a component of its own.
+  - A text of a global inside a block (a phone number in a contact section) is typed where it stands on the first click; before, the click only selected the block, whose form has no such field.
+  - The page outside its blocks (a header, a footer, an entry's own page with no blocks) answers a click: a text of an entry, a global or the page's own entry is typed where it stands, a value opens its box, anything else opens its field. A text made from a field without being its value (one line of an address, a number with words around it, a line put together from an entry's values) opens that field.
+  - A text the design writes itself says so where it was clicked ("This text is part of the website's design and cannot be changed here"), with the name of the part of the design that draws it.
+  - A block selected that the page's design does not draw (a copy on a page that shows only its first section) gets a note at the top of the preview: "This page's design does not draw this part, so it will not show on the website." A block just added whose required fields are still empty is left out of the preview until they are filled in, and the note says so instead: "It shows on the page once you fill in: Heading."
+  - On a phone-sized admin with the preview's sheet open, notifications stand at the top of the screen: above the sheet they covered the selected block's toolbar, so the tap after a move hit the notification.
+  - After the preview draws the form's changes it calls Nuxt's `page:finish` hook, so a design that sets up new elements when a page has finished (a scroll reveal that keeps a section hidden until it has seen it) shows a section added, copied or brought back by an undo; before, it stayed an empty area until the page was saved.
+  - A click beside a short text the design writes (a heading as wide as its column) gets the design's note too, not only a click right on its letters; the note that a block is not drawn goes away once the page draws it.
+  - The preview's close button is named "Close the preview", apart from the close button of a panel open beside it. The block's "…" menu in the form has "Add a block below" (the gap between two rows adds there too, but it shows only on hover). The Czech note of a block showing a global's content no longer repeats the word "nastavení".
+  - The cookie banner no longer covers the page in the admin's preview.
+  - A preview the design sent to another address (a redirect that drops `?preview`) is asked again with the preview kept.
+  - The admin graph gains `content` (whether a collection is on the public content API); field renderers that ignore unknown keys are unaffected.
+
+### Patch Changes
+
+- The editor's top bar, from the second round of user testing:
+
+  - On a phone the top bar has a "Preview" button next to the save button (it was only under "More actions", where one of two testers never found it). The form still opens first, and "More actions" still has "Preview". The details' button moves into "More actions" on a phone with a preview, so the bar keeps room for the status.
+  - A global (site settings, navigation) whose design names no page for it is previewed on the home page, in the language being edited and with its prefix: the header and footer show most settings. Only globals the website shows (on the public content API) get it; one it never shows, such as who gets the form's emails, still has no preview. With the editor in the preview (`NUXT_CMS_BUILDER=on`), a global's text typed in the page beside its own form goes into that form, as an entry's own text does, instead of being kept apart as another entry's change.
+  - After undo or redo brings the form back to the saved version, the status says "No changes" instead of when it was saved ("Saved 2 weeks ago" read as if nothing had happened).
+  - The save button of an entry on the website says "Save" (no more "Update", read on a phone as "refresh the preview", or "Save changes" for a scheduled one), and every save button, also "Save draft" and the settings' "Save", waits while nothing changed since the last save; so does Ctrl/⌘ S. A draft keeps "Save draft" beside "Publish…": saving it keeps it off the website, which is a different thing from publishing.
+- Experimental, a site's own content types (`NUXT_CMS_CUSTOM_TYPES=on`), made safer to switch on for every site of a shared app:
+
+  - A change of structure waits at most 10 seconds for another change of the same site, then answers "busy, try again". Before, it waited until the pool's statement limit cut it off with an error, or for ever without one.
+  - What the database refuses during a change is an answer an administrator can act on, not "The content types could not be changed": a table or type of the same name made outside the content types, a missing table, a statement time limit, a database user without the right to create tables (also logged for the operator). Nothing of the change is left behind in any of these cases.
+  - A choice added in the field dialog can be made the default in the same save. Before, that save failed.
+  - The admin's content types screen still opens when a type's table was removed from the database by hand.
+  - A field can no longer be called `constructor`, `toString` or another name every JavaScript object has. Such a field made every entry of its type impossible to save.
+  - A label with a zero character, half of an emoji, or only invisible characters is refused. Text with a zero character in an entry answers 422 instead of a server error, for every collection.
+  - A required date sent empty is refused. Before, it was saved as 1 January 1970, for every collection.
+  - A picture or file used only by a removed field or type stays in the media library until that field or type is deleted for good, so restoring it brings the picture back.
+  - `tinyzoo push` into a site with content types of its own is refused before any file is sent. Before, the files stayed in the site's storage.
+  - A design that does not offer the generic blocks (`customTypeBlocks()`, `customTypeCard()`) does not draw a page for an entry of a custom type. On such a design a type is made without pages, the admin does not ask about pages, and nothing lists an entry's address (the sitemap, the search, the Markdown copies, `llms.txt`). Before, those listed pages that answered 404.
+  - The field dialog says why the kind of an existing field, whole or decimal numbers and the type a link points at cannot be changed, and what to do instead.
+  - Removing a field says how many entries have a value in it, and that the values come back when the field is restored. Before, it said the same for a field full of values as for an empty one.
+  - A field that cannot be made required yet lists the first entries without a value, each a link to its form.
+  - A field cannot have the same name as another field of its type, and a new type cannot have a name that differs from one in the menu only in case, spaces, punctuation or emoji ("kytice" next to "Kytice 💐").
+
 ## 1.19.0
 
 ### Minor Changes
