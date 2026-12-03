@@ -76,7 +76,8 @@ describe('cms-0-og-image middleware', () => {
     vi.stubGlobal('cmsIsMultiTenant', () => mode === 'multi')
     vi.stubGlobal('currentCmsSite', () => (secret === null ? null : { id: 'site', secret }))
     vi.stubGlobal('cmsOgImageKey', cmsOgImageKey)
-    const { default: handler } = await import('../../packages/cms/server/middleware/cms-0-og-image')
+    // by path, like the other server files: it calls Nitro's auto-imports, which only the stubs above provide
+    const { default: handler } = await import(/* @vite-ignore */ join(ROOT, 'packages/cms/server/middleware/cms-0-og-image.ts'))
     return handler as (event: { context: Record<string, unknown> }) => Promise<void>
   }
   /** nuxt-og-image's own middleware: it sets the key it made from the app's secret (signing-secret.js). */
