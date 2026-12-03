@@ -1883,7 +1883,7 @@ named by their hash and are not removed). A link longer than 7 days is not possi
 In a shared app all the sites share one Node event loop, and one page costs 150 to 180 ms of it (10.13,
 "Not fixed": a flood on one site made the others 1.13 to 1.5 times slower; a per-site concurrency guard
 did not help). So a page that anonymous visitors ask for is kept for a few seconds per site, with
-Nitro's own cache (`defineCachedEventHandler` and its storage), not one made by hand. Measured: see below.
+Nitro's own cache (`defineCachedEventHandler` and its storage), not one made by hand. Measured: below.
 
 **What is kept.** The HTML of a page as the renderer made it, in memory, under its site, its host names and
 its path. With `swr`, after `maxAge` (10 s) the next visitor still gets the kept page and one render
@@ -1967,4 +1967,92 @@ site inherits from the process when its row has none, and `host add-site` carrie
 `NUXT_CMS_PAGE_CACHE`; `remove-site` writes it back as `NUXT_CMS_PAGE_CACHE` (and `…_MAX_AGE`). The process
 switch `off` wins over a row.
 
-**Measured:** see below.
+**Measured** (2026-12-03). The nine designs of the live list, built with `host build` and `host context`
+from this branch, in Docker as the platform runs them (`--cpus 2 --memory 1g`, read-only, user 65532),
+local copies of the sites' databases. One image, the cache switched off with `NUXT_CMS_PAGE_CACHE=off`.
+The flooded site (G) is the one with the slowest home page (83 ms alone); the other eight sites' home pages
+are asked by one loop each at most every 500 ms, 20 s quiet, then 20 s with the flood (`blast-radius.mjs`,
+the parameters of 10.13). Medians of the other sites, in ms:
+
+| | Cache off, run 1 | Cache off, run 2 | Cache on, run 1 | Cache on, run 2 |
+|---|---|---|---|---|
+| The others, quiet | 143–322 | 65–162 | 12–26 (I: 57) | 19–25 (I: 56) |
+| The others, during 20 loops on G | 145–314 | 156–345 | 53–58 (I: 323) | 51–54 (I: 292) |
+| G's flood: pages a second, median | 4.0, 5.6 s | 4.1, 4.8 s | 440, 39 ms | 484, 38 ms |
+| A visitor of G (once a second), median | 6.4 s | 5.4 s | 86 ms | 79 ms |
+
+Without the cache the eight quiet loops alone (16 renders a second) already fill most of the CPU, so the
+quiet phase is slow and a ratio against it says little; the times themselves do. With the cache, 20 loops
+that ask again the moment they are answered get 440–484 pages a second out of the app, and serving those
+still takes the event loop: the others go from about 20 to about 55 ms (2.0–2.9 times their quiet median; I, never kept, 5.2–5.7). Every answer was 200.
+
+A busy site's visitors arrive at a rate; they do not ask again because the last answer came quickly. So
+the same test with G asked at a fixed rate (requests started on schedule whatever the answers do, 15 s
+quiet, 15 s flood):
+
+| G asked | Cache | The others' median, during against quiet (median of the eight, worst) | Their worst 95th percentile | G's answers |
+|---|---|---|---|---|
+| 2 a second | off | 1.15, 1.24 | 546 ms | 359 ms |
+| 5 a second | off | 0.99, 1.02 (the others 98–257 ms both times) | 314 ms | 163 ms |
+| 10 a second | off | 1.28, 1.31 | 344 ms | 4.1 s, and rising (G renders about 4 a second) |
+| 10 a second | on | 0.79, 1.07 | 67 ms | 4 ms, all `hit` |
+| 50 a second | on | 0.83, 1.08 | 93 ms | 3 ms |
+| 100 a second | on | 0.94, 1.45 | 91 ms | 3 ms |
+| 200 a second | on | 1.00, 1.70 | 193 ms | 2 ms |
+
+With the cache on, the others' medians are 10–23 ms and move by a few milliseconds either way (the ratios
+below 1 are that noise; 1.70 at 200 a second is one site going from 10 to 17 ms). So up to 100 page
+requests a second on one site, the others stay where they are when quiet; at 200 a second their medians
+hold and their slowest answers grow. A hit costs about 2–4 ms of the loop: an all-out flood that asks
+as fast as it is answered still takes the loop, which only a rate limit in front of the app can stop.
+
+What the cache does not cover, measured the same way:
+
+- **A flood with a new query each time** (`/?x=<random>`): every request is a `bypass` and is rendered.
+  G: 9.4 pages a second at 2 s; the others 0.84–1.5 times their quiet median.
+- **A design that sets a cookie on every page** (site I sets one for its look switcher): its pages are
+  never kept (Nitro keeps nothing that sets a cookie) and cost what they did before (290–350 ms during
+  G's flood). Such a design should set its cookie only when a visitor changes the setting.
+- A flood spread over G's seven sitemap pages: seven entries, the same as one page (432 pages a second).
+
+**Nothing crosses** (the same run, cache on, warm): every site's home page and up to six addresses of its
+sitemap, 33 addresses, asked on every one of the nine host names: 297 pairs, each asked five ways (twice,
+with `Accept-Encoding: gzip`, `HEAD`, with `?utm_source=x`), 1 485 answers. Each 200 had the canonical link
+and `og:url` of the host's own site and the design chunk of the host's own home page; the rest were 404
+or the site's own redirects. No mismatch. A made-up session cookie, a design's own cookie, `/admin`,
+`/admin/login`, `Authorization`, `?page=2`, `?preview=1` and POSTs answered `bypass`; the consent and
+`_ga` cookies and `?utm_source` answered `hit`. Signed in on one site: its pages `bypass`, differ from the
+anonymous page, and the anonymous page after them is the kept anonymous one. An edit of the home page's title
+through the admin API showed on the very next anonymous request (`miss`, then `hit`); another site stayed
+`hit` throughout. Memory: 266 MB after the fixed-rate runs with the cache on, 328 MB with it off (renders
+cost more memory than kept pages).
+
+### 10.20 What stable means
+
+The label "experimental" goes from shared apps (`tinyzoo/designs`, `defineModels`, `tinyzoo host …`) when all
+of this has held for two quiet weeks in production, the shared app of the client sites (`tinyzoo-clients`)
+being the one that counts:
+
+- [ ] **No outage of the app**: no restart that was not a deploy (Keeper's restarts for the app), no
+      `appsDown`, uptime 100 % on every site but for deploys; a deploy drops no request (10.17: 246 of 246).
+- [ ] **Memory**: the app's peak stays under 70 % of its limit (Keeper, the status's memory), with no
+      growth from day to day after the warm-up (the page cache's caps hold: `/api/health/sites` bytes).
+- [ ] **One site's trouble stays its own**: no incident where several sites were slow or down together that
+      was caused by one of them. A burst on one site shows in its own `x-tinyzoo-cache: hit` counts, not
+      in the others' response times (Keeper's response times per site).
+- [ ] **Nothing crosses**: no report or log line of a page, a picture, a session or a status of one site on
+      another's host; the leak probe of 10.19 and the checks of 10.5 repeated once on the live app after
+      the last deploy of the period, with no mismatch.
+- [ ] **Edits show at once**: editors of at least three sites edited during the period, and no report of a
+      saved change that did not show (the page cache).
+- [ ] **Two deploys done the repeatable way** (10.18: `host build`, `host context`, `pushbase deploy`),
+      nothing edited by hand in the deploy folder, each checked with the smoke of 10.18.
+- [ ] **A site in and a site out**: one `host add-site` and one `remove-site` on the live directory, each
+      without a restart and without touching the other sites.
+- [ ] **No error of the shared code** in the app's logs that a site alone would not have (the designs
+      guard, the plugins per model, a site's state, the directory); errors of a design's own code are that
+      design's.
+- [ ] **Known, not fixed** (10.16) has nothing left that a client could notice; each item left is written
+      down with why it may stay.
+- [ ] **Rollback rehearsed**: the previous image redeployed once (the console) and one site moved back to an
+      app of its own with `remove-site --process-env` (10.12), on a copy or a test site.
