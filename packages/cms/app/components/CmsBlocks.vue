@@ -28,7 +28,54 @@ function componentFor(type: string) {
   }
   return c
 }
-const items = computed(() => (props.blocks ?? []).map((block, index) => ({ block, index, is: componentFor(block.type) })).filter((x) => x.is))
+const blocks = freshBlocks()
+const items = computed(() => (blocks.value ?? []).map((block, index) => ({ block, index, is: componentFor(block.type) })).filter((x) => x.is))
+
+/**
+ * The page's blocks as the preview last loaded them, while the editor in the preview is on. A design that
+ * keeps a copy of its content (`return data.value` from a composable) hands <CmsBlocks> the list it loaded
+ * first, also after the preview loaded the form's changes again: the list is then taken from where Nuxt keeps
+ * what it loaded (the same answer of the content API, so the same shape), at the place it was found. Only
+ * when the design's list is still the one found there first; a design that draws a list of its own making
+ * (other objects) is never matched, and off the preview nothing of this runs.
+ */
+function freshBlocks() {
+  const nuxtApp = useNuxtApp() as unknown as { _asyncData?: Record<string, { data: { value: unknown } } | undefined> }
+  let found: { key: string; path: (string | number)[]; list: readonly CmsBlock[]; given: readonly CmsBlock[] } | null = null
+  const at = (value: unknown, path: (string | number)[]) => path.reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string | number, unknown>)[k] : undefined), value)
+  /** Where the list given is in what Nuxt loaded (the same array), or null. */
+  function locate(given: readonly CmsBlock[]): typeof found {
+    const seen = new Set<unknown>()
+    let budget = 4000
+    let hit: (string | number)[] | null = null
+    const walk = (v: unknown, path: (string | number)[], depth: number) => {
+      if (hit || !v || typeof v !== 'object' || depth > 6 || seen.has(v) || --budget < 0) return
+      seen.add(v)
+      if (v === given) { hit = path; return }
+      if (Array.isArray(v)) v.forEach((x, i) => walk(x, [...path, i], depth + 1))
+      else for (const [k, x] of Object.entries(v)) walk(x, [...path, k], depth + 1)
+    }
+    for (const [key, entry] of Object.entries(nuxtApp._asyncData ?? {})) {
+      walk(entry?.data.value, [], 0)
+      if (hit) return { key, path: hit, list: given, given }
+    }
+    return null
+  }
+  return computed<readonly CmsBlock[] | undefined>(() => {
+    const given = props.blocks
+    if (!cmsBuilderOn.value || !given?.length) return given
+    try {
+      if (!found || found.given !== given) found = locate(given)
+      if (!found) return given
+      const now = at(nuxtApp._asyncData?.[found.key]?.data.value, found.path)
+      if (Array.isArray(now) && now !== found.list && now.every((b) => b && typeof b === 'object' && typeof b.id === 'string')) found.list = now as CmsBlock[]
+      return found.list
+    }
+    catch {
+      return given
+    }
+  })
+}
 
 // The editor in the preview finds a block's element by these attributes. They are written
 // only once the preview has switched the tool on, so a visitor's page never carries them.

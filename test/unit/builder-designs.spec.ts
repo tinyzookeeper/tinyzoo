@@ -2,7 +2,7 @@
 // made from a field without being its value, collections the site does not show, and the preview asking
 // the content API for drafts whatever client the design uses.
 import { describe, expect, it } from 'vitest'
-import { cmsBlockProp, cmsDraftBlocks } from '../../packages/cms/app/builder/own-blocks'
+import { cmsBlockProp, cmsDraftBlockLists, cmsDraftBlocks } from '../../packages/cms/app/builder/own-blocks'
 import { isCmsBuilderEntities } from '../../packages/cms/shared/builder'
 import { cmsBuilderEntities, cmsContentRequest, cmsContentWithPreview, cmsDerivedField } from '../../packages/cms/shared/builder-sources'
 
@@ -22,6 +22,13 @@ describe('blocks a design draws with its own loop', () => {
     const blocks = cmsDraftBlocks(values, types)
     expect([...blocks.keys()]).toEqual(['b1', 'b2', 'b3'])
     expect(blocks.get('b1')).toBe(values.sections[0])
+  })
+
+  it('names the list a block is in by where it is in the values', () => {
+    const lists = cmsDraftBlockLists(values, types)
+    expect(lists.get('b1')!.list).toBe('sections')
+    expect(lists.get('b2')!.list).toBe('sections')
+    expect(lists.get('b3')!.list).toBe('b2.items')
   })
 
   it('takes a component for a block only when a prop is one of them', () => {
@@ -46,6 +53,14 @@ describe('a text made from a field', () => {
     expect(cmsDerivedField('Náměstí Míru 505', fields)?.field).toBe('address')
     expect(cmsDerivedField('IČO 26517019', fields)?.field).toBe('ico')
     expect(cmsDerivedField('Novinka: Tančíme spolu!', fields)?.field).toBe('title')
+  })
+
+  it('takes the longest value inside a line put together from several', () => {
+    const slot = [field('title', 'Cvičení s kojenci', 'slot', 's1'), field('group', '3–12 měsíců', 'slot', 's1'), field('name', 'Eliška Hnojnová', 'teacher', 't1')]
+    expect(cmsDerivedField('Cvičení s kojenci · 3–12 měsíců · Eliška Hnojnová', slot)).toMatchObject({ list: 'slot', field: 'title' })
+    // Only a value inside the text, and a long one, for what the page may show by coincidence.
+    expect(cmsDerivedField('Cvičení', slot, { contains: true })).toBeNull()
+    expect(cmsDerivedField('Lekce: Cvičení s kojenci', slot, { contains: true })?.field).toBe('title')
   })
 
   it('finds nothing for a bare number, a short word, or a text two values share', () => {

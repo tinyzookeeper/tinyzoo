@@ -1788,13 +1788,12 @@ function derivedClick(node: BNode, target: Node, x: number, y: number): boolean 
     }
   }
   const loads = node === PAGE ? null : new Set(cmsSourcesLoadedBy(cmsBuilderInstances.get(`${node.list}\n${node.id}`)))
-  const fields = (node === PAGE ? pageSourceFields() : sourceFields()).texts.filter((f) => {
-    if (!f.list || !f.item) return false
-    if (node === PAGE) return isSelf(f.list, f.item) || !!entityOf(f.list)?.global
-    return loads!.has(f.list) || !!entityOf(f.list)?.global
-  })
+  const all = (node === PAGE ? pageSourceFields() : sourceFields()).texts.filter((f) => !!f.list && !!f.item)
+  const near = all.filter((f) => node === PAGE ? isSelf(f.list!, f.item!) || !!entityOf(f.list!)?.global : loads!.has(f.list!) || !!entityOf(f.list!)?.global)
   for (const t of texts) {
-    const f = cmsDerivedField(t, fields)
+    // What the block loads (or, outside every block, the page's own entry and the globals) in either way; any
+    // entry the page loaded only by a value of its own written inside the text (a line made of an entry's values).
+    const f = cmsDerivedField(t, near) ?? cmsDerivedField(t, all, { contains: true })
     if (!f?.list || !f.item) continue
     closeSay()
     editEntry(f.list, f.item, f.field)

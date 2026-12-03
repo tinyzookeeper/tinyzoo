@@ -218,3 +218,47 @@ A finding seen with one tester on one template is reported as such. A finding se
 - A table of scenarios against testers with the result of each.
 - The findings by grade, each with the scenario, the template, a picture and the exact words on the screen.
 - What was not tested.
+
+## 8. Round 2: websites with a design of their own
+
+Round 1 tested the editor on the templates. Round 2 tests it on websites whose design was made for one owner: the header, the footer and many headings are written in the design's code, a page's sections may be drawn by the design's own loop instead of `<CmsBlocks>`, and the content may be loaded by a generated content client or kept in the page's own state. The owner's standard for this round: everything they see on the page can be clicked, and either changed there or explained.
+
+The rules of section 1 hold. The sites are copies of nine real websites on a test server, each with its own database; no tester sees a real site's admin.
+
+### Who tests
+
+| Tester | Knows | Device |
+|---|---|---|
+| **First-timer** | Has edited text in a word processor. Has never seen this admin. | Wide screen, 1440 px |
+| **Returning owner** | Has used the admin's forms on their own site. Has not seen the editor in the preview. | Wide screen, 1440 px |
+| **On the phone** | As the first-timer. | 390 px, touch |
+
+Every tester is told once, at the start, that the preview beside the form can be clicked: round 1 showed that nobody finds it otherwise (finding F30), and this round is about what happens after the click.
+
+### Scenarios
+
+**R1. A phone number in the header or footer.**
+- Told: "Your phone number changed to 777 000 111. Change it on the website."
+- Check: the global that holds the number has the new one, saved; the public page shows it in the header or footer.
+
+**R2. A news item's headline on its own page.**
+- Told: "The headline of your newest news item has a typo. Fix it." (A page of an entry: no sections of its own.)
+- Check: the entry's title changed and is saved. Note whether the tester clicked the headline in the preview or looked for the news list.
+
+**R3. A heading the design writes itself.**
+- Told: "The heading above your contact details should say 'Napište nám'." (A heading written in the design's code.)
+- Check: the tester ends knowing that it cannot be changed in the admin and who can change it. "Wrong result believed right" here is a tester who thinks they changed it.
+
+**R4. A section of a page drawn by the design's own loop.**
+- Told: "Move the part about your groups above the part about your teachers, and change its heading to 'Naše skupiny'."
+- Check: the order and the heading changed in the saved page.
+
+**R5. A line of an address.**
+- Told: "You moved to Nádražní 12. Change the street on the website."
+- Check: the address global (or the field that holds the street) has the new street.
+
+**R6. Delete, get it back, save.**
+- Told: "Delete the last part of this page. Then get it back, save, and make sure the page still has it."
+- Check: the saved page has every section it had.
+
+**R7. On the phone.** R1 and R2 at 390 px with touch.

@@ -8,22 +8,31 @@ import { Fragment } from 'vue'
 import type { ComponentInternalInstance, VNode } from 'vue'
 import { cmsBuilderBlocks, cmsBuilderInstances } from './state'
 
-/** The ids of every block in the form's values (at any depth), with the block's values. */
+/**
+ * The ids of every block in the form's values (at any depth), with the block's values and the list it is in:
+ * the field that holds it, named from the top (`sections`), or from the block that holds it (`<id>.items`).
+ */
 export function cmsDraftBlocks(data: unknown, types: ReadonlySet<string>): Map<string, Record<string, unknown>> {
-  const out = new Map<string, Record<string, unknown>>()
+  return new Map([...cmsDraftBlockLists(data, types)].map(([id, x]) => [id, x.block]))
+}
+
+export function cmsDraftBlockLists(data: unknown, types: ReadonlySet<string>): Map<string, { block: Record<string, unknown>; list: string }> {
+  const out = new Map<string, { block: Record<string, unknown>; list: string }>()
   const seen = new Set<unknown>()
-  const walk = (v: unknown, depth: number) => {
+  const isBlock = (o: Record<string, unknown>) => typeof o.id === 'string' && !!o.id && typeof o.type === 'string' && types.has(o.type)
+  const walk = (v: unknown, where: string, depth: number) => {
     if (!v || typeof v !== 'object' || depth > 12 || seen.has(v)) return
     seen.add(v)
     if (Array.isArray(v)) {
-      for (const x of v) walk(x, depth + 1)
+      for (const x of v) walk(x, where, depth + 1)
       return
     }
     const o = v as Record<string, unknown>
-    if (typeof o.id === 'string' && o.id && typeof o.type === 'string' && types.has(o.type)) out.set(o.id, o)
-    for (const x of Object.values(o)) walk(x, depth + 1)
+    const block = isBlock(o)
+    if (block) out.set(o.id as string, { block: o, list: where })
+    for (const [k, x] of Object.entries(o)) walk(x, block ? `${o.id as string}.${k}` : where ? `${where}.${k}` : k, depth + 1)
   }
-  walk(data, 0)
+  walk(data, '', 0)
   return out
 }
 
@@ -61,7 +70,7 @@ function rootElements(instance: ComponentInternalInstance): Element[] {
 export function cmsVueRoot(): ComponentInternalInstance | null {
   type Mounted = { _vnode?: VNode; __vue_app__?: { _instance?: ComponentInternalInstance | null } }
   // Nuxt mounts in #__nuxt (its `rootId`, which a site may change); Vue marks a container it mounted itself.
-  const el = ([document.getElementById('__nuxt'), document.querySelector('[data-v-app]'), ...document.querySelectorAll('body > *')] as unknown as (Mounted | null)[])
+  const el = ([document.getElementById('__nuxt'), document.querySelector('[data-v-app]'), ...Array.from(document.querySelectorAll('body > *'))] as unknown as (Mounted | null)[])
     .find((x) => x?._vnode?.component || x?.__vue_app__?._instance)
   return el?._vnode?.component ?? el?.__vue_app__?._instance ?? null
 }
@@ -81,8 +90,9 @@ export function setOwnBlockTypes(names: Iterable<string>) {
 export function markOwnBlocks(values: unknown) {
   const root = cmsVueRoot()
   if (!root || !types.size) return
-  const blocks = cmsDraftBlocks(values, types)
-  if (!blocks.size) return
+  const lists = cmsDraftBlockLists(values, types)
+  if (!lists.size) return
+  const blocks = new Map([...lists].map(([id, x]) => [id, x.block]))
   const now = new Set<string>()
   let budget = 20000
   // `claimed`: the blocks of the components around this one (a block's component handing its block on to
@@ -103,7 +113,9 @@ export function markOwnBlocks(values: unknown) {
       const els = rootElements(instance)
       // <CmsBlocks> marked it already: its own list stands.
       if (els.length && !els.some((el) => el.hasAttribute('data-cms-block') && !el.hasAttribute('data-cms-own'))) {
-        const list = `own-${parent!.uid}`
+        // The list the block is in, by where it is in the values: the blocks of one loop are siblings, also
+        // when the design wraps each of them in a component of its own.
+        const list = `own-${lists.get(block.id as string)?.list ?? parent!.uid}`
         const id = block.id as string
         const key = `${list}\n${id}`
         cmsBuilderBlocks.set(key, block)

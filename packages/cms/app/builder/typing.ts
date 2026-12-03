@@ -65,6 +65,50 @@ interface Ended {
   /** What the element showed before, and the text typed (only when it changed). */
   shown: string
   typed: string | null
+  /** The field's value now (what the editor holds), and what it was when the typing started. */
+  value: () => string | null
+  initial: string
+}
+
+/**
+ * Texts the page did not draw again after they were typed, shown by hand (since the client designs' round).
+ * They follow the field: when its value changes again (an undo, a redo, the form) and the page still does not
+ * draw it, the text shows the new value, or what the page showed before when the value is back to where it
+ * started. The text node is changed in place, so the page's own redraw still reaches it.
+ */
+const byHand: { el: HTMLElement; before: string; initial: string; value: () => string | null }[] = []
+function setShown(el: HTMLElement, text: string) {
+  const only = el.childNodes.length === 1 && el.firstChild!.nodeType === 3 ? el.firstChild as Text : null
+  if (only) {
+    if (only.nodeValue !== text) only.nodeValue = text
+  }
+  else if (el.textContent !== text) el.textContent = text
+}
+function followByHand() {
+  for (let i = byHand.length - 1; i >= 0; i--) {
+    const h = byHand[i]!
+    if (!h.el.isConnected) {
+      byHand.splice(i, 1)
+      continue
+    }
+    const v = h.value()
+    if (v === null) continue
+    setShown(h.el, v === h.initial ? h.before : v)
+    if (v === h.initial) byHand.splice(i, 1)
+  }
+}
+let following = false
+function followFieldChanges() {
+  if (following) return
+  following = true
+  // After the page had its chance to draw the change (the refetch the change starts).
+  const follow = () => { if (cmsBuilderHold.count === 0) followByHand() }
+  const later = () => {
+    setTimeout(follow, 250)
+    setTimeout(follow, 900)
+  }
+  cmsBuilderDraft.listeners.add(later)
+  cmsBuilderPending.listeners.add(later)
 }
 
 let current: Typing | null = null
@@ -441,7 +485,13 @@ export function endTyping(next = false) {
   t.twin.removeAttribute('data-cms-empty')
   const selection = getSelection()
   if (selection?.rangeCount && t.twin.contains(selection.getRangeAt(0).commonAncestorContainer)) selection.removeAllRanges()
-  ended.push({ el: t.el, twin: t.twin, style: t.style, saved: t.saved, shown: t.shown, typed: value !== t.initial ? value : null })
+  const now = (): string | null => {
+    const v = t.entry
+      ? cmsValueAt(t.entry.own ? cmsBuilderDraft.data : cmsBuilderPending.entries.get(`${t.entry.entity}\n${t.entry.id}`), t.entry.at)
+      : cmsBuilderFieldValue(cmsBuilderDraft.data, t.path, t.field, t.item)
+    return typeof v === 'string' ? v : v === null ? '' : null
+  }
+  ended.push({ el: t.el, twin: t.twin, style: t.style, saved: t.saved, shown: t.shown, typed: value !== t.initial ? value : null, value: now, initial: t.initial })
   // After the last value, so the admin has the text before it hears the typing is over (`next`: another one starts).
   if (!next) announce(false)
   void cameBack(t, value).then(() => {
@@ -534,6 +584,18 @@ async function release() {
     // Vue draws the new content on its next tick; the twins go in the same task, so nothing flickers.
     await nextTick()
   }
+  // A text the page has not drawn yet: its content may have been asked for before the server had the draft.
+  // Asked once more before the text is shown by hand (which Vue would not see: a later change, an undo, would
+  // not reach the page).
+  const notDrawn = (e: Ended) => !e.saved && e.el.isConnected && e.typed !== null && !!e.shown && shownText(e.el as HTMLElement) === e.shown && shownText(e.twin) !== e.shown
+  if (ended.some(notDrawn)) {
+    try {
+      await cmsBuilderHold.refresh()
+    }
+    catch { /* the page keeps what it has */ }
+    await nextTick()
+    if (cmsBuilderHold.count > 0) return
+  }
   for (const e of ended.splice(0)) {
     if (e.saved) {
       // The text node gets its text back, unless the page drew a new one in it.
@@ -544,9 +606,11 @@ async function release() {
       const element = e.el as HTMLElement
       // The page did not draw the new text (a design that keeps a copy of its content and never loads it
       // again in the browser): an element of text alone shows it itself; any other keeps the twin.
-      if (e.typed !== null && e.shown && shownText(element) === e.shown && shownText(e.twin) !== e.shown) {
+      if (notDrawn(e)) {
         if (element.children.length) continue
-        element.textContent = e.typed
+        setShown(element, e.typed!)
+        byHand.push({ el: element, before: e.shown, initial: e.initial, value: e.value })
+        followFieldChanges()
       }
       if (e.style === null) element.removeAttribute('style')
       else element.setAttribute('style', e.style)

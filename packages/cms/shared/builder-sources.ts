@@ -843,23 +843,39 @@ export function cmsTextRest(text: string, values: string[], inForm = false): Cms
 
 /**
  * Since the client designs' round: the field a text is made from when it is not the value itself (a part of a
- * longer value: the street of an address written on two lines; a value with words around it: "IČO 26517019").
- * The text and the value are compared in the normal form, lowercase, from 3 characters; a text found in the
- * values of two fields is nobody's (`null`), as is a number, a date or a time alone (any of them could be it).
+ * longer value: the street of an address written on two lines; a value with words around it: "IČO 26517019";
+ * a line put together from several values: "Cvičení s kojenci · 3–12 měsíců · Eliška"). Compared in the normal
+ * form, lowercase, from 3 characters. A text found inside a value wins; else the longest value found inside the
+ * text (`contains` only: just this second way, for values the page may show by coincidence elsewhere, at least
+ * 6 characters). A text found in the values of two fields alike is nobody's (`null`), as is a number, a date
+ * or a time alone, and a value of only figures inside a text unless it is long (a "2" is in every phone number).
  */
-export function cmsDerivedField<F extends { norm: string }>(text: string, fields: readonly F[]): F | null {
+export function cmsDerivedField<F extends { norm: string }>(text: string, fields: readonly F[], options: { contains?: boolean } = {}): F | null {
   const t = text.toLocaleLowerCase('cs').trim()
   if (t.length < 3 || NUMBER.test(t)) return null
-  let found: F | null = null
+  let inside: F | null = null
+  let insideTwice = false
+  let best: F | null = null
+  let bestLength = 0
+  let bestTwice = false
   for (const f of fields) {
     const v = f.norm.toLocaleLowerCase('cs')
-    // A value inside a longer text must say more than a number (a "2" is in every phone number).
-    const inside = v.includes(t) || (t.includes(v) && (!NUMBER.test(v) || v.length >= 6))
-    if (v.length < 3 || !inside) continue
-    if (found && found.norm !== f.norm) return null
-    found ??= f
+    if (v.length < 3) continue
+    if (!options.contains && v.includes(t)) {
+      if (inside && inside.norm !== f.norm) insideTwice = true
+      inside ??= f
+      continue
+    }
+    if (!t.includes(v) || (NUMBER.test(v) && v.length < 6) || (options.contains && v.length < 6)) continue
+    if (v.length > bestLength) {
+      best = f
+      bestLength = v.length
+      bestTwice = false
+    }
+    else if (v.length === bestLength && best && best.norm !== f.norm) bestTwice = true
   }
-  return found
+  if (inside) return insideTwice ? null : inside
+  return bestTwice ? null : best
 }
 
 /**
