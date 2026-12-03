@@ -1000,6 +1000,12 @@ function applyFromPage(at: string[], value: unknown) {
   const next = at.length === 1 ? value : cmsValueSet(toRaw(state[key]), at.slice(1), value)
   if (next !== undefined) state[key] = next
 }
+// The editor in the preview: the entry's own fields shown outside the page's blocks (its title, its text on its
+// page) are typed in the page into this form, and a field not typed there is brought into view here.
+watch([builder, entity, id, isNew], ([bridge], _old, onCleanup) => {
+  if (!bridge || isNew.value) return
+  onCleanup(bridge.own({ entity: entity.value, id: id.value, apply: applyFromPage, focus: (key) => { void goToField(key) } }))
+}, { immediate: true })
 // Beside a page (the sheet): what is typed shows in the page's preview at once, the sheet hears when it is saved.
 const embed = useCmsEmbeddedEditor({
   embedded, entity, id: computed(() => (isNew.value ? null : id.value)), locale: computed(() => (isTranslation.value ? currentLocale.value : null)),

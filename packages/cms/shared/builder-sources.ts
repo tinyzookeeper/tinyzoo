@@ -49,6 +49,8 @@ export interface CmsBuilderEntity {
   label: string
   /** A global (one set of values), not a collection of entries. */
   global?: boolean
+  /** Since the client designs' round: `false` when the public content API does not serve it (a form's submissions, redirects). */
+  site?: false
   /** The field that is an entry's title. */
   title?: string | null
   /** How it is published: the status field and its published value, and the date it goes live. */
@@ -174,6 +176,7 @@ export function cmsBuilderEntities(
     out[meta.name] = {
       label: words.entity(meta) || meta.name,
       ...(meta.singleton ? { global: true } : {}),
+      ...(meta.content === false ? { site: false } : {}),
       title: meta.titleField ?? null,
       publish: p?.field && typeof p.publishedValue === 'string' ? { field: p.field, published: p.publishedValue, date: p.dateField ?? null } : null,
       fields,
@@ -836,6 +839,27 @@ export function cmsTextRest(text: string, values: string[], inForm = false): Cms
   const t = text.toLocaleLowerCase('cs')
   if (t.length >= 3 && values.some((v) => v.length >= 3 && (t.includes(v.toLocaleLowerCase('cs')) || v.toLocaleLowerCase('cs').includes(t)))) return 'derived'
   return 'word'
+}
+
+/**
+ * Since the client designs' round: the field a text is made from when it is not the value itself (a part of a
+ * longer value: the street of an address written on two lines; a value with words around it: "IČO 26517019").
+ * The text and the value are compared in the normal form, lowercase, from 3 characters; a text found in the
+ * values of two fields is nobody's (`null`), as is a number, a date or a time alone (any of them could be it).
+ */
+export function cmsDerivedField<F extends { norm: string }>(text: string, fields: readonly F[]): F | null {
+  const t = text.toLocaleLowerCase('cs').trim()
+  if (t.length < 3 || NUMBER.test(t)) return null
+  let found: F | null = null
+  for (const f of fields) {
+    const v = f.norm.toLocaleLowerCase('cs')
+    // A value inside a longer text must say more than a number (a "2" is in every phone number).
+    const inside = v.includes(t) || (t.includes(v) && (!NUMBER.test(v) || v.length >= 6))
+    if (v.length < 3 || !inside) continue
+    if (found && found.norm !== f.norm) return null
+    found ??= f
+  }
+  return found
 }
 
 /**

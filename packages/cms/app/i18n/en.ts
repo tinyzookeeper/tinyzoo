@@ -1023,6 +1023,8 @@ export default {
     newEntry: 'New entry',
     savedHidden: 'Saved. It does not show in this section now.',
     sheetHint: 'What you type shows in the preview at once.',
+    design: 'This text is part of the website’s design and cannot be changed here.',
+    designWhere: 'Whoever built the website can change it (part {name}).',
   },
   builderPending: {
     shared: 'The change shows everywhere this appears.',

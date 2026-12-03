@@ -63,6 +63,12 @@ export interface CmsBuilderTexts {
   /** Since 3c: the toolbar action that opens the whole entry of the card that was clicked. */
   editEntry?: string
   sampleCard?: string
+  /**
+   * Since the client designs' round: what a click on a text the design draws itself says ("This text is part
+   * of the website's design…"), and where it is drawn (`designWhere` holds `{name}`: the design's part).
+   */
+  design?: string
+  designWhere?: string
 }
 
 /** One type of block the page may hold in a list: its name, and its own list if it has one. */
@@ -267,7 +273,7 @@ export function cmsBuilderPathOf(message: { id: string; path?: CmsBuilderPath })
 }
 
 const TEXT_KEYS: (keyof CmsBuilderTexts)[] = ['drag', 'moveUp', 'moveDown', 'duplicate', 'remove', 'insertHere']
-const MORE_TEXT_KEYS: (keyof CmsBuilderTexts)[] = ['moveLeft', 'moveRight', 'addBlock', 'blank', 'edit', 'more', 'openIn', 'untitled', 'shared', 'chooseField', 'fieldMissing', 'fieldUnfit', 'emptyCard', 'sampleCard', 'editEntry']
+const MORE_TEXT_KEYS: (keyof CmsBuilderTexts)[] = ['moveLeft', 'moveRight', 'addBlock', 'blank', 'edit', 'more', 'openIn', 'untitled', 'shared', 'chooseField', 'fieldMissing', 'fieldUnfit', 'emptyCard', 'sampleCard', 'editEntry', 'design', 'designWhere']
 const KEYS: CmsBuilderKey[] = ['Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
 const isScale = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0.1 && x <= 4
 /** Since 3e: screen pixels the admin covers at the bottom of the frame. */
@@ -360,6 +366,7 @@ export function isCmsBuilderEntities(x: unknown): x is Record<string, CmsBuilder
   if (!isObject(x) || Object.keys(x).length > 500) return false
   return Object.entries(x).every(([name, e]) => isCmsFieldName(name) && isObject(e) && isLabel(e.label)
     && (e.global === undefined || typeof e.global === 'boolean')
+    && (e.site === undefined || e.site === false)
     && (e.title === undefined || e.title === null || isCmsFieldName(e.title))
     && (e.publish === undefined || e.publish === null || (isObject(e.publish) && isCmsFieldName(e.publish.field) && typeof e.publish.published === 'string'
       && (e.publish.date === undefined || e.publish.date === null || isCmsFieldName(e.publish.date))))

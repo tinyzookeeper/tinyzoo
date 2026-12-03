@@ -280,6 +280,7 @@ function sendOn() {
       chooseField: t('builderCard.chooseField'), fieldMissing: t('builderCard.fieldMissing', { name: '{name}' }),
       fieldUnfit: t('builderCard.fieldUnfit', { name: '{name}' }), emptyCard: t('builderCard.emptyCard'), sampleCard: t('builderCard.sampleCard'),
       editEntry: t('builderCard.editEntry'),
+      design: t('builderSources.design'), designWhere: t('builderSources.designWhere', { name: '{name}' }),
     },
     selected: bridge.selected.value,
     selectedPath: bridge.selectedPath.value,
@@ -329,7 +330,31 @@ function forwardKey(e: KeyboardEvent) {
 }
 /** The frame has loaded: the draft first, then the tool (the page may load its overlay after the draft). */
 let loaded = false
+/**
+ * The page sent the frame on to another address without the preview's `?preview` (a design whose own page sends
+ * /home on to /, a redirect that drops the query): it is opened again there with it, once per address the
+ * panel asked for. Without it the page shows what is saved and never hears the editor.
+ */
+let previewRetry = ''
+function keepPreview(): boolean {
+  let at: Location | undefined
+  try {
+    at = frame.value?.contentWindow?.location
+  }
+  catch { return false }
+  if (!at || at.origin !== location.origin || new URLSearchParams(at.search).has('preview')) return false
+  const key = `${props.url}\n${reloads.value}`
+  if (previewRetry === key) return false
+  previewRetry = key
+  const asked = new URL(props.url, location.origin)
+  const next = new URL(at.href)
+  for (const [k, v] of asked.searchParams) if (!next.searchParams.has(k)) next.searchParams.set(k, v)
+  at.replace(`${next.pathname}${next.search.replace(/([?&])preview=(&|$)/, '$1preview$2')}${next.hash}`)
+  return true
+}
+
 async function onLoad() {
+  if (keepPreview()) return
   await post()
   loaded = true
   sendOn()

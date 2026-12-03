@@ -1021,6 +1021,8 @@ export default {
     newEntry: 'Neuer Eintrag',
     savedHidden: 'Gespeichert. In diesem Abschnitt wird es gerade nicht angezeigt.',
     sheetHint: 'Was Sie tippen, erscheint sofort in der Vorschau.',
+    design: 'Dieser Text gehört zum Design der Website und lässt sich hier nicht ändern.',
+    designWhere: 'Ändern kann ihn, wer die Website gebaut hat (Teil {name}).',
   },
   builderPending: {
     shared: 'Die Änderung gilt überall, wo das steht.',

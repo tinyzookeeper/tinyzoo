@@ -46,9 +46,11 @@ interface Typing {
   /** For a text node: its text, and the space put before the twin. */
   saved: { text: string; rest: string; lead: Text | null } | null
   /** Since 2g: the entry or global whose text it is, and where in it; the value it started from; whether it was changed. */
-  entry: { entity: string; id: string; at: string[] } | null
+  entry: { entity: string; id: string; at: string[]; own?: boolean } | null
   initial: string
   changed: boolean
+  /** What the element showed before the typing began (its text, in the normal form). */
+  shown: string
   off: () => void
   /** Send the value when it changed (`end`: always, and the typing ended). */
   push: (end: boolean) => void
@@ -60,6 +62,9 @@ interface Ended {
   twin: HTMLElement
   style: string | null
   saved: Typing['saved']
+  /** What the element showed before, and the text typed (only when it changed). */
+  shown: string
+  typed: string | null
 }
 
 let current: Typing | null = null
@@ -217,8 +222,11 @@ export interface StartTyping {
   /** The click that started it, for the cursor's place. */
   x: number
   y: number
-  /** Since 2g: the text is an entry's or a global's: which, and where the value is in it. */
-  entry?: { entity: string; id: string; at: string[] }
+  /**
+   * Since 2g: the text is an entry's or a global's: which, and where the value is in it. `own`: the editor's own
+   * entry, shown outside the page's blocks (its form takes the text, and the admin's draft brings it back).
+   */
+  entry?: { entity: string; id: string; at: string[]; own?: boolean }
 }
 
 /** Start typing in a marked element. */
@@ -234,7 +242,7 @@ export function startTyping(o: StartTyping) {
   const { el } = o
   // An entry's text: what the editor holds of it and has not saved, else as the page loaded it.
   const stored = o.entry
-    ? cmsValueAt(cmsBuilderPending.entries.get(`${o.entry.entity}\n${o.entry.id}`), o.entry.at)
+    ? cmsValueAt(o.entry.own ? cmsBuilderDraft.data : cmsBuilderPending.entries.get(`${o.entry.entity}\n${o.entry.id}`), o.entry.at)
     : cmsBuilderFieldValue(cmsBuilderDraft.data, o.path, o.field, o.item)
   // The field's own value (an empty field is null): from the admin's draft, else as the page drew it (the
   // admin sends its draft only after a first change), and what the element shows only when neither has it.
@@ -321,7 +329,7 @@ export function startTyping(o: StartTyping) {
 
   const t: Typing = {
     el, twin, box, path: o.path, field: o.field, item: o.item, lines: o.lines, max: o.max, last: text, composing: false, style, saved,
-    entry: o.entry ?? null, initial: text, changed: false, off: () => {}, push: () => {},
+    entry: o.entry ?? null, initial: text, changed: false, shown: el.nodeType === 1 ? shownText(el) : '', off: () => {}, push: () => {},
   }
   current = t
   announce(true)
@@ -433,7 +441,7 @@ export function endTyping(next = false) {
   t.twin.removeAttribute('data-cms-empty')
   const selection = getSelection()
   if (selection?.rangeCount && t.twin.contains(selection.getRangeAt(0).commonAncestorContainer)) selection.removeAllRanges()
-  ended.push({ el: t.el, twin: t.twin, style: t.style, saved: t.saved })
+  ended.push({ el: t.el, twin: t.twin, style: t.style, saved: t.saved, shown: t.shown, typed: value !== t.initial ? value : null })
   // After the last value, so the admin has the text before it hears the typing is over (`next`: another one starts).
   if (!next) announce(false)
   void cameBack(t, value).then(() => {
@@ -469,8 +477,9 @@ function cameBack(t: Typing, value: string): Promise<void> {
  * The same for an entry's text: resolves once the changes the editor holds have the typed value (the
  * preview's draft has it then), or have nothing there when the text is back to what it started from.
  */
-function entryCameBack(t: Typing, entry: { entity: string; id: string; at: string[] }, value: string): Promise<void> {
+function entryCameBack(t: Typing, entry: { entity: string; id: string; at: string[]; own?: boolean }, value: string): Promise<void> {
   if (!t.changed) return Promise.resolve()
+  if (entry.own) return ownCameBack(entry.at, value)
   const holds = () => {
     const v = cmsValueAt(cmsBuilderPending.entries.get(`${entry.entity}\n${entry.id}`), entry.at)
     // Open in the sheet beside the page: its form has the text, and says when its draft is at the server.
@@ -490,6 +499,26 @@ function entryCameBack(t: Typing, entry: { entity: string; id: string; at: strin
     }
     timer = setTimeout(finish, WAIT)
     cmsBuilderPending.listeners.add(listener)
+  })
+}
+
+/** The same for the editor's own entry typed outside the page's blocks: its form's draft holds the value. */
+function ownCameBack(at: string[], value: string): Promise<void> {
+  const holds = (data: unknown) => {
+    const v = cmsValueAt(data, at)
+    return (typeof v === 'string' ? v : v === null || v === undefined ? '' : null) === value
+  }
+  return new Promise((done) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const listener = (data: unknown) => { if (holds(data)) finish() }
+    function finish() {
+      clearTimeout(timer)
+      cmsBuilderDraft.listeners.delete(listener)
+      cmsBuilderHold.missed = true
+      done()
+    }
+    timer = setTimeout(finish, WAIT)
+    cmsBuilderDraft.listeners.add(listener)
   })
 }
 
@@ -513,6 +542,12 @@ async function release() {
     }
     else if (e.el.isConnected) {
       const element = e.el as HTMLElement
+      // The page did not draw the new text (a design that keeps a copy of its content and never loads it
+      // again in the browser): an element of text alone shows it itself; any other keeps the twin.
+      if (e.typed !== null && e.shown && shownText(element) === e.shown && shownText(e.twin) !== e.shown) {
+        if (element.children.length) continue
+        element.textContent = e.typed
+      }
       if (e.style === null) element.removeAttribute('style')
       else element.setAttribute('style', e.style)
       element.removeAttribute('data-cms-hidden')

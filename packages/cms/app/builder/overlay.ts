@@ -70,13 +70,14 @@ import {
   type CmsMatchField, type CmsMatchPicture,
 } from '../../shared/builder-match'
 import {
-  cmsEntityFieldAt, cmsSourceCardAt, cmsSourceFields, cmsSourceFind, cmsSourcePartAt, cmsSourcePictureOf, cmsSourcesOf, cmsSourceTitle, cmsSourceWithRelated, cmsTextsReport,
+  cmsDerivedField, cmsEntityFieldAt, cmsSourceCardAt, cmsSourceFields, cmsSourceFind, cmsSourcePartAt, cmsSourcePictureOf, cmsSourcesOf, cmsSourceTitle, cmsSourceWithRelated, cmsTextsReport,
   type CmsBuilderEntity, type CmsBuilderEntityField, type CmsSourceCard, type CmsSourceFound, type CmsSourcePart, type CmsSourcePicture, type CmsSourceRecord,
 } from '../../shared/builder-sources'
 import { cmsValueAt, cmsValueIndex, type CmsValueIndex, type CmsValuePath } from '../../shared/builder-values'
-import { cmsSourceChanges, cmsSourceRecords, cmsSourcesLoadedBy } from './sources'
+import { cmsSourceChanges, cmsSourceRecords, cmsSourcesLoadedBy, loadCmsSources } from './sources'
 import { cmsBuilderBlocks, cmsBuilderDraft, cmsBuilderHold, cmsBuilderInstances, cmsBuilderMarkers, cmsBuilderPending, cmsBuilderTry } from './state'
 import { endTyping, setupTyping, startTyping, typingEl } from './typing'
+import { cmsVueRoot, markOwnBlocks, setOwnBlockTypes } from './own-blocks'
 import {
   addSlots, axisOf, cardPlaces, cellShifts, dropPlace, droppedOrder, edgeSpeed, innerArea, leastHidden, nearestBoundary, nearestSlot, nextPress, oneLine, placeInList, pressCount,
   sameSizes, scrollTargetFor, scrollToShow, selectDepth, shiftFor, slotsOf, targetAmongOthers, visibleBottom, weighCovers,
@@ -203,6 +204,10 @@ interface Ui {
   note: HTMLElement
   noteName: HTMLElement
   noteText: HTMLElement
+  /** The note about a text the design draws itself, its two lines. */
+  say: HTMLElement
+  sayText: HTMLElement
+  sayWhere: HTMLElement
   boxed: HTMLElement
   hint: HTMLElement
   card: HTMLElement
@@ -576,6 +581,7 @@ function render() {
   drawCards(current, host, sticky)
   drawCardChips(current, host)
   drawBoxed(current, host)
+  drawSay(host, sticky)
   sendSources(current)
   const bottom = seenBottom(sticky)
   if (current && keepInView && !scrollToSelected && !drag) {
@@ -913,6 +919,8 @@ function drawBoxed(current: BNode | null, host: DOMRect) {
   if (!ui) return
   ui.boxed.hidden = true
   if (!boxed) return
+  // A value outside every block has no block selected around it.
+  if (boxed.key === PAGE.key) current = PAGE
   if (!current || current.key !== boxed.key) return closeBox(true)
   if (!boxed.node.isConnected) {
     // The page drew it anew (its value changed): the same values of the same entry, found again.
@@ -1062,7 +1070,8 @@ function hintAt(target: Node, x: number, y: number): typeof hint {
   if (!hit) {
     // In a card section a value is the card's entry's, changed by a double click (no hint of 2g's here).
     const at = nodeOf(target)
-    return at && cardOf(sectionOf(at)) ? null : entryHintAt(target, x, y)
+    if (!at) return pageHintAt(target, x, y)
+    return cardOf(sectionOf(at)) ? null : entryHintAt(target, x, y)
   }
   if (hit.kind === 'text') return { el: hit.el, node: hit.node, range: hit.range, kind: 'text', label: '' }
   const current = nodeAt(selected)
@@ -1137,8 +1146,9 @@ function onClick(e: MouseEvent) {
   const typing = typingEl()
   if (typing?.contains(target)) return
   nodes = scan()
+  closeSay()
   const node = nodeOf(target)
-  if (!node) return choose(null)
+  if (!node) return pageClick(target, e.clientX, e.clientY)
   if (cardOf(sectionOf(node))) return cardClick(target, node, e.clientX, e.clientY)
   const chain = chainOf(node)
   const current = nodeAt(selected)
@@ -1183,6 +1193,12 @@ function onClick(e: MouseEvent) {
   if (summary && current && nodeOf(summary)?.key === current.key && summary.parentElement instanceof HTMLDetailsElement) {
     summary.parentElement.open = !summary.parentElement.open
     return
+  }
+  // A text of the selected block made from one of its fields or of what it loads (a line of an address, a
+  // value with words around it): that field opens. None: the design draws it itself.
+  if (current && next.key === current.key && !hit) {
+    if (derivedClick(current, target, e.clientX, e.clientY)) return
+    return designNote(target, e.clientX, e.clientY)
   }
   choose(next.path)
 }
@@ -1429,7 +1445,7 @@ function beginEntry(node: BNode, hit: PartHit, edit: EntryEdit, x: number, y: nu
   withCard(node, hit)
   startTyping({
     el: hit.el, drawn: edit.raw, path: node.path, field: hit.part.field, item: null, lines: edit.info.text === 'lines', max: edit.info.max, x, y,
-    entry: { entity: hit.part.entity, id: hit.part.id, at: edit.values[0]! },
+    entry: { entity: hit.part.entity, id: hit.part.id, at: edit.values[0]!, ...(isSelf(hit.part.entity, hit.part.id) ? { own: true } : {}) },
   })
   typingOf = { entity: hit.part.entity, id: hit.part.id }
   startedAt = performance.now()
@@ -1655,6 +1671,7 @@ const related = (parent: string, child: string) => Object.values(entityOf(parent
 /** What a block shows of entries and globals (kept until the page or the records change). */
 const foundCache = new Map<string, { at: string; found: CmsSourceFound<Part> }>()
 function foundIn(node: BNode): CmsSourceFound<Part> {
+  if (node === PAGE) return foundOnPage()
   const at = `${domVersion}\n${cmsSourceChanges.version}\n${entitiesVersion}\n${node.els.length}`
   const cached = foundCache.get(node.key)
   if (cached && cached.at === at && node.els.every((el) => el.isConnected)) return cached.found
@@ -1681,6 +1698,222 @@ function foundIn(node: BNode): CmsSourceFound<Part> {
   if (foundCache.size > 60) foundCache.clear()
   foundCache.set(node.key, { at, found })
   return found
+}
+
+// ---- the page outside its blocks (since the client designs' round): a header, a footer, an entry's own page
+
+/**
+ * The page outside its blocks: no block to select there. What a click finds there of an entry, a global or the
+ * page's own entry (`self`: a news item's page shows its title, its text, its date) is changed where it stands,
+ * at once: a plain text is typed, a value opens its box, anything else opens the entry beside the page (or, for
+ * the page's own entry, brings its field into view in the form). What it does not find is the design's own: a
+ * note says so where the click was.
+ */
+const PAGE: BNode = { id: '', type: '', list: '', els: [document.body], parent: null, path: [], key: '' }
+
+/** The texts and pictures of everything the page loaded, the page's own entry too (kept while the records stay the same). */
+let pageSourceCache: { at: string; texts: CmsMatchField[]; pictures: CmsSourcePicture[]; values: CmsValueIndex } | null = null
+function pageSourceFields() {
+  const at = `${cmsSourceChanges.version}\n${entitiesVersion}`
+  if (pageSourceCache?.at !== at) {
+    const langs = [document.documentElement.lang, navigator.language].filter(Boolean)
+    const made = cmsSourceFields(allRecords().values(), entities, null, langs)
+    pageSourceCache = { at, texts: made.texts, pictures: made.pictures, values: cmsValueIndex(made.values) }
+  }
+  return pageSourceCache
+}
+
+const isSelf = (entity: string, id: string) => !!self && self.entity === entity && self.id === id
+
+/** What the page outside its blocks shows of entries, globals and its own entry (kept until the page or the records change). */
+let pageFound: { at: string; found: CmsSourceFound<Part> } | null = null
+function foundOnPage(): CmsSourceFound<Part> {
+  const at = `${domVersion}\n${cmsSourceChanges.version}\n${entitiesVersion}`
+  if (pageFound?.at === at) return pageFound.found
+  const { texts, pictures, values } = pageSourceFields()
+  const picture = (n: Part): CmsSourcePicture | null => (n instanceof HTMLImageElement && pictures.length ? cmsSourcePictureOf(sourcesOf(n), pictures) : null)
+  // A value found by its form (a number, a date) counts for the page's own entry and a global only: the same
+  // figure in some entry the page loaded is a coincidence.
+  const allow = (part: CmsSourcePart) => part.kind !== 'value' || isSelf(part.entity, part.id) || !!entityOf(part.entity)?.global
+  const found = texts.length || pictures.length
+    ? cmsSourceFind(PAGE.els as Part[], texts, { own: [], text: shown as (n: Part) => string, visible: (n) => visible(n as Element), picture, related, values, allow, global: (name) => !!entityOf(name)?.global, prefer: new Set(self ? [self.entity] : []) })
+    : { parts: new Map(), cards: [], own: [] }
+  pageFound = { at, found }
+  return found
+}
+
+/** The part of an entry, a global or the page's own entry under the pointer, outside every block. */
+function pagePartAt(target: Node, x: number, y: number): PartHit | null {
+  const start = target instanceof Element ? target : target.parentElement
+  if (!start || start.closest('[data-cms-typing], [data-cms-hidden], [data-cms-field="off"]') || nodeOf(start)) return null
+  const under = textNodeAt(start, x, y)
+  return cmsSourcePartAt(foundOnPage(), (under?.node ?? target) as Part)
+}
+
+/** A click outside every block. */
+function pageClick(target: Node, x: number, y: number) {
+  if (selected) choose(null)
+  const hit = pagePartAt(target, x, y)
+  if (hit) return editPagePart(hit, x, y)
+  if (derivedClick(PAGE, target, x, y)) return
+  designNote(target, x, y)
+}
+
+/** The texts under the pointer a field may be made from: its text node's, then its element's. */
+function textsAt(target: Node, x: number, y: number): string[] {
+  const start = target instanceof Element ? target : target.parentElement
+  if (!start || start.closest('[data-cms-typing], [data-cms-hidden], [data-cms-field="off"]')) return []
+  const under = textNodeAt(start, x, y)
+  if (!under) return []
+  const out = [under.node.textContent ?? '', under.node.parentElement?.textContent ?? ''].map((t) => cmsMatchValue(t)).filter((t) => t.length >= 3)
+  return [...new Set(out)]
+}
+
+/**
+ * A text made from a field without being its value (a line of an address, "IČO 26517019"): that field opens
+ * (in the panel for a field of the block, beside the page for an entry's or a global's). In a block, what the
+ * block loads counts; outside every block, the page's own entry and the globals (the same few letters in some
+ * entry the page loaded are a coincidence).
+ */
+function derivedClick(node: BNode, target: Node, x: number, y: number): boolean {
+  const texts = textsAt(target, x, y)
+  if (!texts.length) return false
+  if (node !== PAGE) {
+    const own = matchable(node).texts
+    for (const t of texts) {
+      const f = cmsDerivedField(t, own)
+      if (!f) continue
+      send({ type: 'cms:builder:field', id: node.id, path: node.path, field: f.field, ...(f.item ? { item: f.item } : {}) })
+      return true
+    }
+  }
+  const loads = node === PAGE ? null : new Set(cmsSourcesLoadedBy(cmsBuilderInstances.get(`${node.list}\n${node.id}`)))
+  const fields = (node === PAGE ? pageSourceFields() : sourceFields()).texts.filter((f) => {
+    if (!f.list || !f.item) return false
+    if (node === PAGE) return isSelf(f.list, f.item) || !!entityOf(f.list)?.global
+    return loads!.has(f.list) || !!entityOf(f.list)?.global
+  })
+  for (const t of texts) {
+    const f = cmsDerivedField(t, fields)
+    if (!f?.list || !f.item) continue
+    closeSay()
+    editEntry(f.list, f.item, f.field)
+    return true
+  }
+  return false
+}
+
+/** Change a part found outside every block where it stands: typed, in a box, or in the entry's own form. */
+function editPagePart(hit: PartHit, x: number, y: number) {
+  closeSay()
+  const part = hit.part
+  const own = isSelf(part.entity, part.id)
+  const edit = entryEdit(part)
+  if (edit?.how === 'type') return beginEntry(PAGE, hit, edit, x, y)
+  // The page's own entry has its form beside the page: the field is brought into view there (no box over it).
+  if (edit && !own) return openBox(PAGE, hit, edit)
+  editEntry(part.entity, part.id, part.kind === 'value' ? (part.values?.[0]?.[0] ?? undefined) : part.field)
+}
+
+/** Over a part outside every block that a click changes: a text cursor, or a pointer with the field's name. */
+function pageHintAt(target: Node, x: number, y: number): typeof hint {
+  const at = pagePartAt(target, x, y)
+  if (!at) return null
+  const edit = entryEdit(at.part)
+  const el = at.el.nodeType === 3 ? at.el.parentElement! : at.el as HTMLElement
+  if (edit?.how === 'type') return { el, node: at.el, kind: 'text', label: '', entry: true }
+  const info = entityOf(at.part.entity)
+  if (!info || info.edit === false) return null
+  return { el, node: at.el, kind: 'field', label: edit?.label || info.fields[at.part.field]?.label || info.label, entry: true }
+}
+
+// ---- what the design draws itself (since the client designs' round)
+
+/** The name of the site's component that draws an element (its file's name), for the note; '' when unknown. */
+function componentNameOf(el: Element): string {
+  const root = cmsVueRoot() as unknown as Inst | null
+  if (!root) return ''
+  let name = ''
+  let budget = 6000
+  const named = (i: Inst) => {
+    const t = i.type as { __name?: string; name?: string }
+    const n = t.__name ?? t.name ?? ''
+    // Nuxt's, Vue's and the package's own components say nothing about where the design draws it.
+    return /^(Nuxt|Client|Server|Lazy|Router|Transition|KeepAlive|Suspense|Teleport|Cms|U[A-Z]|Icon|Base|App$|Fragment)/.test(n) ? '' : n
+  }
+  const contains = (i: Inst) => {
+    const tree = i.subTree as { el?: Node | null; anchor?: Node | null; type?: unknown } | null
+    const first = tree?.el
+    if (!first) return false
+    if (first.nodeType === 1) return (first as Element).contains(el)
+    // A fragment: the nodes between its anchors.
+    for (let n = first.nextSibling; n && n !== tree?.anchor; n = n.nextSibling) if (n.nodeType === 1 && (n as Element).contains(el)) return true
+    return false
+  }
+  const kids = (v: unknown, out: Inst[]) => {
+    if (!v || typeof v !== 'object' || --budget < 0) return
+    const vnode = v as { component?: Inst; children?: unknown; suspense?: { activeBranch?: unknown } }
+    if (vnode.component) { out.push(vnode.component); return }
+    if (vnode.suspense) kids(vnode.suspense.activeBranch, out)
+    if (Array.isArray(vnode.children)) for (const c of vnode.children) kids(c, out)
+  }
+  let at: Inst | undefined = root
+  while (at && budget > 0) {
+    name = named(at) || name
+    const next: Inst[] = []
+    kids(at.subTree, next)
+    at = next.find(contains)
+  }
+  return name
+}
+type Inst = { type: unknown; subTree: unknown }
+
+let sayTimer: ReturnType<typeof setTimeout> | undefined
+/** Where the note about the design's own text stands (the element it is about). */
+let sayAt: HTMLElement | null = null
+function closeSay() {
+  clearTimeout(sayTimer)
+  sayAt = null
+  if (ui) ui.say.hidden = true
+}
+
+/**
+ * A click on something the editor cannot change: a text the design draws itself (a word of its own, a heading
+ * written in its code). A note says so where the click was, and which part of the design draws it.
+ */
+function designNote(target: Node, x: number, y: number) {
+  closeSay()
+  if (!ui || !words?.design) return
+  const start = target instanceof Element ? target : target.parentElement
+  if (!start || start.closest('[data-cms-typing]')) return
+  // Only a text or a picture the click was on: empty room around them says nothing.
+  const under = textNodeAt(start, x, y)
+  const img = start instanceof HTMLImageElement || start instanceof SVGElement ? start : null
+  if (!under && !img) return
+  const el = (under ? under.node.parentElement : start) as HTMLElement | null
+  if (!el) return
+  const name = componentNameOf(el)
+  ui.sayText.textContent = words.design
+  ui.sayWhere.textContent = name && words.designWhere ? words.designWhere.replace('{name}', name) : ''
+  ui.sayWhere.hidden = !ui.sayWhere.textContent
+  sayAt = el
+  ui.say.hidden = false
+  schedule()
+  sayTimer = setTimeout(() => { closeSay(); schedule() }, 5000)
+}
+
+/** The note about the design's own text, under the element it is about (or above it, when there is no room). */
+function drawSay(host: DOMRect, sticky: number) {
+  if (!ui || ui.say.hidden) return
+  if (!sayAt?.isConnected) return closeSay()
+  const r = sayAt.getBoundingClientRect()
+  const h = ui.say.offsetHeight * k()
+  const below = r.bottom + 6 * k() + h <= seenBottom(sticky)
+  const top = below ? r.bottom + 6 * k() : r.top - 6 * k() - h
+  const width = ui.say.offsetWidth * k()
+  const left = Math.max(8 * k(), Math.min(r.left, innerWidth - width - 8 * k()))
+  ui.say.style.left = `${left - host.left}px`
+  ui.say.style.top = `${top - host.top}px`
 }
 
 /** The selected entry's card, when it is in this block and the page shows it. */
@@ -1874,6 +2107,13 @@ function textsCoverage() {
     const known = cmsSourcesLoadedBy(cmsBuilderInstances.get(`${node.list}\n${node.id}`)).filter((e) => e !== self?.entity)
     return { path: node.path, type: node.type, pieces: pieces.map((p) => ({ res: p.res, ...(p.rest ? { rest: p.rest } : {}), ...(p.by ? { by: p.by } : {}), ...(p.of ? { of: p.of, at: p.at } : {}), text: p.text.slice(0, 60) })), sources: cmsSourcesOf(found, known, allRecords(), entities, words?.untitled ?? '', Date.now(), drawsNothing(node)) }
   })
+}
+
+/** For the measuring scripts: the visible texts outside every block and what each resolves to. Reads only. */
+function pageTextsCoverage() {
+  const all = pageSourceFields().texts.map((f) => f.norm)
+  const pieces = cmsTextsReport(PAGE.els as Part[], [], foundOnPage(), entities, { text: shown as (n: Part) => string, visible: (n) => visible(n as Element), values: all })
+  return pieces.map((p) => ({ res: p.res, ...(p.rest ? { rest: p.rest } : {}), ...(p.of ? { of: p.of } : {}), text: p.text.slice(0, 60) }))
 }
 
 function stop(e: Event) {
@@ -2302,6 +2542,8 @@ svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .note{position:absolute;z-index:1;pointer-events:none;transform-origin:0 0;transform:scale(var(--k));display:flex;align-items:baseline;gap:7px;width:max-content;max-width:min(34rem,calc(100vw - 16px));padding:4px 9px;border-radius:7px;background:#fff;color:#5b5a56;font:500 11.5px/1.35 system-ui,sans-serif;box-shadow:0 0 0 1px rgba(47,98,214,.3),0 2px 8px rgba(0,0,0,.08)}
 .note b{flex:none;font-weight:600;color:#1f1e1c;white-space:nowrap}
 .note b::before{content:'';display:inline-block;width:6px;height:6px;margin:0 6px 1px 0;border-radius:50%;background:#2f62d6;vertical-align:middle}
+.say{position:absolute;z-index:3;pointer-events:none;transform-origin:0 0;transform:scale(var(--k));display:flex;flex-direction:column;gap:2px;width:max-content;max-width:min(22rem,calc(100vw - 16px));padding:7px 10px;border-radius:8px;background:#1f1e1c;color:#f3f1ec;font:500 12px/1.4 system-ui,sans-serif;box-shadow:0 6px 18px -6px rgba(0,0,0,.4)}
+.say .where{color:#bdbab2;font-size:11.5px}
 .sel.held{outline:calc(1.5px * var(--k)) dashed rgba(47,98,214,.55);outline-offset:calc(-1.5px * var(--k))}
 .card{border-radius:calc(8px * var(--k));outline:calc(1.5px * var(--k)) solid rgba(47,98,214,.45);outline-offset:0;background:rgba(47,98,214,.035);transition:opacity 150ms ease-out}
 .cardsel{border-radius:calc(8px * var(--k));outline:calc(2px * var(--k)) solid #2f62d6;outline-offset:0}
@@ -2371,6 +2613,10 @@ function build(): Ui {
   const note = make('div', 'note', root)
   const noteName = make('b', '', note)
   const noteText = make('span', '', note)
+  const say = make('div', 'say', root)
+  say.setAttribute('role', 'status')
+  const sayText = make('span', '', say)
+  const sayWhere = make('span', 'where', say)
   const hintBox = make('div', 'o hint', root)
   const drop = make('div', 'drop', root)
   const line = make('div', 'line', root)
@@ -2404,7 +2650,7 @@ function build(): Ui {
   cardOpenItem.setAttribute('role', 'menuitem')
   cardOpenItem.innerHTML = svg(ICONS.open)
   const cardOpen = make('span', '', cardOpenItem)
-  for (const el of [context, hoverBox, chip, box, into, from, cell, typing, boxedBox, note, hintBox, drop, line, bar, add, card, cardBox, cardChip, cardBar, cardMenu, entryRule, entryTool]) el.hidden = true
+  for (const el of [context, hoverBox, chip, box, into, from, cell, typing, boxedBox, note, say, hintBox, drop, line, bar, add, card, cardBox, cardChip, cardBar, cardMenu, entryRule, entryTool]) el.hidden = true
   document.body.appendChild(host)
   handle.addEventListener('pointerdown', startPress)
   prev.addEventListener('click', () => step(-1))
@@ -2430,7 +2676,7 @@ function build(): Ui {
     schedule()
   })
   return {
-    host, root, hover: hoverBox, chip, context, box, bar, name, prev, next, duplicate, remove, handle, line, add, drop, into, from, cell, typing, note, noteName, noteText, boxed: boxedBox, hint: hintBox,
+    host, root, hover: hoverBox, chip, context, box, bar, name, prev, next, duplicate, remove, handle, line, add, drop, into, from, cell, typing, note, noteName, noteText, say, sayText, sayWhere, boxed: boxedBox, hint: hintBox,
     card, cardChip, cardBox, cardBar, cardEdit, cardEditLabel, cardMore, cardMenu, cardOpen, adds: [], empties: [],
     repeats: [], marks: [], entryRule, entry: entryTool,
   }
@@ -2445,6 +2691,9 @@ const HINT_STYLE = `
 
 function start() {
   ui = build()
+  // The page's content is loaded anew after a change waits in the editor: what the editor loaded itself is too.
+  const refresh = cmsBuilderHold.refresh
+  cmsBuilderHold.refresh = () => refresh().then(() => loadCmsSources(entities))
   setupTyping(send, schedule)
   const style = document.createElement('style')
   style.id = 'cms-builder-hint'
@@ -2454,6 +2703,7 @@ function start() {
   ;(window as unknown as { __cmsBuilderCoverage?: typeof coverage }).__cmsBuilderCoverage = coverage
   ;(window as unknown as { __cmsBuilderTexts?: typeof textsCoverage }).__cmsBuilderTexts = textsCoverage
   ;(window as unknown as { __cmsBuilderRecords?: () => number }).__cmsBuilderRecords = () => cmsSourceRecords.size
+  ;(window as unknown as { __cmsBuilderPageTexts?: typeof pageTextsCoverage }).__cmsBuilderPageTexts = pageTextsCoverage
   cmsSourceChanges.listeners.add(schedule)
   cmsBuilderDraft.listeners.add(landed)
   window.addEventListener('pointerdown', notePress, true)
@@ -2473,11 +2723,21 @@ function start() {
   window.addEventListener('scroll', () => { if (boxed || performance.now() < followUntil) schedule() }, { passive: true })
   document.documentElement.addEventListener('pointerleave', () => { hover = null; plus = null; hintTarget = null; setHint(null); cardHover = null; setCardHint(null); schedule() })
   sizes.observe(document.documentElement)
+  // A design that draws the page's blocks with a loop of its own (no <CmsBlocks>): its blocks are found in its components.
+  cmsBuilderMarkers.add(markOwn)
+  cmsBuilderDraft.listeners.add(() => { markOwn(); schedule() })
+  cmsSourceChanges.listeners.add(markOwn)
+  markOwn()
   new MutationObserver(() => {
     textCache = null
     for (const mark of cmsBuilderMarkers) mark()
     schedule()
   }).observe(document.body, { childList: true, subtree: true })
+}
+
+/** The page's own entry as the form last sent it, else as the page loaded it: its blocks, for a design's own loop. */
+function markOwn() {
+  markOwnBlocks(cmsBuilderDraft.data ?? (self ? cmsSourceRecords.get(self.entity)?.entries.get(self.id) : undefined))
 }
 
 function setTexts(t: CmsBuilderTexts) {
@@ -2500,8 +2760,10 @@ function setInset(bottom: number) {
 /** The admin's messages: switch the tool on (once), keep what it says about the selection, take a key pressed in the admin. */
 export function handleCmsBuilderMessage(message: CmsBuilderToPage) {
   if (message.type === 'cms:builder:on') {
-    if (!ui) start()
     labels = message.labels
+    setOwnBlockTypes(Object.keys(labels))
+    if (message.self !== undefined) self = message.self
+    if (!ui) start()
     kinds = message.lists ?? null
     setTexts(message.texts)
     selected = message.selectedPath ?? (message.selected === null ? null : [message.selected])
@@ -2510,6 +2772,7 @@ export function handleCmsBuilderMessage(message: CmsBuilderToPage) {
     if (message.entities) {
       entities = message.entities
       entitiesVersion++
+      void loadCmsSources(entities)
     }
     if (message.self !== undefined) self = message.self
     sourcesAt = sourcesSent = ''

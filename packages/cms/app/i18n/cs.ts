@@ -1080,6 +1080,8 @@ export default {
     newEntry: 'Nový záznam',
     savedHidden: 'Uloženo. V této sekci se teď nezobrazuje.',
     sheetHint: 'Co napíšete, se hned ukáže v náhledu.',
+    design: 'Tento text je součástí designu webu, tady ho změnit nejde.',
+    designWhere: 'Změní ho ten, kdo web vytvořil (část {name}).',
   },
   builderPending: {
     shared: 'Změna se projeví všude, kde se to zobrazuje.',
