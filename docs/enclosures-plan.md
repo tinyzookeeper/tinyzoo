@@ -1874,3 +1874,94 @@ bucket answered if it does not.
 
 **Not done.** A multipart upload (not needed for the size tried). Pruning old packs in the bucket (the objects are
 named by their hash and are not removed). A link longer than 7 days is not possible on the platform.
+
+### 10.19 The page cache
+
+In a shared app all the sites share one Node event loop, and one page costs 150 to 180 ms of it (10.13,
+"Not fixed": a flood on one site made the others 1.13 to 1.5 times slower; a per-site concurrency guard
+did not help). So a page that anonymous visitors ask for is kept for a few seconds per site, with
+Nitro's own cache (`defineCachedEventHandler` and its storage), not one made by hand. Measured: see below.
+
+**What is kept.** The HTML of a page as the renderer made it, in memory, under its site, its host names and
+its path. With `swr`, after `maxAge` (10 s) the next visitor still gets the kept page and one render
+refreshes it in the background: a flood costs at most one render per page per 10 s. An entry older than ten
+minutes is dropped by the store, so a quiet page is never shown hours old. Nitro already refuses to keep a
+response that sets a cookie, says `private`, `no-store` or `no-cache`, or varies on a header outside
+`varies`; a kept render also sees only the headers `host`, `x-forwarded-host` and `x-forwarded-proto`
+(no cookies, no authorization).
+
+**How it is put in.** Route rules cannot do it: Nitro applies them per handler at start-up with a key
+without the host (two sites would share entries), and they cannot carry functions. Instead `module.ts`
+replaces Nuxt's renderer (`nitro.options.renderer`, the `/**` handler) in a production build with a small
+virtual module that wraps it (`server/utils/cmsPageCache.ts`); `nuxt dev` is untouched. The decision is the
+wrapper's own, made before Nitro's handler: a request that may not be served from the cache goes to the
+original renderer with the real request, as it always did (a bypass inside Nitro's handler would render it
+with the stripped request, which is why it is not used). The error page and the island renderer are left
+alone. The store is a small unstorage driver mounted at `tz-page-cache` by a Nitro plugin.
+
+**Who is served from it** (`server/utils/cmsPageCacheRules.ts`, the first rule that holds decides):
+
+| Bypass when | Why |
+|---|---|
+| the cache is off for the site, the site has no state `active` or `read-only`, or there is no current site | the settings below; a paused or moved site answers before the renderer anyway |
+| the method is not GET or HEAD | writes are never answered from memory |
+| the path is `/admin`, `/api/`, `/_nuxt/`, `/__nuxt…`, `/_ipx/`, `/_tz/`, `/.well-known/` or ends in `.md` | not the website's pages: signed-in, per-request or served by their own handlers |
+| there is an `authorization` header, or `x-ai-ready-internal` | a token holder's page; nuxt-ai-ready asking for HTML to make Markdown |
+| there is a cookie other than `tz_consent`, `_ga`, `_ga_*`, `_gid`, `_gcl_*`, `_fbp`, `_fbc` | see below |
+| the query holds anything but tracking parameters (`utm_*`, `fbclid`, `gclid`, `gbraid`, `wbraid`, `msclkid`, `mc_cid`, `mc_eid`, `_ga`, `_gl`, `igshid`, `ttclid`, `yclid`) | `?preview`, `?embed=builder`, `?page=2` and the like may change the page |
+| a route rule says `cache: false` | lets one site take a path out |
+
+The cookie rule is the one that matters. A design's render may read any cookie (one client design reads its
+own "look" cookie while it renders), and the sign-in cookie decides what an editor sees. Nobody can know
+which cookie a render reads, so the safe default is an allowlist of cookies that no render reads: the consent
+cookie (the banner and the tracker read it in the browser) and the ones advertising and measuring tools set.
+Any other cookie, known or not, means the request is not served from the cache and its page is not kept. A
+visitor with no cookie at all, the kind a flood is made of, is served from it. A design whose pages set a
+cookie on every visit (a default for its "look") is never kept: Nitro refuses a response with `Set-Cookie`,
+and the page costs what it did.
+
+**The key.** `t<site hash>g<generation>k<hash>`: a short hash of the site id, the site's generation, and a
+hash of the host, `x-forwarded-host`, `x-forwarded-proto` and the path without its query (the tracking
+parameters are the only query that gets this far). Only word characters, because Nitro deletes every other
+one from a custom key. Two sites, or two host names of one site, never share an entry.
+
+**Edits show at once.** A process-wide counter hands out generations and is never reset, so a site loaded
+again can never get one an older instance had. A site's generation moves on:
+
+- on every change the site reports (`applyChangeLocally`, saved here or heard from another replica; any
+  entity, because a menu or the settings show on every page), which also drops the site's entries from the
+  store at once;
+- after every successful write to `/api/cms/**` of the site (not sign-in): catches what does not go through
+  the changes (a replaced picture, the site's settings, an import, `tinyzoo push`). It runs on Nitro's
+  `beforeResponse` and `afterResponse` hooks, the first one so that the next request of the same client does
+  not race it;
+- when a site instance is made (a changed row of the directory, a site loaded again after idling);
+- when the directory moves a host name to another site: every site.
+
+A page whose publish time passes shows within `maxAge`. A render that was under way when the generation
+moved is stored under the old key and never asked for again.
+
+**What a visitor sees.** The same page and headers as before, plus `x-tinyzoo-cache: hit | miss | bypass`,
+an `etag`, `last-modified` and `304` answers (a `304` carries no `x-tinyzoo-cache`). Nitro replaces
+`cache-control` of a kept response with `s-maxage=…, stale-while-revalidate`, which would tell a CDN in
+front to keep HTML; the wrapper drops Nitro's writes of it, carries the renderer's own value through the kept
+entry in an internal header and puts it back, so the page has the `cache-control` it had before (or none).
+`hit` is a page served from memory (a stale one too, while a render refreshes it); `miss` is a page this
+request rendered.
+
+**The limits.** The store is memory only (the platform's file system is read-only, and a memory cap is the
+point): 64 MB for the process, 16 MB per site, least recently used first, and one site filling its share
+never evicts another's pages (the site hash in the key says whose an entry is). A page larger than a site's
+share is not kept. Sizes are string lengths, since unstorage serializes before the driver sees a value.
+`/api/health/sites` shows per site the hits, misses and bypasses since the process started, and the pages and
+bytes kept now.
+
+**Settings.** `NUXT_CMS_PAGE_CACHE` (unset: on in a shared app, off for a site alone; `false` or `off`: off
+for every site; `true` or `on`: on for a site alone too), `NUXT_CMS_PAGE_CACHE_MAX_AGE` (10 s),
+`NUXT_CMS_PAGE_CACHE_MB` (64), `NUXT_CMS_PAGE_CACHE_SITE_MB` (16). A site's own row of the directory:
+`config.pageCache`, `false` to opt the site out, or `{ "maxAge": <seconds> }`. It is one of the settings a
+site inherits from the process when its row has none, and `host add-site` carries it from the site's own
+`NUXT_CMS_PAGE_CACHE`; `remove-site` writes it back as `NUXT_CMS_PAGE_CACHE` (and `…_MAX_AGE`). The process
+switch `off` wins over a row.
+
+**Measured:** see below.
