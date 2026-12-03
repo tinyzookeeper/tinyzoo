@@ -6,8 +6,9 @@ Experimental, the editor in the preview (`NUXT_CMS_BUILDER=on`) on a site's own 
 
 - The preview shows drafts whatever way the design loads its content: every request to the content API from the preview frame asks for the draft, also from a generated content client made before the page loaded.
 - The editor loads the collections and globals the site may show by itself, so a page that keeps its content in its own state (fetched once) can still be changed where it stands. Collections that are not on the public content API are left alone (no more 404s in the browser console).
-- Blocks a design draws with its own loop (instead of `<CmsBlocks>`) are selected, moved, duplicated, deleted and typed in like any other.
-- The page outside its blocks (a header, a footer, an entry's own page with no blocks) answers a click: a text of an entry, a global or the page's own entry is typed where it stands, a value opens its box, anything else opens its field. A text made from a field without being its value (one line of an address, a number with words around it) opens that field.
+- A design that keeps a copy of its content (a composable returning `data.value`) still shows every change in the preview: `<CmsBlocks>` draws the list the preview loaded last. A text typed in the page that the design does not draw again follows its field afterwards, so undo and redo show on the page.
+- Blocks a design draws with its own loop (instead of `<CmsBlocks>`) are selected, moved, duplicated, deleted and typed in like any other, also when the design wraps each block in a component of its own.
+- The page outside its blocks (a header, a footer, an entry's own page with no blocks) answers a click: a text of an entry, a global or the page's own entry is typed where it stands, a value opens its box, anything else opens its field. A text made from a field without being its value (one line of an address, a number with words around it, a line put together from an entry's values) opens that field.
 - A text the design writes itself says so where it was clicked ("This text is part of the website's design and cannot be changed here"), with the name of the part of the design that draws it.
 - The cookie banner no longer covers the page in the admin's preview.
 - A preview the design sent to another address (a redirect that drops `?preview`) is asked again with the preview kept.
