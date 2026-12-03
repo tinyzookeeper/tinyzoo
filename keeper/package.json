@@ -1,6 +1,6 @@
 {
   "name": "tinyzoo-keeper",
-  "version": "0.18.1",
+  "version": "0.19.0",
   "private": true,
   "type": "module",
   "description": "Keeper: one overview of every tinyzoo site you look after. A Nuxt app and a Nuxt layer.",
@@ -10,8 +10,7 @@
     "preview": "nuxt preview",
     "typecheck": "nuxt typecheck",
     "db:generate": "drizzle-kit generate",
-    "pack:to": "node scripts/pack-to.mjs",
-    "seed:map": "node scripts/seed-map.mjs"
+    "pack:to": "node scripts/pack-to.mjs"
   },
   "dependencies": {
     "@iconify-json/lucide": "^1.2.114",

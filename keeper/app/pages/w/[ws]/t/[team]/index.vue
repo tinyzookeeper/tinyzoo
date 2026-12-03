@@ -88,7 +88,7 @@ const downBanner = computed(() => {
 const firstRun = computed(() => status.value !== 'pending' && !all.value.length)
 
 // ── what needs someone ──
-interface Need { site: SiteSummary; title: string; detail: string; tone: 'error' | 'warning' | 'neutral'; action: { label: string; to: string; external?: boolean } }
+interface Need { site: SiteSummary; app?: string; title: string; detail: string; tone: 'error' | 'warning' | 'neutral'; action: { label: string; to: string; external?: boolean } }
 // A shared app's outage, restart and memory are one row for the app, naming its sites (the
 // first one's page is where to look: its memory and restarts are the app's).
 const needs = computed<Need[]>(() => {
@@ -97,7 +97,7 @@ const needs = computed<Need[]>(() => {
   for (const g of groupByApp(all.value.filter((s) => s.state === 'down'), (s) => s.app?.id)) {
     const s = g.items[0]!
     const since = `For ${duration(s.stateSince ?? s.lastCheckAt ?? '', null, now.value)}`
-    if (g.app) out.push({ site: s, tone: 'error', title: `${cap(appLabel(g.app))} is down`, detail: `${since} · ${appSites(g.items)}`, action: { label: 'Look', to: link(`/sites/${s.id}`) } })
+    if (g.app) out.push({ site: s, app: g.app, tone: 'error', title: `${cap(appLabel(g.app))} is down`, detail: `${since} · ${appSites(g.items)}`, action: { label: 'Look', to: link(`/sites/${s.id}`) } })
     else out.push({ site: s, tone: 'error', title: `${s.name} is down`, detail: `${since}${teamOf(s) ? ' · ' + teamOf(s) : ''}`, action: { label: 'Look', to: link(`/sites/${s.id}`) } })
   }
   const restarted = new Set<string>()
@@ -106,13 +106,13 @@ const needs = computed<Need[]>(() => {
     restarted.add(g.app!)
     // Every site of the app counts the app's restarts.
     const n = Math.max(...g.items.map((x) => x.restarts24h))
-    out.push({ site: s, tone: 'warning', title: `${cap(appLabel(g.app!))} restarted ${n === 1 ? 'once' : `${n} times`} without a deploy`, detail: `In the last 24 hours${s.lastRestart?.hint ? `; before the last one, its ${s.lastRestart.hint}` : ''} · ${appSites(g.items)}`, action: { label: 'Look', to: link(`/sites/${s.id}`) } })
+    out.push({ site: s, app: g.app!, tone: 'warning', title: `${cap(appLabel(g.app!))} restarted ${n === 1 ? 'once' : `${n} times`} without a deploy`, detail: `In the last 24 hours${s.lastRestart?.hint ? `; before the last one, its ${s.lastRestart.hint}` : ''} · ${appSites(g.items)}`, action: { label: 'Look', to: link(`/sites/${s.id}`) } })
   }
   for (const g of groupByApp(all.value.filter((s) => s.app && !restarted.has(s.app.id)), (s) => s.app?.id, 1)) {
     const m = appMemory(g.items.map((x) => x.memory))
     if (m?.percent == null || m.percent < 80) continue
     const s = g.items.find((x) => x.memory === m) ?? g.items[0]!
-    out.push({ site: s, tone: 'neutral', title: `${cap(appLabel(g.app!))}: memory at ${m.percent} % of its limit`, detail: `The host stops the app, with all its sites, when it goes over · ${appSites(g.items)}`, action: { label: 'Look', to: link(`/sites/${s.id}`) } })
+    out.push({ site: s, app: g.app!, tone: 'neutral', title: `${cap(appLabel(g.app!))}: memory at ${m.percent} % of its limit`, detail: `The host stops the app, with all its sites, when it goes over · ${appSites(g.items)}`, action: { label: 'Look', to: link(`/sites/${s.id}`) } })
   }
   for (const s of all.value) {
     const days = certDays(s)
@@ -226,7 +226,8 @@ function stateLine(s: SiteSummary): string {
         <h2 class="k-label mb-2 flex items-center gap-2">Needs you <span class="k-count">{{ needs.length }}</span></h2>
         <ul class="k-card divide-y divide-(--ui-border-muted)">
           <li v-for="(n, i) in needs" :key="i" class="relative flex items-center gap-3 px-4 py-3">
-            <SiteAnimal :id="n.site.id" :state="n.site.state" :logo="n.site.logo" size="sm" />
+            <AppTile v-if="n.app" :state="n.tone === 'error' ? 'down' : 'up'" />
+            <SiteAnimal v-else :id="n.site.id" :state="n.site.state" :logo="n.site.logo" size="sm" />
             <div class="min-w-0 flex-1">
               <NuxtLink :to="n.action.to" class="block truncate text-sm font-medium after:absolute after:inset-0" :class="n.tone === 'error' ? 'text-error' : 'text-highlighted'">{{ n.title }}</NuxtLink>
               <p class="truncate text-xs text-muted">{{ n.detail }}</p>

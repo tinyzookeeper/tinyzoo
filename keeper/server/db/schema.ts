@@ -1,7 +1,5 @@
 import { sql } from 'drizzle-orm'
 import { bigint, bigserial, boolean, customType, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
-import type { HostList } from '../../shared/hostList'
-import type { HostActionKind, HostBuildResolved, HostBuildState } from '../../shared/types/hosts'
 import type { CmsStatus } from '../../shared/types/status'
 import type { TrafficDrop, TrafficItem } from '../../shared/types/traffic'
 
@@ -326,81 +324,3 @@ export const tokens = pgTable('tokens', {
   uniqueIndex('tokens_refresh_hash_unique').on(t.refreshHash),
   index('tokens_workspace_idx').on(t.workspaceId),
 ])
-
-/**
- * An enclosure: one running app that carries several designs, each drawing one or more sites
- * (docs/enclosures-plan.md). `list` is its host list: which designs, at which versions, on which
- * tinyzoo. Keeper only keeps and shows it; it builds and deploys nothing yet.
- */
-export const hosts = pgTable('hosts', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
-  // The list's `id`: what sites name in their status. Unique across Keeper, never changes.
-  slug: text('slug').notNull(),
-  name: text('name').notNull(),
-  notes: text('notes').notNull().default(''),
-  list: jsonb('list').$type<HostList>().notNull(),
-  listUpdatedAt: ts('list_updated_at'),
-  listUpdatedBy: uuid('list_updated_by').references(() => users.id, { onDelete: 'set null' }),
-  // The build the enclosure serves now (host_builds.id). No foreign key: host_builds points back
-  // at hosts; the code keeps it right.
-  liveBuildId: uuid('live_build_id'),
-  createdAt: ts('created_at').notNull().defaultNow(),
-  updatedAt: ts('updated_at').notNull().defaultNow(),
-}, (t) => [uniqueIndex('hosts_slug_unique').on(t.slug), index('hosts_workspace_idx').on(t.workspaceId)])
-
-/**
- * A build of an enclosure: recorded by whoever built it (`recorded`), or, with Run later, started
- * on a runner (`runner`). `list` is the list it was built from, `resolved` what actually went in.
- * `number` counts 1, 2, 3 … per enclosure.
- */
-export const hostBuilds = pgTable('host_builds', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  hostId: uuid('host_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
-  number: integer('number').notNull(),
-  list: jsonb('list').$type<HostList>().notNull(),
-  resolved: jsonb('resolved').$type<HostBuildResolved>(),
-  state: text('state').$type<HostBuildState>().notNull().default('queued'),
-  error: text('error'),
-  startedAt: ts('started_at'),
-  finishedAt: ts('finished_at'),
-  // When it last went live.
-  deployedAt: ts('deployed_at'),
-  startedBy: uuid('started_by').references(() => users.id, { onDelete: 'set null' }),
-  source: text('source').$type<'recorded' | 'runner'>().notNull().default('recorded'),
-  // Which runner took it, and its own id for the job (both empty for a recorded build).
-  runner: text('runner').notNull().default(''),
-  runnerRef: text('runner_ref').notNull().default(''),
-  createdAt: ts('created_at').notNull().defaultNow(),
-}, (t) => [uniqueIndex('host_builds_host_number_unique').on(t.hostId, t.number)])
-
-/**
- * An enclosure's own list of addresses: a site Keeper knows is there before (or without) its
- * status saying so. `address` is a host name, lower case. One address lives in one enclosure.
- */
-export const hostPlacements = pgTable('host_placements', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  hostId: uuid('host_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
-  address: text('address').notNull(),
-  design: text('design').notNull(),
-  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
-  createdAt: ts('created_at').notNull().defaultNow(),
-}, (t) => [uniqueIndex('host_placements_address_unique').on(t.address)])
-
-/**
- * Every change to an enclosure, with who made it. Kept when the enclosure is deleted (`hostSlug`
- * stays, `hostId` goes null). `detail` holds a few keys of what changed, never a secret.
- */
-export const hostActions = pgTable('host_actions', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  hostId: uuid('host_id').references(() => hosts.id, { onDelete: 'set null' }),
-  hostSlug: text('host_slug').notNull(),
-  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
-  at: ts('at').notNull().defaultNow(),
-  userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
-  via: text('via').$type<'session' | 'token'>().notNull(),
-  tokenId: uuid('token_id').references(() => tokens.id, { onDelete: 'set null' }),
-  action: text('action').$type<HostActionKind>().notNull(),
-  detail: jsonb('detail').$type<Record<string, unknown>>().notNull().default({}),
-  outcome: text('outcome').$type<'ok' | 'refused' | 'failed'>().notNull().default('ok'),
-}, (t) => [index('host_actions_host_at_idx').on(t.hostId, t.at), index('host_actions_workspace_at_idx').on(t.workspaceId, t.at)])

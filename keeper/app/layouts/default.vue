@@ -7,7 +7,6 @@ const { me: user, signOut } = useKeeperUser()
 const { me, workspace, team, role, link, swap, everywhere, isGuest } = useScope()
 // Settings, password and About live in a workspace: the last one, or the first.
 const anyBase = computed(() => scopePath(me.value, useLastScope().value) ?? '')
-const route = useRoute()
 const colorMode = useColorMode()
 const open = ref(false)
 const close = () => { open.value = false }
@@ -18,7 +17,6 @@ const items = computed<NavigationMenuItem[]>(() => everywhere.value
       { label: 'Overview', icon: 'i-lucide-layout-grid', to: '/home', exact: true, onSelect: close },
       { label: 'Visitors', icon: 'i-lucide-chart-line', to: '/home/traffic', onSelect: close },
       { label: 'Versions', icon: 'i-lucide-git-branch', to: '/home/versions', onSelect: close },
-      { label: 'Map', icon: 'i-lucide-map', to: '/home/map', onSelect: close },
     ]
   : workspace.value && isGuest.value
   ? [{ label: 'Your sites', icon: 'i-lucide-house', to: link(), exact: true, onSelect: close }]
@@ -27,7 +25,6 @@ const items = computed<NavigationMenuItem[]>(() => everywhere.value
       { label: 'Sites', icon: 'i-lucide-house', to: link(), exact: true, onSelect: close, badge: String((team.value ?? workspace.value).sites || '') || undefined },
       { label: 'Visitors', icon: 'i-lucide-chart-line', to: link('/traffic'), onSelect: close },
       { label: 'Versions', icon: 'i-lucide-git-branch', to: link('/versions'), onSelect: close },
-      { label: 'Map', icon: 'i-lucide-map', to: link('/map'), active: route.path.startsWith(link('/map')), onSelect: close },
     ]
   : [])
 // On Every workspace: each workspace with its dot. In a workspace: its teams.
