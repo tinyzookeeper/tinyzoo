@@ -1,5 +1,10 @@
 import { currentCmsSite } from './cmsSite'
 
+/** Is this work a site's (a request, a job of a site)? False when the server stops, or for a request no site answered. */
+export function cmsInSite(): boolean {
+  return !!currentCmsSite()
+}
+
 /** Whether the plugin is in the current site's content model; false in work that belongs to no site. */
 export function cmsPluginOn(plugin: string): boolean {
   if (!currentCmsSite()) return false

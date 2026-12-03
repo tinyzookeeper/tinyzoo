@@ -1662,15 +1662,18 @@ that failed before the fix:
 | L11 | Masking missed `postgres://:pw@…`, an `@` in a password and `?password=`; the bucket's key id and webhook addresses were not secrets | Addresses are parsed and masked whole when they do not parse; both settings are secrets (hidden and encrypted in a row) |
 | L14 | `remove-site` without `--site` took the row out though the schema check was only a note | It refuses unless `--skip-schema-check` |
 
-**Known, not fixed** (low, from the same review): L3 (a plugin only some models have loses hooks fired
-outside a site, e.g. the analytics flush on shutdown; experimental multi-model builds only), L12 (no
-lock around add-site/remove-site on a directory file), L13 (the account app's lock is per enclosure
+**Fixed later (2026-12-03):**
+
+- L3: a plugin only some models have lost the hooks fired outside a site (the analytics flush when the server stops) and a `hookOnce` was used up by a site without the plugin. Work that belongs to no site now reaches the handler (which does its own per-site work), and a once is used up only by a site that has the plugin. The shared app we run has the analytics plugin in all nine designs, so it was not affected.
+- L12: `host add-site` and `remove-site` took no lock on the directory file, so two at once lost one write. They now hold `<file>.lock` (process id and time; a stale one is cleared) around the whole read-check-write. The file was already written by rename with mode 0600, and the app notices a renamed-in file (it compares the file's time and size every half second).
+- L19: the browser kept a failed design-chunk load until reload. A failed load is now forgotten, and the page reloads once (Nuxt's own `reloadNuxtApp` guard against a loop, plus the `app:chunkError` hook).
+- L20: a throw right after the database gate let a try through could keep the site at 503. Every way out of that stretch now gives the try back.
+
+**Known, not fixed** (low, from the same review): L13 (the account app's lock is per enclosure
 while host names are unique across all), L15 (one design's pnpm overrides apply to every design), L16
 (a disposed pool's draining connections stop counting against the cap, at most 3 per pool for about
 5 s), L17 (the shared-state scan misses some forms), L18 (a design server plugin touching `h3App` stops
-the whole enclosure at start, not at build), L19 (the browser keeps a failed design-chunk load until
-reload), L20 (a synchronous throw right after the gate let a try through would keep the site at 503;
-no known trigger). Also noted, not counted: the one-site app gets the many-sites pool limits (3
+the whole enclosure at start, not at build). Also noted, not counted: the one-site app gets the many-sites pool limits (3
 connections, 3 s, 30 s; documented in 10.15).
 
 **Against today's release** (the review's biggest gap: every "same as alone" proof had built both

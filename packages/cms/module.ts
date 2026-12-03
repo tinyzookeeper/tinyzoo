@@ -531,10 +531,10 @@ export {}
         write: true,
         getContents: () => [
           `import { defineNitroPlugin } from 'nitropack/runtime'`,
-          `import { cmsPluginOn } from ${JSON.stringify(join(layerDir, 'server/utils/cmsPluginOn'))}`,
+          `import { cmsInSite, cmsPluginOn } from ${JSON.stringify(join(layerDir, 'server/utils/cmsPluginOn'))}`,
           `import { pluginNitroApp } from ${JSON.stringify(join(layerDir, 'shared/plugin-sites'))}`,
           `import plugin from ${JSON.stringify(file)}`,
-          `export default defineNitroPlugin((nitroApp) => plugin(pluginNitroApp(nitroApp, () => cmsPluginOn(${JSON.stringify(owner)}))))`,
+          `export default defineNitroPlugin((nitroApp) => plugin(pluginNitroApp(nitroApp, () => cmsPluginOn(${JSON.stringify(owner)}), cmsInSite)))`,
           ``,
         ].join('\n'),
       })

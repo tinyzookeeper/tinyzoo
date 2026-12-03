@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { fieldsOn, pluginIsOn, pluginNitroApp, piecesOn, pluginsConfigOn } from '../../packages/cms/shared/plugin-sites'
 
@@ -49,6 +51,61 @@ describe('pluginNitroApp', () => {
     on = true
     for (const [, fn] of hooks.registered) fn()
     expect(ran).toEqual(['a', 'b', 'c', 'before', 'after'])
+  })
+  it('lets work that belongs to no site through (the server stopping), so the plugin can do its per-site work', () => {
+    const { app, hooks } = fakeApp()
+    let on = false
+    let inSite = false
+    const guarded = pluginNitroApp(app, () => on, () => inSite)
+    const ran: string[] = []
+    guarded.hooks.hook('close', () => { ran.push('close') })
+    guarded.hooks.addHooks({ other: () => { ran.push('other') } })
+    // Outside any site: the handler runs, whatever the plugin's state.
+    for (const [, fn] of hooks.registered) fn()
+    expect(ran).toEqual(['close', 'other'])
+    // Inside a site without the plugin: skipped. Inside one with it: runs.
+    ran.length = 0
+    inSite = true
+    for (const [, fn] of hooks.registered) fn()
+    expect(ran).toEqual([])
+    on = true
+    for (const [, fn] of hooks.registered) fn()
+    expect(ran).toEqual(['close', 'other'])
+  })
+  it('a hookOnce is not used up by a site without the plugin', () => {
+    const { app, hooks } = fakeApp()
+    let on = false
+    const guarded = pluginNitroApp(app, () => on)
+    let n = 0
+    guarded.hooks.hookOnce('x', () => { n++ })
+    const fire = () => { for (const [name, fn] of [...hooks.registered]) if (name === 'x') fn() }
+    fire()
+    expect(n).toBe(0)
+    on = true
+    fire()
+    fire()
+    expect(n).toBe(1)
+  })
+  it('with the real hook table: `close` fired outside a site reaches the handler, and a once is kept for a site that has the plugin', async () => {
+    // Nuxt's own copy of hookable (it is not a dependency of the repo).
+    const nuxtRequire = createRequire(new URL('../../packages/cms/package.json', import.meta.url))
+    const { createHooks } = await import(pathToFileURL(createRequire(nuxtRequire.resolve('nuxt/package.json')).resolve('hookable')).href)
+    const nitro = { hooks: createHooks() }
+    let site: 'with' | 'without' | null = null
+    const guarded = pluginNitroApp(nitro, () => site === 'with', () => site !== null)
+    const ran: string[] = []
+    guarded.hooks.hook('close', () => { ran.push('close') })
+    guarded.hooks.hookOnce('first', () => { ran.push('first') })
+    site = 'without'
+    await nitro.hooks.callHook('first')
+    expect(ran).toEqual([])
+    site = 'with'
+    await nitro.hooks.callHook('first')
+    await nitro.hooks.callHook('first')
+    expect(ran).toEqual(['first'])
+    site = null
+    await nitro.hooks.callHook('close')
+    expect(ran).toEqual(['first', 'close'])
   })
   it('passes arguments and the result through, and leaves the rest of the app alone', () => {
     const { app, hooks, calls } = fakeApp()
