@@ -1,7 +1,7 @@
 # Enclosures: many custom sites in one running app, each in its own repository
 
-Status: plan, 2026-11-30. Steps 1, 2 and 4 are built and released (section 10); Keeper's Map (section 6) is built
-on `feat/keeper-map`. It builds on the one app (`docs/one-app-plan.md`,
+Status: plan, 2026-11-30. Steps 1, 2 and 4 are built and released (section 10). Keeper watches shared apps
+(6.2); its Map and Run (6, 6.1) were dropped on 2026-12-03. It builds on the one app (`docs/one-app-plan.md`,
 `defineModels`, `templates/app`) and on multi-tenant mode (`docs/multi-tenant-plan.md`).
 
 ## 1. The idea in short
@@ -175,6 +175,10 @@ A host list is a small JSON document:
   repository and change with it, so the checkout is their version.
 
 ## 6. The Map and running enclosures (Keeper)
+
+> **Dropped, 2026-12-03.** The Map was built (Keeper 0.18) and removed again in 0.19: Keeper already groups a
+> shared app's sites from what each site's status says (6.2), so a record of each enclosure added nothing we
+> use. Run is not built. The text below stays as the design, should Keeper ever build and deploy enclosures.
 
 Keeper keeps watching sites as today (Watch). It gains:
 
