@@ -1,12 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { parseEnv } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   camelOf, checkBuild, checkLocalFiles, compareVersions, directoryConflicts, envFromRow, envLine, envPart, envValue,
   HostSitesError, judgeSchema, maskedRow, openRow, readDirectoryFile, readStatusOutput, rowFromEnv, sealRow,
-  removeSite, writeDirectoryFile, type DirectoryRow, type SchemaState,
+  lockDirectoryFile, removeSite, writeDirectoryFile, type DirectoryRow, type SchemaState,
 } from '../../packages/cms/cli/host-sites'
 
 // `tinyzoo host add-site` / `remove-site` (packages/cms/cli/host-sites.ts): a site's environment
@@ -259,5 +260,48 @@ describe('remove-site', () => {
     expect(out).not.toMatch(/TENANCY|shared\/x/)
     expect(out).toContain('NUXT_SESSION_NAME=__Host-tinyzoo')
     expect(log.join('\n')).toMatch(/left out.*DATABASE_URL.*NUXT_CMS_TENANCY_FILE.*NUXT_CMS_TENANCY_KEY/s)
+  })
+})
+
+describe('two runs at once on one directory file', () => {
+  const repoRoot = resolve(__dirname, '../..')
+
+  it('keep every write (remove-site run by several processes at the same moment)', async () => {
+    const d = folder()
+    const file = join(d, 'sites.json')
+    const ids = Array.from({ length: 8 }, (_, i) => `site${i}`)
+    const rows = [...ids, 'keep'].map((id) => rowFromEnv({ env: env(), id, design: id, hosts: [`${id}.example.com`] }).row)
+    writeFileSync(file, JSON.stringify({ sites: rows }))
+    const script = join(d, 'child.mts')
+    writeFileSync(script, `
+      import { removeSite } from ${JSON.stringify(join(repoRoot, 'packages/cms/cli/host-sites.ts'))}
+      await removeSite([${JSON.stringify(file)}, '--id', process.argv[2], '--skip-schema-check'], { cwd: ${JSON.stringify(d)}, env: {}, log: () => {} })
+    `)
+    const tsx = join(repoRoot, 'packages/cms/node_modules/.bin/tsx')
+    const codes = await Promise.all(ids.map((id) => new Promise<number | null>((done) => {
+      const child = spawn(tsx, [script, id], { cwd: repoRoot })
+      child.on('close', done)
+    })))
+    expect(codes).toEqual(ids.map(() => 0))
+    expect(readDirectoryFile(file).rows.map((r) => r.id)).toEqual(['keep'])
+    expect(existsSync(`${file}.lock`)).toBe(false)
+  }, 60_000)
+
+  it('waits for a held lock, clears one whose process is gone, and gives up on a live one', async () => {
+    const d = folder()
+    const file = join(d, 'sites.json')
+    const release = await lockDirectoryFile(file)
+    await expect(lockDirectoryFile(file, { waitMs: 150 })).rejects.toThrow(/held by another run/)
+    release()
+    expect(existsSync(`${file}.lock`)).toBe(false)
+
+    writeFileSync(`${file}.lock`, JSON.stringify({ pid: 2 ** 22 + 12345, at: Date.now() }))
+    const again = await lockDirectoryFile(file, { waitMs: 150 })
+    again()
+
+    writeFileSync(`${file}.lock`, JSON.stringify({ pid: process.pid, at: Date.now() - 60_000 }))
+    utimesSync(`${file}.lock`, new Date(), new Date())
+    const old = await lockDirectoryFile(file, { waitMs: 150, staleMs: 1_000 })
+    old()
   })
 })
