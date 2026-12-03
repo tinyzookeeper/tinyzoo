@@ -1,5 +1,12 @@
 # tinyzoo
 
+## 1.18.3
+
+### Patch Changes
+
+- Experimental, shared apps: a design's own static pages (`pages/contact.vue`, not dynamic or catch-all) are in its sites' `sitemap.xml`, as when the site runs alone. A design that doesn't set `ui.theme.colors` counts as Nuxt UI's full list, so another design's shorter list no longer drops colours (such as `info`) from every site. Designs that set `icon.mode` differently get a warning at `host build`, since the mode is build-wide. `design pack` and `host build` warn about a string lookup of a global component (`<component :is="'BlockHero'">`, `resolveComponent('BlockHero')`), which cannot find the design's prefixed component.
+- Experimental, shared apps: nuxt-og-image now sees each design's share-image components (`app/components/OgImage`), as it does a site's own when the site runs alone. Before, it read no typeface or weight from them, so every share image was drawn from "every typeface of the build, weight 400 only": a Satori image lost the typefaces it had no static copy of (and its bold weights), and every image asked for the other designs' font files, which answer 404 on its site, logging `Failed to load font … 404` for each. nuxt-og-image's font reader also skips a font file the site's design may not read, instead of asking the app for it.
+
 ## 1.18.2
 
 ### Patch Changes
