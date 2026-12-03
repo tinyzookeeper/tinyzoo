@@ -24,7 +24,7 @@ Start with fleet_summary for what needs attention. A restart without a deploy is
 
 Sites live in workspaces (a company, or one client), and inside a workspace in teams (list_workspaces). Every tool answers for all the workspaces you are in; pass \`workspace\` (its name, address slug or id) for one. Owners and admins see every team of their workspace, members and guests only their teams. Guests only read.
 
-Enclosures: one running app can carry the designs of several sites (an enclosure). The Map knows each one's host list (tinyzoo version, designs and their versions), which sites run in it (a site says so in its status, or its address is on the enclosure's list), its builds and which one is live. list_enclosures shows them all with what needs a look; get_enclosure shows one in full. An enclosure is named by its id, its name or its uuid. Keeper reads enclosures only: it does not change, build or deploy them through MCP. A site in a shared app (\`app\` in the results) has its own status, token, content, sign-ins, errors and visits, but its memory, restarts and Node.js are the app's: fleet_summary lists a restart or high memory once per app with its sites, and \`appsDown\` when several sites of one app are down together (most likely the app, not each site).
+Enclosures: one running app can carry the designs of several sites (an enclosure). The Map knows each one's host list (tinyzoo version, designs and their versions), which sites run in it (a site says so in its status, or its address is on the enclosure's list), its builds and which one is live. list_enclosures shows them all with what needs a look; get_enclosure shows one in full. An enclosure is named by its id, its name or its uuid. add_enclosure adds one from its host list (owners and admins, with a write token); otherwise Keeper does not change, build or deploy enclosures through MCP. A site in a shared app (\`app\` in the results) has its own status, token, content, sign-ins, errors and visits, but its memory, restarts and Node.js are the app's: fleet_summary lists a restart or high memory once per app with its sites, and \`appsDown\` when several sites of one app are down together (most likely the app, not each site).
 
 Writes (add_site, update_site, check_site, remove_site) need a write token, and a role that is not guest in the site's workspace.`
 
@@ -641,6 +641,36 @@ export function createKeeperMcp(event: H3Event, access: Access): McpServer {
     }
     const id = await createSite(event, access, data, { wait: true })
     return ok({ added: true, ...(await siteReport((await siteById(id))!, access)) })
+  }))
+
+  server.registerTool('add_enclosure', {
+    title: 'Add an enclosure',
+    description: 'Put an enclosure (one running app that carries the designs of several sites) on the Map, from its host list (format tinyzoo-host, version 1: id, tinyzoo version, designs with id and package). The list\'s `id` is the enclosure\'s address for good: its sites name it in their status, and Keeper matches them to it at once. Only the record: nothing is built or deployed. Owners and admins of the workspace; needs a write token. Answers like get_enclosure.',
+    inputSchema: z.object({
+      workspace: z.string().min(1).max(120).describe('The workspace it belongs to (name, slug or id, list_workspaces).'),
+      list: z.union([z.string(), z.record(z.string(), z.unknown())]).describe('The host list, as JSON text or an object.'),
+      name: hostNameInput.optional().describe('What people call it; without one, the list\'s id.'),
+      notes: hostNotesInput.optional().describe('Notes for people.'),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, ({ workspace, list: input, name, notes }) => run(async () => {
+    const denied = canWrite()
+    if (denied) return denied
+    const m = membershipOf(access, workspaceRef(access, workspace)!)
+    requireHostCreate(access, m)
+    const list = checkedHostList(input)
+    const [row] = await useDb().insert(schema.hosts).values({
+      workspaceId: m.workspaceId,
+      slug: list.id,
+      name: hostNameOr(name, list),
+      notes: notes ?? '',
+      list,
+      listUpdatedAt: new Date(),
+      listUpdatedBy: access.userId,
+    }).returning({ id: schema.hosts.id, slug: schema.hosts.slug }).catch((err) => hostIdTaken(err, list.id))
+    await logHostAction(access, { id: row!.id, slug: row!.slug, workspaceId: m.workspaceId }, 'create', { designs: list.designs.map((d) => d.id), tinyzoo: list.tinyzoo })
+    const { ctx, host } = await findEnclosure(access, row!.id, m.slug)
+    return ok({ added: true, ...enclosureReport(await hostDetail(ctx, host)) })
   }))
 
   server.registerTool('update_site', {
