@@ -79,5 +79,5 @@ export function designNitroApp<T extends { hooks: any }>(nitroApp: T, designs: s
  * module's may use the rest of the app as it does in any build.
  */
 export function designsNitroApp<T extends { hooks: any }>(nitroApp: T, ids: readonly string[]): T {
-  return pluginNitroApp(nitroApp, () => ids.includes(currentDesignOfSite()))
+  return pluginNitroApp(nitroApp, () => ids.includes(currentDesignOfSite()), () => !!currentCmsSite())
 }

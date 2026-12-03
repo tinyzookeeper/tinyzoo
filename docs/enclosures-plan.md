@@ -1662,15 +1662,18 @@ that failed before the fix:
 | L11 | Masking missed `postgres://:pw@…`, an `@` in a password and `?password=`; the bucket's key id and webhook addresses were not secrets | Addresses are parsed and masked whole when they do not parse; both settings are secrets (hidden and encrypted in a row) |
 | L14 | `remove-site` without `--site` took the row out though the schema check was only a note | It refuses unless `--skip-schema-check` |
 
-**Known, not fixed** (low, from the same review): L3 (a plugin only some models have loses hooks fired
-outside a site, e.g. the analytics flush on shutdown; experimental multi-model builds only), L12 (no
-lock around add-site/remove-site on a directory file), L13 (the account app's lock is per enclosure
+**Fixed later (2026-12-03):**
+
+- L3: a plugin only some models have lost the hooks fired outside a site (the analytics flush when the server stops) and a `hookOnce` was used up by a site without the plugin. Work that belongs to no site now reaches the handler (which does its own per-site work), and a once is used up only by a site that has the plugin. The shared app we run has the analytics plugin in all nine designs, so it was not affected.
+- L12: `host add-site` and `remove-site` took no lock on the directory file, so two at once lost one write. They now hold `<file>.lock` (process id and time; a stale one is cleared) around the whole read-check-write. The file was already written by rename with mode 0600, and the app notices a renamed-in file (it compares the file's time and size every half second).
+- L19: the browser kept a failed design-chunk load until reload. A failed load is now forgotten, and the page reloads once (Nuxt's own `reloadNuxtApp` guard against a loop, plus the `app:chunkError` hook).
+- L20: a throw right after the database gate let a try through could keep the site at 503. Every way out of that stretch now gives the try back.
+
+**Known, not fixed** (low, from the same review): L13 (the account app's lock is per enclosure
 while host names are unique across all), L15 (one design's pnpm overrides apply to every design), L16
 (a disposed pool's draining connections stop counting against the cap, at most 3 per pool for about
 5 s), L17 (the shared-state scan misses some forms), L18 (a design server plugin touching `h3App` stops
-the whole enclosure at start, not at build), L19 (the browser keeps a failed design-chunk load until
-reload), L20 (a synchronous throw right after the gate let a try through would keep the site at 503;
-no known trigger). Also noted, not counted: the one-site app gets the many-sites pool limits (3
+the whole enclosure at start, not at build). Also noted, not counted: the one-site app gets the many-sites pool limits (3
 connections, 3 s, 30 s; documented in 10.15).
 
 **Against today's release** (the review's biggest gap: every "same as alone" proof had built both
@@ -1807,3 +1810,249 @@ slower on 2 CPUs) stands until then.
 - [x] Databases: a database and user each on the shared server; a project not linked to a Postgres
       server still reaches it over the network (a wrong password came back as such, not as a timeout).
 - [ ] Rollback: console only (above).
+
+### 10.18 A repeatable build and deploy
+
+**The problem.** The host build folder is the Docker build context, and with nine designs it was about 510 MB:
+the designs' tarballs in `packs/` (250 MB) and every design unpacked again in `designs/` (262 MB). Two designs
+carry big public files (one 128 MB of photos, one 79 MB of videos). Pushbase refuses an upload above roughly
+150 to 230 MB. The workaround of 10.17 was a hand-edited copy of the folder: `designs/` left out and unpacked in
+the Dockerfile, the two big tarballs downloaded in the Dockerfile from the build bucket. It worked, and nobody
+could repeat it.
+
+**What the platform allows** (its docs): the build has no environment variables and no build secrets; storage is
+S3 compatible with private objects only (no public object, no bucket policy); a signed GET address (SigV4) lives 7
+days at most. So an address that never expires is impossible without putting a credential into the upload. And
+the big files cannot be left out of the build to be served from storage later: the designs module makes the
+smaller copies of a design's public pictures during `nuxt build` (`prepareStaticImages`).
+
+**What was decided.**
+
+1. `designs/` is never in the context. The build writes `host-designs.mjs` (plain Node, the id of each design with
+   its package name) and the Dockerfile runs it after the install: it copies the real folder of each installed
+   package to `designs/<id>`, without any `node_modules` and with links followed, as step 3 of the build does
+   here. `.dockerignore` names `designs` (the root folder only; a template's own folder under `templates/` can
+   have one).
+2. `tinyzoo host context <build> --out <dir> [--fetch-over <size>]` writes a context with only what the
+   Dockerfile needs. A pack at or above `--fetch-over` is uploaded to the build bucket under
+   `packs/<sha256>/<file>` (once: not again when the object is there) and the Dockerfile downloads it before the
+   install with a signed address, checking the sha256 (and the lockfile's integrity checks it again). The
+   links expire by design (`--hours`, 24 by default, 168 at most), so the context is made right before each
+   deploy, not kept.
+
+**The sequence** (a folder outside any git checkout for the deploy: 10.17 found an ignored folder inside one
+packed as "nothing to deploy"):
+
+```
+tinyzoo host build clients.host.json --out build/clients          # resolves, locks and builds once here: the check
+export TZ_BUILD_S3_ENDPOINT=… TZ_BUILD_S3_BUCKET=… TZ_BUILD_S3_REGION=… \
+       TZ_BUILD_S3_ACCESS_KEY_ID=… TZ_BUILD_S3_SECRET_ACCESS_KEY=… TZ_BUILD_S3_FORCE_PATH_STYLE=true
+                                                                   # the build bucket's key (a storage link with --key TZ_BUILD_S3)
+tinyzoo host context build/clients --out deploy/clients --fetch-over 50MB
+npx -y pushbase@0.4.1 deploy --dir deploy/clients --preset dockerfile --project <project> --env production
+```
+
+A download that fails in the build stops it and says so ("the link is older than the --hours it was made for:
+make the context again with `tinyzoo host context`"). The addresses are in the context's Dockerfile, in the build
+stage only: the image has none. The context holds signed addresses, so it is not kept in version control.
+
+**Tried on the real nine designs** (the live list of 10.17, this branch's tinyzoo packed from `packages/cms`;
+MinIO standing in for the bucket; the databases restored from the local copies):
+
+| | Result |
+|---|---|
+| `host build` (install and `nuxt build`, warm package store) | 118 s in all (108 s of it `nuxt build`) |
+| The old context (`packs/` + `designs/` + the app) | 513 MB |
+| `host context` without `--fetch-over` | 231 MB: `designs/` gone, a warning names the three biggest packs |
+| `host context --fetch-over 50MB` | 23.8 MB, 24 files: the two big packs (128.2 MB and 79.1 MB) went to the bucket (the whole command took 2 s on a local MinIO, one PUT each) |
+| `docker build` of that context | 3 min 7 s, image 1.12 GB |
+| `designs/` in the build stage against the local build | 966 files, byte for byte the same (sha256 of every file) |
+| Home page of each of the 9 sites by its host name | 9 of 9 answer 200 |
+| A big public file of each big design | the photo (19.8 MB) and the video (10.3 MB) answer 200, sha256 the same as in the tarball |
+| Run as production (`--cpus 2 --memory 1g --read-only --tmpfs /tmp --user 65532:65532`) | healthy, 156 MiB with the nine sites warm |
+
+A single PUT of the 128 MB pack worked against MinIO; no multipart upload was written. Whether Pushbase's storage
+accepts a single PUT of that size is not tried (the cap there is not documented); the context step says what the
+bucket answered if it does not.
+
+**Not done.** A multipart upload (not needed for the size tried). Pruning old packs in the bucket (the objects are
+named by their hash and are not removed). A link longer than 7 days is not possible on the platform.
+
+### 10.19 The page cache
+
+In a shared app all the sites share one Node event loop, and one page costs 150 to 180 ms of it (10.13,
+"Not fixed": a flood on one site made the others 1.13 to 1.5 times slower; a per-site concurrency guard
+did not help). So a page that anonymous visitors ask for is kept for a few seconds per site, with
+Nitro's own cache (`defineCachedEventHandler` and its storage), not one made by hand. Measured: below.
+
+**What is kept.** The HTML of a page as the renderer made it, in memory, under its site, its host names and
+its path. With `swr`, after `maxAge` (10 s) the next visitor still gets the kept page and one render
+refreshes it in the background: a flood costs at most one render per page per 10 s. An entry older than ten
+minutes is dropped by the store, so a quiet page is never shown hours old. Nitro already refuses to keep a
+response that sets a cookie, says `private`, `no-store` or `no-cache`, or varies on a header outside
+`varies`; a kept render also sees only the headers `host`, `x-forwarded-host` and `x-forwarded-proto`
+(no cookies, no authorization).
+
+**How it is put in.** Route rules cannot do it: Nitro applies them per handler at start-up with a key
+without the host (two sites would share entries), and they cannot carry functions. Instead `module.ts`
+replaces Nuxt's renderer (`nitro.options.renderer`, the `/**` handler) in a production build with a small
+virtual module that wraps it (`server/utils/cmsPageCache.ts`); `nuxt dev` is untouched. The decision is the
+wrapper's own, made before Nitro's handler: a request that may not be served from the cache goes to the
+original renderer with the real request, as it always did (a bypass inside Nitro's handler would render it
+with the stripped request, which is why it is not used). The error page and the island renderer are left
+alone. The store is a small unstorage driver mounted at `tz-page-cache` by a Nitro plugin.
+
+**Who is served from it** (`server/utils/cmsPageCacheRules.ts`, the first rule that holds decides):
+
+| Bypass when | Why |
+|---|---|
+| the cache is off for the site, the site has no state `active` or `read-only`, or there is no current site | the settings below; a paused or moved site answers before the renderer anyway |
+| the method is not GET or HEAD | writes are never answered from memory |
+| the path is `/admin`, `/api/`, `/_nuxt/`, `/__nuxt…`, `/_ipx/`, `/_tz/`, `/.well-known/` or ends in `.md` | not the website's pages: signed-in, per-request or served by their own handlers |
+| there is an `authorization` header, or `x-ai-ready-internal` | a token holder's page; nuxt-ai-ready asking for HTML to make Markdown |
+| there is a cookie other than `tz_consent`, `_ga`, `_ga_*`, `_gid`, `_gcl_*`, `_fbp`, `_fbc` | see below |
+| the query holds anything but tracking parameters (`utm_*`, `fbclid`, `gclid`, `gbraid`, `wbraid`, `msclkid`, `mc_cid`, `mc_eid`, `_ga`, `_gl`, `igshid`, `ttclid`, `yclid`) | `?preview`, `?embed=builder`, `?page=2` and the like may change the page |
+| a route rule says `cache: false` | lets one site take a path out |
+
+The cookie rule is the one that matters. A design's render may read any cookie (one client design reads its
+own "look" cookie while it renders), and the sign-in cookie decides what an editor sees. Nobody can know
+which cookie a render reads, so the safe default is an allowlist of cookies that no render reads: the consent
+cookie (the banner and the tracker read it in the browser) and the ones advertising and measuring tools set.
+Any other cookie, known or not, means the request is not served from the cache and its page is not kept. A
+visitor with no cookie at all, the kind a flood is made of, is served from it. A design whose pages set a
+cookie on every visit (a default for its "look") is never kept: Nitro refuses a response with `Set-Cookie`,
+and the page costs what it did.
+
+**The key.** `t<site hash>g<generation>k<hash>`: a short hash of the site id, the site's generation, and a
+hash of the host, `x-forwarded-host`, `x-forwarded-proto` and the path without its query (the tracking
+parameters are the only query that gets this far). Only word characters, because Nitro deletes every other
+one from a custom key. Two sites, or two host names of one site, never share an entry.
+
+**Edits show at once.** A process-wide counter hands out generations and is never reset, so a site loaded
+again can never get one an older instance had. A site's generation moves on:
+
+- on every change the site reports (`applyChangeLocally`, saved here or heard from another replica; any
+  entity, because a menu or the settings show on every page), which also drops the site's entries from the
+  store at once;
+- after every successful write to `/api/cms/**` of the site (not sign-in): catches what does not go through
+  the changes (a replaced picture, the site's settings, an import, `tinyzoo push`). It runs on Nitro's
+  `beforeResponse` and `afterResponse` hooks, the first one so that the next request of the same client does
+  not race it;
+- when a site instance is made (a changed row of the directory, a site loaded again after idling);
+- when the directory moves a host name to another site: every site.
+
+A page whose publish time passes shows within `maxAge`. A render that was under way when the generation
+moved is stored under the old key and never asked for again.
+
+**What a visitor sees.** The same page and headers as before, plus `x-tinyzoo-cache: hit | miss | bypass`,
+an `etag`, `last-modified` and `304` answers (a `304` carries no `x-tinyzoo-cache`). Nitro replaces
+`cache-control` of a kept response with `s-maxage=…, stale-while-revalidate`, which would tell a CDN in
+front to keep HTML; the wrapper drops Nitro's writes of it, carries the renderer's own value through the kept
+entry in an internal header and puts it back, so the page has the `cache-control` it had before (or none).
+`hit` is a page served from memory (a stale one too, while a render refreshes it); `miss` is a page this
+request rendered.
+
+**The limits.** The store is memory only (the platform's file system is read-only, and a memory cap is the
+point): 64 MB for the process, 16 MB per site, least recently used first, and one site filling its share
+never evicts another's pages (the site hash in the key says whose an entry is). A page larger than a site's
+share is not kept. Sizes are string lengths, since unstorage serializes before the driver sees a value.
+`/api/health/sites` shows per site the hits, misses and bypasses since the process started, and the pages and
+bytes kept now.
+
+**Settings.** `NUXT_CMS_PAGE_CACHE` (unset: on in a shared app, off for a site alone; `false` or `off`: off
+for every site; `true` or `on`: on for a site alone too), `NUXT_CMS_PAGE_CACHE_MAX_AGE` (10 s),
+`NUXT_CMS_PAGE_CACHE_MB` (64), `NUXT_CMS_PAGE_CACHE_SITE_MB` (16). A site's own row of the directory:
+`config.pageCache`, `false` to opt the site out, or `{ "maxAge": <seconds> }`. It is one of the settings a
+site inherits from the process when its row has none, and `host add-site` carries it from the site's own
+`NUXT_CMS_PAGE_CACHE`; `remove-site` writes it back as `NUXT_CMS_PAGE_CACHE` (and `…_MAX_AGE`). The process
+switch `off` wins over a row.
+
+**Measured** (2026-12-03). The nine designs of the live list, built with `host build` and `host context`
+from this branch, in Docker as the platform runs them (`--cpus 2 --memory 1g`, read-only, user 65532),
+local copies of the sites' databases. One image, the cache switched off with `NUXT_CMS_PAGE_CACHE=off`.
+The flooded site (G) is the one with the slowest home page (83 ms alone); the other eight sites' home pages
+are asked by one loop each at most every 500 ms, 20 s quiet, then 20 s with the flood (`blast-radius.mjs`,
+the parameters of 10.13). Medians of the other sites, in ms:
+
+| | Cache off, run 1 | Cache off, run 2 | Cache on, run 1 | Cache on, run 2 |
+|---|---|---|---|---|
+| The others, quiet | 143–322 | 65–162 | 12–26 (I: 57) | 19–25 (I: 56) |
+| The others, during 20 loops on G | 145–314 | 156–345 | 53–58 (I: 323) | 51–54 (I: 292) |
+| G's flood: pages a second, median | 4.0, 5.6 s | 4.1, 4.8 s | 440, 39 ms | 484, 38 ms |
+| A visitor of G (once a second), median | 6.4 s | 5.4 s | 86 ms | 79 ms |
+
+Without the cache the eight quiet loops alone (16 renders a second) already fill most of the CPU, so the
+quiet phase is slow and a ratio against it says little; the times themselves do. With the cache, 20 loops
+that ask again the moment they are answered get 440–484 pages a second out of the app, and serving those
+still takes the event loop: the others go from about 20 to about 55 ms (2.0–2.9 times their quiet median; I, never kept, 5.2–5.7). Every answer was 200.
+
+A busy site's visitors arrive at a rate; they do not ask again because the last answer came quickly. So
+the same test with G asked at a fixed rate (requests started on schedule whatever the answers do, 15 s
+quiet, 15 s flood):
+
+| G asked | Cache | The others' median, during against quiet (median of the eight, worst) | Their worst 95th percentile | G's answers |
+|---|---|---|---|---|
+| 2 a second | off | 1.15, 1.24 | 546 ms | 359 ms |
+| 5 a second | off | 0.99, 1.02 (the others 98–257 ms both times) | 314 ms | 163 ms |
+| 10 a second | off | 1.28, 1.31 | 344 ms | 4.1 s, and rising (G renders about 4 a second) |
+| 10 a second | on | 0.79, 1.07 | 67 ms | 4 ms, all `hit` |
+| 50 a second | on | 0.83, 1.08 | 93 ms | 3 ms |
+| 100 a second | on | 0.94, 1.45 | 91 ms | 3 ms |
+| 200 a second | on | 1.00, 1.70 | 193 ms | 2 ms |
+
+With the cache on, the others' medians are 10–23 ms and move by a few milliseconds either way (the ratios
+below 1 are that noise; 1.70 at 200 a second is one site going from 10 to 17 ms). So up to 100 page
+requests a second on one site, the others stay where they are when quiet; at 200 a second their medians
+hold and their slowest answers grow. A hit costs about 2–4 ms of the loop: an all-out flood that asks
+as fast as it is answered still takes the loop, which only a rate limit in front of the app can stop.
+
+What the cache does not cover, measured the same way:
+
+- **A flood with a new query each time** (`/?x=<random>`): every request is a `bypass` and is rendered.
+  G: 9.4 pages a second at 2 s; the others 0.84–1.5 times their quiet median.
+- **A design that sets a cookie on every page** (site I sets one for its look switcher): its pages are
+  never kept (Nitro keeps nothing that sets a cookie) and cost what they did before (290–350 ms during
+  G's flood). Such a design should set its cookie only when a visitor changes the setting.
+- A flood spread over G's seven sitemap pages: seven entries, the same as one page (432 pages a second).
+
+**Nothing crosses** (the same run, cache on, warm): every site's home page and up to six addresses of its
+sitemap, 33 addresses, asked on every one of the nine host names: 297 pairs, each asked five ways (twice,
+with `Accept-Encoding: gzip`, `HEAD`, with `?utm_source=x`), 1 485 answers. Each 200 had the canonical link
+and `og:url` of the host's own site and the design chunk of the host's own home page; the rest were 404
+or the site's own redirects. No mismatch. A made-up session cookie, a design's own cookie, `/admin`,
+`/admin/login`, `Authorization`, `?page=2`, `?preview=1` and POSTs answered `bypass`; the consent and
+`_ga` cookies and `?utm_source` answered `hit`. Signed in on one site: its pages `bypass`, differ from the
+anonymous page, and the anonymous page after them is the kept anonymous one. An edit of the home page's title
+through the admin API showed on the very next anonymous request (`miss`, then `hit`); another site stayed
+`hit` throughout. Memory: 266 MB after the fixed-rate runs with the cache on, 328 MB with it off (renders
+cost more memory than kept pages).
+
+### 10.20 What stable means
+
+The label "experimental" goes from shared apps (`tinyzoo/designs`, `defineModels`, `tinyzoo host …`) when all
+of this has held for two quiet weeks in production, the shared app of the client sites (`tinyzoo-clients`)
+being the one that counts:
+
+- [ ] **No outage of the app**: no restart that was not a deploy (Keeper's restarts for the app), no
+      `appsDown`, uptime 100 % on every site but for deploys; a deploy drops no request (10.17: 246 of 246).
+- [ ] **Memory**: the app's peak stays under 70 % of its limit (Keeper, the status's memory), with no
+      growth from day to day after the warm-up (the page cache's caps hold: `/api/health/sites` bytes).
+- [ ] **One site's trouble stays its own**: no incident where several sites were slow or down together that
+      was caused by one of them. A burst on one site shows in its own `x-tinyzoo-cache: hit` counts, not
+      in the others' response times (Keeper's response times per site).
+- [ ] **Nothing crosses**: no report or log line of a page, a picture, a session or a status of one site on
+      another's host; the leak probe of 10.19 and the checks of 10.5 repeated once on the live app after
+      the last deploy of the period, with no mismatch.
+- [ ] **Edits show at once**: editors of at least three sites edited during the period, and no report of a
+      saved change that did not show (the page cache).
+- [ ] **Two deploys done the repeatable way** (10.18: `host build`, `host context`, `pushbase deploy`),
+      nothing edited by hand in the deploy folder, each checked with the smoke of 10.18.
+- [ ] **A site in and a site out**: one `host add-site` and one `remove-site` on the live directory, each
+      without a restart and without touching the other sites.
+- [ ] **No error of the shared code** in the app's logs that a site alone would not have (the designs
+      guard, the plugins per model, a site's state, the directory); errors of a design's own code are that
+      design's.
+- [ ] **Known, not fixed** (10.16) has nothing left that a client could notice; each item left is written
+      down with why it may stay.
+- [ ] **Rollback rehearsed**: the previous image redeployed once (the console) and one site moved back to an
+      app of its own with `remove-site --process-env` (10.12), on a copy or a test site.

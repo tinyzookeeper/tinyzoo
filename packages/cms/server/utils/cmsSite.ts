@@ -454,11 +454,13 @@ const SITE_SETTINGS = [
   // A place of its own inside a shared bucket, and the site's plan: the largest upload and how much it may store in all.
   'storage.s3.prefix', 'storage.maxSizeMb', 'storage.maxBytes',
   'mail.from', 'mail.file.dir',
+  // The page cache (server/utils/cmsPageCache.ts): `false` takes the site out of it, `{ maxAge: <seconds> }` sets how long a page stays fresh.
+  'pageCache',
 ] as const
 /** The settings a directory row may hold, by path (`tinyzoo host add-site` reads them from a site's own environment). */
 export const cmsSiteSettingPaths: readonly string[] = SITE_SETTINGS
 /** Of those, the ones that keep the process's value when the site has none (not secrets, not places). */
-const SITE_SETTINGS_INHERITED = new Set<string>(['storage.driver', 'storage.s3.region', 'storage.s3.delivery', 'storage.maxSizeMb', 'storage.maxBytes', 'mail.from', 'mail.file.dir'])
+const SITE_SETTINGS_INHERITED = new Set<string>(['storage.driver', 'storage.s3.region', 'storage.s3.delivery', 'storage.maxSizeMb', 'storage.maxBytes', 'mail.from', 'mail.file.dir', 'pageCache'])
 
 function readPath(from: any, path: string): unknown {
   let at = from

@@ -25,7 +25,8 @@ export default defineEventHandler(async (event) => {
     const site = cmsSiteById(row.id)
     // Only what a loaded site already knows: looking never loads a site or opens a connection.
     const seen = site ? cmsPeekInSite(site, () => ({ migrations: cmsMigrationState(), connections: cmsSiteConnections(), model: loadedModel() })) : undefined
-    return { ...row, migrations: seen?.migrations ?? null, connections: seen?.connections ?? null, model: seen?.model ?? null }
+    // The page cache's counters since the process started, and what it keeps for the site now.
+    return { ...row, migrations: seen?.migrations ?? null, connections: seen?.connections ?? null, model: seen?.model ?? null, pageCache: cmsPageCacheStats(row.id) }
   })
   const memory = process.memoryUsage()
   return {

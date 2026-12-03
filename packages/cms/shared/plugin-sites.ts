@@ -54,16 +54,32 @@ export function pluginsConfigOn<T extends PluginsConfig>(config: T, on: readonly
 
 /**
  * The Nitro app as a server plugin of a plugin that is not in every model sees it: the hooks it
- * registers run only in the work of sites where `isOn()` is true. The rest is the app itself.
+ * registers are skipped only in the work of a site where `isOn()` is false. Work that belongs to
+ * no site (`inSite()` is false: the `close` hook when the server stops, a request no site answered)
+ * reaches the handler, which does its own per-site work (analytics' flush writes every site's
+ * buffer). A `hookOnce` is used up by the first call that reaches it, not by a site without the
+ * plugin. The rest is the app itself.
  */
-export function pluginNitroApp<T extends { hooks: any }>(nitroApp: T, isOn: () => boolean): T {
+export function pluginNitroApp<T extends { hooks: any }>(nitroApp: T, isOn: () => boolean, inSite: () => boolean = () => true): T {
+  const runs = () => !inSite() || isOn()
   const guard = (fn: (...args: any[]) => any) => function (this: unknown, ...args: any[]) {
-    if (!isOn()) return
+    if (!runs()) return
     return fn.apply(this, args)
+  }
+  const once = (target: any, name: string, fn: (...args: any[]) => any, rest: unknown[]) => {
+    let spent = false
+    const off: () => void = target.hook(name, function (this: unknown, ...args: any[]) {
+      if (spent || !runs()) return
+      spent = true
+      off?.()
+      return fn.apply(this, args)
+    }, ...rest)
+    return off
   }
   const hooks = new Proxy(nitroApp.hooks, {
     get(target, prop) {
-      if (prop === 'hook' || prop === 'hookOnce') return (name: string, fn: (...args: any[]) => any, ...rest: unknown[]) => target[prop](name, guard(fn), ...rest)
+      if (prop === 'hook') return (name: string, fn: (...args: any[]) => any, ...rest: unknown[]) => target.hook(name, guard(fn), ...rest)
+      if (prop === 'hookOnce') return (name: string, fn: (...args: any[]) => any, ...rest: unknown[]) => once(target, name, fn, rest)
       if (prop === 'addHooks') return (all: Record<string, (...args: any[]) => any>) => target.addHooks(Object.fromEntries(Object.entries(all).map(([k, f]) => [k, guard(f)])))
       // `beforeEach(fn)` / `afterEach(fn)` run around every hook call of the process: guarded like a hook.
       if (prop === 'beforeEach' || prop === 'afterEach') return (fn: (...args: any[]) => any) => target[prop](guard(fn))

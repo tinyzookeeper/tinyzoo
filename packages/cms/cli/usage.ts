@@ -224,6 +224,17 @@ export const CLI_COMMANDS: CliCommand[] = [
     ],
   },
   {
+    name: 'host context',
+    args: '<build folder>',
+    summary: '(experimental) a small deploy folder from a finished host build: only what the Dockerfile needs, big packs fetched from a bucket',
+    flags: [
+      ['--out <dir>', 'where the context goes (outside the build folder; an earlier context there is replaced)'],
+      ['--fetch-over <size>', 'packs of this size or more (50MB, 1GB) are uploaded to the build bucket and downloaded by the Dockerfile with a signed address'],
+      ['--s3 <PREFIX>', 'the environment variables of that bucket: <PREFIX>_ENDPOINT, _BUCKET, _REGION, _ACCESS_KEY_ID, _SECRET_ACCESS_KEY, _FORCE_PATH_STYLE (default TZ_BUILD_S3)'],
+      ['--hours <n>', 'how long the signed addresses are valid, 1 to 168 (default 24); after that make the context again'],
+    ],
+  },
+  {
     name: 'host add-site',
     summary: '(experimental) move a site that runs alone into a shared app: its row of the site directory, made from its environment, after the checks',
     flags: [

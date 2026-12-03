@@ -1,5 +1,6 @@
 /**
  * `tinyzoo host build <list.json> [--out <dir>] [--no-build] [--package-manager pnpm|npm]`
+ * `tinyzoo host context <build folder> --out <dir> [--fetch-over <size>] [--s3 <PREFIX>] [--hours <n>]` (cli/host-context.ts)
  * `tinyzoo host build --site [<site dir>] [--tinyzoo <version | file:spec>] [--out <dir>] [--no-build] [--package-manager pnpm|npm]`
  * (experimental, docs/enclosures-plan.md 5.6).
  *
@@ -38,6 +39,7 @@ export class HostError extends Error {
 export const HOST_USAGE = [
   'usage: tinyzoo host build <list.json> [--out <dir>] [--no-build] [--package-manager pnpm|npm]   (experimental)',
   '       tinyzoo host build --site [<site dir>] [--tinyzoo <version | file:spec>] [--out <dir>] [--no-build] [--package-manager pnpm|npm]',
+  '       tinyzoo host context <build folder> --out <dir> [--fetch-over <size>] [--s3 <PREFIX>] [--hours <n>]   (experimental)',
 ].join('\n')
 
 // ── the list ─────────────────────────────────────────────────────────────────
@@ -562,7 +564,8 @@ export function renderDockerfile(pm: HostPackageManager, registries: Record<stri
   const build = pm === 'pnpm' ? 'RUN pnpm exec nuxt build' : 'RUN npx nuxt build'
   return [
     '# Written by `tinyzoo host build` (experimental). Change the host list, not this file.',
-    '# The build context is this folder alone: the app, designs/, packs/ (every file: tarball of the list) and the lockfile.',
+    '# The build context is this folder alone: the app, packs/ (every file: tarball of the list) and the lockfile.',
+    '# designs/ is not in it (.dockerignore): host-designs.mjs makes it from the installed packages, as the build here did.',
     '# Registry tokens are build arguments of the first stage only (docker build --build-arg NAME): the final image has none.',
     'FROM node:24-slim AS build',
     'WORKDIR /app',
@@ -573,6 +576,8 @@ export function renderDockerfile(pm: HostPackageManager, registries: Record<stri
     `COPY package.json ${lock} .npmrc ./`,
     'COPY packs ./packs',
     install,
+    `COPY ${DESIGNS_SCRIPT} ./`,
+    `RUN node ${DESIGNS_SCRIPT}`,
     'COPY . .',
     build,
     '',
@@ -596,8 +601,39 @@ export function renderDockerfile(pm: HostPackageManager, registries: Record<stri
 }
 
 export const GITIGNORE = 'node_modules\n.nuxt\n.output\n.data\n.env*\n'
-// (`**/`: Docker matches a bare name at the context's root only, and a template's own folder has its own .env)
-export const DOCKERIGNORE = '**/node_modules\n**/.nuxt\n**/.output\n**/.data\n**/.env*\n**/.git\n'
+// (`**/`: Docker matches a bare name at the context's root only, and a template's own folder has its own .env.
+// `designs` is the root folder alone, on purpose: the designs are made again in the image, and a carried
+// template's folder under templates/ may have a folder of that name, which stays.)
+export const DOCKERIGNORE = '**/node_modules\n**/.nuxt\n**/.output\n**/.data\n**/.env*\n**/.git\ndesigns\n'
+
+/**
+ * The folder `designs/<id>` of a build is the design's installed package without its node_modules. The Docker
+ * build makes it again from the install instead of taking it from the context, which would carry every design
+ * twice (as the tarball in packs/ and unpacked). A plain script that needs nothing but Node, so it does not
+ * depend on the tinyzoo that is installed in the image.
+ */
+export const DESIGNS_SCRIPT = 'host-designs.mjs'
+
+export function renderDesignsScript(designs: Record<string, string>): string {
+  return [
+    '// Written by `tinyzoo host build` (experimental). Makes designs/<id> from the installed design packages,',
+    "// the way the build did: the package's real folder without any node_modules, links followed.",
+    "import { cpSync, realpathSync, rmSync } from 'node:fs'",
+    "import { join, relative, resolve } from 'node:path'",
+    '',
+    `const designs = ${JSON.stringify(designs, null, 2)}`,
+    '',
+    'const app = resolve(process.argv[2] ?? process.cwd())',
+    "rmSync(join(app, 'designs'), { recursive: true, force: true })",
+    'for (const [id, name] of Object.entries(designs)) {',
+    '  let from',
+    "  try { from = realpathSync(join(app, 'node_modules', name)) }",
+    '  catch { console.error(`design "${id}": ${name} is not installed in ${app}/node_modules`); process.exit(1) }',
+    "  cpSync(from, join(app, 'designs', id), { recursive: true, dereference: true, filter: (src) => !/(^|[\\\\/])node_modules([\\\\/]|$)/.test(relative(from, src)) })",
+    '}',
+    '',
+  ].join('\n')
+}
 
 // ── the lockfile: what was resolved ──────────────────────────────────────────
 
@@ -675,6 +711,10 @@ export function parseHostArgs(argv: string[]): HostBuildArgs {
 /** `tinyzoo host <build>`; returns the exit code. */
 export async function hostCommand(argv: string[], io: HostIo): Promise<number> {
   try {
+    if (argv[0] === 'context') {
+      await (await import('./host-context')).hostContext(argv.slice(1), io)
+      return 0
+    }
     if (argv[0] !== 'build') throw new HostError(HOST_USAGE, 2)
     const args = parseHostArgs(argv.slice(1))
     await (args.site !== undefined ? hostSite(args, io) : hostBuild(args, io))
@@ -868,6 +908,8 @@ export async function hostBuild(args: HostBuildArgs, io: HostIo): Promise<void> 
     // 3. the design's own folder, without its node_modules
     cpSync(found.dir, join(out, 'designs', d.id), { recursive: true, dereference: true, filter: (from) => !/(^|[\\/])node_modules([\\/]|$)/.test(relative(found.dir, from)) })
   }
+
+  writeFileSync(join(out, DESIGNS_SCRIPT), renderDesignsScript(Object.fromEntries(list.designs.map((d) => [d.id, designNames.get(d.id)!]))))
 
   // 3b. the templates (from a tinyzoo checkout), each a design that extends the template kit
   const templates = list.templates ? await templateInputs(list, listDir, out) : undefined

@@ -217,10 +217,14 @@ export function createCmsDb(url: string, schema: Record<string, unknown>, opts: 
       const client = Promise.resolve().then(() => {
         // A database that just failed: fail at once (503), without asking the cap for room.
         gate?.admit()
-        return opts.beforeConnect!(pool).catch((err) => { gate?.release(); throw err })
+        // From here the gate waits to be told what the try found: a throw before `settled` or
+        // `release` would keep the site at 503 until a restart, so every way out gives it back.
+        try { return opts.beforeConnect!(pool).catch((err) => { gate?.release(); throw err }) }
+        catch (err) { gate?.release(); throw err }
       }).then((room) => {
         let connecting: Promise<any>
         try { connecting = ((room.pool as any).cmsConnect as () => Promise<any>)() }
+        catch (err) { gate?.release(); throw err }
         finally { process.nextTick(room.taken) }
         if (!gate) return connecting
         return connecting.then((c) => { gate.settled(); return c }, async (err) => {

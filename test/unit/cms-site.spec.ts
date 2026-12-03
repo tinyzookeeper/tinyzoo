@@ -1,5 +1,5 @@
 import { AsyncResource } from 'node:async_hooks'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -410,6 +410,16 @@ describe('multi mode: the directory changes while the process runs', () => {
     expect(s.cmsSiteById('site-z')).not.toBeNull()
     expect(released.length).toBe(before)
     expect(s.runInCmsSite(s.cmsSiteById('site-b')!, () => first())).toBe(kept)
+  })
+
+  it('notices a file that was replaced by a rename (how host add-site and remove-site write it)', async () => {
+    const s = await load('multi', three())
+    expect(s.cmsSiteById('site-z')).toBeNull()
+    const temp = `${directoryFile}.${process.pid}.tmp`
+    writeFileSync(temp, JSON.stringify({ sites: [...three(), row('site-z')] }, null, 2) + '\n')
+    renameSync(temp, directoryFile)
+    await new Promise((r) => setTimeout(r, 550))
+    expect(s.cmsSiteById('site-z')).not.toBeNull()
   })
 
   it('tells the listeners which host names went to another site or were taken away, and only those', async () => {

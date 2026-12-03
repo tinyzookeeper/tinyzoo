@@ -1,10 +1,15 @@
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Client, PNG_1x1 } from '../helpers/api'
 import { AwsClient } from '../helpers/fakeS3'
 import { scratchDatabase, type SpawnedServer, startServer } from '../helpers/server'
 import { storageFromEnv } from '../../packages/cms/cli/transfer'
+import { DESIGNS_SCRIPT, renderDesignsScript, renderDockerfile } from '../../packages/cms/cli/host'
+import { hostContext } from '../../packages/cms/cli/host-context'
 
 /** Bytes that pass the upload's check for an MP4 ('ftyp' at offset 4). */
 const mp4Like = (a: Uint8Array) => { a.set(Buffer.from('ftyp'), 4); return a }
@@ -134,4 +139,66 @@ describe.skipIf(!endpoint)('MinIO, private bucket', () => {
     expect(cli.url('cli/a.png')).toBe(API + 'cli/a.png')
     expect(await head('cli/a.png')).toBe(200)
   })
+})
+
+// `tinyzoo host context --fetch-over` (cli/host-context.ts): a big pack goes to a private bucket under its
+// sha256, and the signed address the Dockerfile gets reads it back, from a client with no credentials.
+describe.skipIf(!endpoint)('MinIO, host context packs', () => {
+  const packsBucket = `tinyzoo-packs-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+  const aws = () => new AwsClient({ accessKeyId, secretAccessKey, region: 'us-east-1', service: 's3' })
+  const env = {
+    TZ_BUILD_S3_ENDPOINT: endpoint!, TZ_BUILD_S3_BUCKET: packsBucket, TZ_BUILD_S3_REGION: 'us-east-1',
+    TZ_BUILD_S3_ACCESS_KEY_ID: accessKeyId, TZ_BUILD_S3_SECRET_ACCESS_KEY: secretAccessKey, TZ_BUILD_S3_FORCE_PATH_STYLE: 'true',
+  }
+
+  beforeAll(async () => {
+    expect((await aws().fetch(`${endpoint}/${packsBucket}`, { method: 'PUT' })).status).toBe(200)
+  })
+
+  afterAll(async () => {
+    // Only the bucket this run made: its objects, then the bucket.
+    const listed = await (await aws().fetch(`${endpoint}/${packsBucket}?list-type=2`)).text()
+    for (const [, key] of listed.matchAll(/<Key>([^<]+)<\/Key>/g)) await aws().fetch(`${endpoint}/${packsBucket}/${key}`, { method: 'DELETE' })
+    await aws().fetch(`${endpoint}/${packsBucket}`, { method: 'DELETE' })
+  })
+
+  it('uploads a pack once under its sha256, and its signed address reads it without credentials', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'host-context-minio-'))
+    try {
+      // A 20 MB pack: one PUT, as a 130 MB one is.
+      const big = Buffer.alloc(20 * 1024 * 1024)
+      for (let i = 0; i < big.length; i += 4099) big[i] = i % 251
+      const sha = createHash('sha256').update(big).digest('hex')
+      const build = join(dir, 'build')
+      mkdirSync(join(build, 'packs'), { recursive: true })
+      const files: Record<string, string> = { 'package.json': '{}', 'pnpm-lock.yaml': '', '.npmrc': '', 'nuxt.config.ts': '', 'cms.config.ts': '', 'host-build.json': '{"built":true}', [DESIGNS_SCRIPT]: renderDesignsScript({ a: 'a' }) }
+      for (const [name, text] of Object.entries(files)) writeFileSync(join(build, name), text)
+      writeFileSync(join(build, 'Dockerfile'), renderDockerfile('pnpm', undefined))
+      writeFileSync(join(build, 'packs', 'big-1.0.0.tgz'), big)
+      writeFileSync(join(build, 'packs', 'small-1.0.0.tgz'), 'small')
+      const run = () => hostContext([build, '--out', join(dir, 'ctx'), '--fetch-over', '10MB', '--hours', '1'], { cwd: dir, env, log: () => {} })
+
+      const first = await run()
+      const key = `packs/${sha}/big-1.0.0.tgz`
+      expect(first.fetched).toMatchObject([{ file: 'big-1.0.0.tgz', key, uploaded: true }])
+      expect(first.files).toContain('packs/small-1.0.0.tgz')
+      expect(first.files).not.toContain('packs/big-1.0.0.tgz')
+      expect((await aws().fetch(`${endpoint}/${packsBucket}/${key}`, { method: 'HEAD' })).status).toBe(200)
+
+      // The address in the Dockerfile: valid for the hours asked, and nothing else reads the private object.
+      const docker = readFileSync(join(dir, 'ctx', 'Dockerfile'), 'utf8')
+      const url = /RUN node host-fetch\.mjs '([^']+)'/.exec(docker)![1]!
+      expect(new URL(url).searchParams.get('X-Amz-Expires')).toBe('3600')
+      expect((await fetch(`${endpoint}/${packsBucket}/${key}`)).status).toBe(403)
+      const got = Buffer.from(await (await fetch(url)).arrayBuffer())
+      expect(createHash('sha256').update(got).digest('hex')).toBe(sha)
+      // A forged signature is refused.
+      expect((await fetch(url.replace(/X-Amz-Signature=[0-9a-f]+/, `X-Amz-Signature=${'0'.repeat(64)}`))).status).toBe(403)
+
+      // Made again: the object is there, nothing is uploaded.
+      const second = await run()
+      expect(second.fetched).toMatchObject([{ key, uploaded: false }])
+    }
+    finally { rmSync(dir, { recursive: true, force: true }) }
+  }, 60_000)
 })

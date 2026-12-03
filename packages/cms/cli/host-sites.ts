@@ -23,7 +23,7 @@
  * The parts that decide (env ↔ row, the plan of a change, reading `tinyzoo status`) are pure
  * functions and unit tested (test/unit/host-sites.spec.ts).
  */
-import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseEnv } from 'node:util'
 import {
@@ -71,6 +71,48 @@ export function writeDirectoryFile(dir: DirectoryFile, rows: DirectoryRow[]): vo
   renameSync(temp, dir.file)
 }
 
+export interface LockOptions {
+  /** How long to wait for another run to finish (ms). */
+  waitMs?: number
+  /** A lock older than this is cleared even if its process looks alive (ms). */
+  staleMs?: number
+}
+
+function processIsGone(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return true
+  try { process.kill(pid, 0); return false }
+  catch (err) { return (err as NodeJS.ErrnoException).code === 'ESRCH' }
+}
+
+/**
+ * Hold `<file>.lock` while a run reads, checks and writes the directory, so two runs at once do
+ * not each write a copy that lacks the other's row. The lock holds the process id and the time;
+ * one whose process is gone, or which is older than `staleMs`, is cleared. Returns the release.
+ */
+export async function lockDirectoryFile(file: string, options: LockOptions = {}): Promise<() => void> {
+  const lock = `${file}.lock`
+  const waitMs = options.waitMs ?? 30_000
+  const staleMs = options.staleMs ?? 10 * 60_000
+  const started = Date.now()
+  for (;;) {
+    try {
+      const fd = openSync(lock, 'wx', 0o600)
+      try { writeFileSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() })) }
+      finally { closeSync(fd) }
+      return () => { rmSync(lock, { force: true }) }
+    }
+    catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+    }
+    let holder: { pid?: number; at?: number } = {}
+    try { holder = JSON.parse(readFileSync(lock, 'utf8')) } catch { /* being written, or gone: look again */ }
+    const stale = holder.pid !== undefined && (processIsGone(holder.pid) || Date.now() - Number(holder.at ?? 0) > staleMs)
+    if (stale) { rmSync(lock, { force: true }); continue }
+    if (Date.now() - started > waitMs) throw new HostSitesError(`${lock} is held by another run (process ${holder.pid ?? '?'}); wait for it, or delete the file if no run is going`)
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
+
 
 // ── the commands ─────────────────────────────────────────────────────────────
 
@@ -116,8 +158,25 @@ function directoryKeyFor(rows: DirectoryRow[], env: NodeJS.ProcessEnv): string |
   return key
 }
 
+const ADD_SITE_VALUED = ['--build', '--env', '--id', '--design', '--host', '--also-host', '--public-url', '--public']
+const ADD_SITE_SWITCHES = ['--allow-migrate', '--dry-run']
+const REMOVE_SITE_VALUED = ['--id', '--env-out', '--site', '--moved-to', '--process-env']
+const REMOVE_SITE_SWITCHES = ['--keep-row', '--force', '--skip-schema-check', '--dry-run']
+
+/** Run the whole read-check-write under the directory's lock (a dry run writes nothing, so takes none). */
+async function locked(flags: Flags, io: HostSitesIo, run: () => Promise<void>): Promise<void> {
+  if (flags.switches.has('--dry-run')) return run()
+  const release = await lockDirectoryFile(resolve(io.cwd, flags.positional[0]!))
+  try { await run() }
+  finally { release() }
+}
+
 export async function addSite(argv: string[], io: HostSitesIo): Promise<void> {
-  const flags = parseFlags(argv, ['--build', '--env', '--id', '--design', '--host', '--also-host', '--public-url', '--public'], ['--allow-migrate', '--dry-run'], ADD_SITE_USAGE)
+  const flags = parseFlags(argv, ADD_SITE_VALUED, ADD_SITE_SWITCHES, ADD_SITE_USAGE)
+  await locked(flags, io, () => addSiteUnlocked(flags, io))
+}
+
+async function addSiteUnlocked(flags: Flags, io: HostSitesIo): Promise<void> {
   const file = resolve(io.cwd, flags.positional[0]!)
   const build = one(flags, '--build')
   const envFile = one(flags, '--env')
@@ -152,7 +211,11 @@ export async function addSite(argv: string[], io: HostSitesIo): Promise<void> {
 }
 
 export async function removeSite(argv: string[], io: HostSitesIo): Promise<void> {
-  const flags = parseFlags(argv, ['--id', '--env-out', '--site', '--moved-to', '--process-env'], ['--keep-row', '--force', '--skip-schema-check', '--dry-run'], REMOVE_SITE_USAGE)
+  const flags = parseFlags(argv, REMOVE_SITE_VALUED, REMOVE_SITE_SWITCHES, REMOVE_SITE_USAGE)
+  await locked(flags, io, () => removeSiteUnlocked(flags, io))
+}
+
+async function removeSiteUnlocked(flags: Flags, io: HostSitesIo): Promise<void> {
   const file = resolve(io.cwd, flags.positional[0]!)
   const id = one(flags, '--id')
   if (!id) throw new HostSitesError(REMOVE_SITE_USAGE, 2)
