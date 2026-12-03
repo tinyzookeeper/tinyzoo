@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COPY_SKIP, DOCKERIGNORE, renderDockerfile, tokenVariable } from '../../packages/cms/cli/host'
+import { COPY_SKIP, DESIGNS_SCRIPT, DOCKERIGNORE, renderDockerfile, tokenVariable } from '../../packages/cms/cli/host'
 
 describe('renderDockerfile', () => {
   const pnpm = renderDockerfile('pnpm', { '@acme': 'https://gitlab.example.com/api/v4/packages/npm/' })
@@ -27,6 +27,14 @@ describe('renderDockerfile', () => {
     expect(run).toContain('CMD ["node", ".output/server/index.mjs"]')
   })
 
+  it('makes designs/ again from the install, before the rest of the context is copied', () => {
+    expect(build).toContain(`COPY ${DESIGNS_SCRIPT} ./`)
+    expect(build).toContain(`RUN node ${DESIGNS_SCRIPT}`)
+    expect(build.indexOf('pnpm install')).toBeLessThan(build.indexOf(`RUN node ${DESIGNS_SCRIPT}`))
+    expect(build.indexOf(`RUN node ${DESIGNS_SCRIPT}`)).toBeLessThan(build.indexOf('COPY . .'))
+    expect(build.indexOf('COPY . .')).toBeLessThan(build.indexOf('nuxt build'))
+  })
+
   it('uses npm ci with an npm lockfile', () => {
     const npm = renderDockerfile('npm', undefined)
     expect(npm).toContain('COPY package.json package-lock.json .npmrc ./')
@@ -39,6 +47,12 @@ describe('what stays out of the build context', () => {
   it('the .dockerignore matches secrets and folders at any depth (a template folder\'s .env too)', () => {
     const lines = DOCKERIGNORE.split('\n')
     for (const name of ['.env*', '.git', '.data', 'node_modules']) expect(lines, name).toContain(`**/${name}`)
+  })
+
+  it('leaves the root designs/ out (made again in the image) but not a folder of that name deeper down', () => {
+    const lines = DOCKERIGNORE.split('\n')
+    expect(lines).toContain('designs')
+    expect(lines).not.toContain('**/designs')
   })
 
   it('the template copy leaves out .env files and .git folders', () => {
