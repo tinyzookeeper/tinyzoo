@@ -1023,6 +1023,7 @@ export default {
     sheetHint: 'Was Sie tippen, erscheint sofort in der Vorschau.',
     design: 'Dieser Text gehört zum Design der Website und lässt sich hier nicht ändern.',
     designWhere: 'Ändern kann ihn, wer die Website gebaut hat (Teil {name}).',
+    notDrawn: 'Das Design dieser Seite zeigt diesen Teil nicht, auf der Website erscheint er nicht. Er bleibt im Formular.',
   },
   builderPending: {
     shared: 'Die Änderung gilt überall, wo das steht.',

@@ -1082,6 +1082,7 @@ export default {
     sheetHint: 'Co napíšete, se hned ukáže v náhledu.',
     design: 'Tento text je součástí designu webu, tady ho změnit nejde.',
     designWhere: 'Změní ho ten, kdo web vytvořil (část {name}).',
+    notDrawn: 'Tuhle část design stránky nekreslí, na webu se neukáže. Ve formuláři zůstává.',
   },
   builderPending: {
     shared: 'Změna se projeví všude, kde se to zobrazuje.',

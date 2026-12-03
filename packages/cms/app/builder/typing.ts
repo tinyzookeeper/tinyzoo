@@ -27,7 +27,7 @@ import { nextTick } from 'vue'
 import { cmsBuilderFieldValue, cmsTextClip, cmsTextOf, type CmsBuilderPath, type CmsBuilderToAdmin } from '../../shared/builder'
 import { cmsMatchOffset } from '../../shared/builder-match'
 import { cmsValueAt } from '../../shared/builder-values'
-import { cmsBuilderDraft, cmsBuilderHold, cmsBuilderPending } from './state'
+import { cmsBuilderDraft, cmsBuilderHold, cmsBuilderPending, cmsBuilderRefreshed } from './state'
 
 /** A text being typed: the element (or text node), its twin, the field and what was last sent. */
 interface Typing {
@@ -101,14 +101,10 @@ let following = false
 function followFieldChanges() {
   if (following) return
   following = true
-  // After the page had its chance to draw the change (the refetch the change starts).
-  const follow = () => { if (cmsBuilderHold.count === 0) followByHand() }
-  const later = () => {
-    setTimeout(follow, 250)
-    setTimeout(follow, 900)
-  }
-  cmsBuilderDraft.listeners.add(later)
-  cmsBuilderPending.listeners.add(later)
+  // After the page had its chance to draw the change: once the refetch the change starts is drawn.
+  cmsBuilderRefreshed.add(() => {
+    void nextTick(() => { if (cmsBuilderHold.count === 0 && byHand.length) followByHand() })
+  })
 }
 
 let current: Typing | null = null

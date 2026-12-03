@@ -12,7 +12,7 @@
 // A site that renders from something else can listen too: the message is
 // { type: 'cms:preview', entity, id, locale, data } with the form's values.
 import { cmsBuilderNames, isCmsBuilderToPage, type CmsBuilderToAdmin } from '../../shared/builder'
-import { cmsBuilderDraft, cmsBuilderHold, cmsBuilderOn, cmsBuilderWords } from '../builder/state'
+import { cmsBuilderDraft, cmsBuilderHold, cmsBuilderOn, cmsBuilderRefreshed, cmsBuilderWords } from '../builder/state'
 import { installPreviewFetch } from '../builder/fetch'
 
 export default defineNuxtPlugin((nuxtApp) => {
@@ -54,11 +54,14 @@ export default defineNuxtPlugin((nuxtApp) => {
       return
     }
     clearTimeout(timer)
-    timer = setTimeout(() => { refreshNuxtData() }, 30)
+    timer = setTimeout(() => { void refresh() }, 30)
+  })
+  const refresh = () => refreshNuxtData().finally(() => {
+    for (const listener of [...cmsBuilderRefreshed]) listener()
   })
   cmsBuilderHold.refresh = () => {
     clearTimeout(timer)
-    return refreshNuxtData()
+    return refresh()
   }
   // The admin cannot tell when this listener exists (the frame's load event can come first).
   window.parent.postMessage({ type: 'cms:builder:ready' } satisfies CmsBuilderToAdmin, location.origin)

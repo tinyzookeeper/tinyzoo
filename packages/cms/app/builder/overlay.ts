@@ -1868,12 +1868,45 @@ function componentNameOf(el: Element): string {
 type Inst = { type: unknown; subTree: unknown }
 
 let sayTimer: ReturnType<typeof setTimeout> | undefined
-/** Where the note about the design's own text stands (the element it is about). */
+/** Where the note about the design's own text stands (the element it is about), or a place in the view. */
 let sayAt: HTMLElement | null = null
+let sayPoint: { x: number; y: number } | null = null
 function closeSay() {
   clearTimeout(sayTimer)
   sayAt = null
+  sayPoint = null
   if (ui) ui.say.hidden = true
+}
+
+/** Show the note with its words, at an element or a place in the view, for a few seconds. */
+function showSay(text: string, where: string, at: HTMLElement | { x: number; y: number }) {
+  if (!ui) return
+  ui.sayText.textContent = text
+  ui.sayWhere.textContent = where
+  ui.sayWhere.hidden = !where
+  if (at instanceof HTMLElement) sayAt = at
+  else sayPoint = at
+  ui.say.hidden = false
+  schedule()
+  clearTimeout(sayTimer)
+  sayTimer = setTimeout(() => { closeSay(); schedule() }, 5000)
+}
+
+/**
+ * A block selected in the admin (a copy just made, one just added) that the page does not draw: the design
+ * shows only some of the page's blocks (its first, a heading). Said at the top of the view, so the toolbar
+ * going away is not the only sign.
+ */
+let notDrawnTimer: ReturnType<typeof setTimeout> | undefined
+function sayIfNotDrawn(path: CmsBuilderPath) {
+  clearTimeout(notDrawnTimer)
+  // After the page drew the change the selection comes with.
+  notDrawnTimer = setTimeout(() => {
+    if (!samePath(path, selected) || !words?.notDrawn) return
+    nodes = scan()
+    if (nodeAt(path)) return
+    showSay(words.notDrawn, '', { x: innerWidth / 2, y: 72 * k() })
+  }, 1800)
 }
 
 /**
@@ -1892,18 +1925,18 @@ function designNote(target: Node, x: number, y: number) {
   const el = (under ? under.node.parentElement : start) as HTMLElement | null
   if (!el) return
   const name = componentNameOf(el)
-  ui.sayText.textContent = words.design
-  ui.sayWhere.textContent = name && words.designWhere ? words.designWhere.replace('{name}', name) : ''
-  ui.sayWhere.hidden = !ui.sayWhere.textContent
-  sayAt = el
-  ui.say.hidden = false
-  schedule()
-  sayTimer = setTimeout(() => { closeSay(); schedule() }, 5000)
+  showSay(words.design, name && words.designWhere ? words.designWhere.replace('{name}', name) : '', el)
 }
 
 /** The note about the design's own text, under the element it is about (or above it, when there is no room). */
 function drawSay(host: DOMRect, sticky: number) {
   if (!ui || ui.say.hidden) return
+  if (sayPoint) {
+    const width = ui.say.offsetWidth * k()
+    ui.say.style.left = `${Math.max(8 * k(), Math.min(sayPoint.x - width / 2, innerWidth - width - 8 * k())) - host.left}px`
+    ui.say.style.top = `${sayPoint.y - host.top}px`
+    return
+  }
   if (!sayAt?.isConnected) return closeSay()
   const r = sayAt.getBoundingClientRect()
   const h = ui.say.offsetHeight * k()
@@ -2816,6 +2849,7 @@ export function handleCmsBuilderMessage(message: CmsBuilderToPage) {
     hintTarget = null
     if (hint?.kind === 'field') setHint(null)
     scrollToSelected = message.scroll && message.id !== null
+    if (path) sayIfNotDrawn(path)
     // Picked in the admin while a sheet covers the frame: the block follows into the room above it.
     if (path && !scrollToSelected && inset > 0) coverCheck = 'pick'
   }

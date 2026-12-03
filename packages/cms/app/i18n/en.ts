@@ -1025,6 +1025,7 @@ export default {
     sheetHint: 'What you type shows in the preview at once.',
     design: 'This text is part of the website’s design and cannot be changed here.',
     designWhere: 'Whoever built the website can change it (part {name}).',
+    notDrawn: 'This page’s design does not draw this part, so it will not show on the website. It is kept in the form.',
   },
   builderPending: {
     shared: 'The change shows everywhere this appears.',
