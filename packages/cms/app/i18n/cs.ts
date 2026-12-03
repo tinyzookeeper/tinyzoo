@@ -852,6 +852,7 @@ export default {
   blocks: {
     add: 'Přidat blok',
     insertHere: 'Vložit blok sem',
+    addBelow: 'Přidat blok pod',
     pickerTitle: 'Přidat blok',
     search: 'Hledat bloky…',
     noMatch: 'Žádný blok neodpovídá.',
@@ -1068,7 +1069,7 @@ export default {
   builderSources: {
     title: 'Obsah odjinud',
     fromCollection: 'Tato sekce ukazuje záznamy ze sekce {name}.',
-    fromGlobal: 'Tato sekce ukazuje obsah z nastavení {name}.',
+    fromGlobal: 'Tato sekce ukazuje obsah z „{name}“.',
     nothingNow: 'Teď se nezobrazuje žádný záznam.',
     notOneByOne: 'Jednotlivé záznamy tu nejdou vybrat.',
     add: 'Přidat záznam',

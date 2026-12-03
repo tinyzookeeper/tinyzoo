@@ -75,7 +75,8 @@ import {
 } from '../../shared/builder-sources'
 import { cmsValueAt, cmsValueIndex, type CmsValueIndex, type CmsValuePath } from '../../shared/builder-values'
 import { cmsSourceChanges, cmsSourceRecords, cmsSourcesLoadedBy, loadCmsSources } from './sources'
-import { cmsBuilderBlocks, cmsBuilderDraft, cmsBuilderHold, cmsBuilderInstances, cmsBuilderMarkers, cmsBuilderPending, cmsBuilderTry } from './state'
+import { nextTick } from 'vue'
+import { cmsBuilderBlocks, cmsBuilderDraft, cmsBuilderHold, cmsBuilderInstances, cmsBuilderMarkers, cmsBuilderPending, cmsBuilderRefreshed, cmsBuilderTry } from './state'
 import { endTyping, setupTyping, startTyping, typingEl } from './typing'
 import { cmsVueRoot, markOwnBlocks, setOwnBlockTypes } from './own-blocks'
 import {
@@ -1922,14 +1923,23 @@ function designNote(target: Node, x: number, y: number) {
   if (!ui || !words?.design) return
   const start = target instanceof Element ? target : target.parentElement
   if (!start || start.closest('[data-cms-typing]')) return
-  // Only a text or a picture the click was on: empty room around them says nothing.
+  // Only a text or a picture the click was on: empty room around them says nothing. Beside a short text in
+  // its own element (a heading as wide as its column) counts as on it: that is where people click.
   const under = textNodeAt(start, x, y)
   const img = start instanceof HTMLImageElement || start instanceof SVGElement ? start : null
-  if (!under && !img) return
+  const own = !under && !img && hasOwnLine(start) ? start : null
+  if (!under && !img && !own) return
   const el = (under ? under.node.parentElement : start) as HTMLElement | null
   if (!el) return
   const name = componentNameOf(el)
   showSay(words.design, name && words.designWhere ? words.designWhere.replace('{name}', name) : '', el)
+}
+
+/** An element with a text of its own (not only in its children), a few lines high at most: a heading, a label, a link. */
+function hasOwnLine(el: Element): boolean {
+  if (el === document.body || el === document.documentElement) return false
+  if (![...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && !!n.textContent?.trim())) return false
+  return el.getBoundingClientRect().height <= 160
 }
 
 /** The note about the design's own text, under the element it is about (or above it, when there is no room). */
@@ -2742,6 +2752,12 @@ function start() {
   ;(window as unknown as { __cmsBuilderPageTexts?: typeof pageTextsCoverage }).__cmsBuilderPageTexts = pageTextsCoverage
   cmsSourceChanges.listeners.add(schedule)
   cmsBuilderDraft.listeners.add(landed)
+  // The note that the page does not draw the selected block goes once the page draws it (its fields filled in).
+  cmsBuilderRefreshed.add(() => void nextTick(() => {
+    if (!sayPoint || !selected) return
+    nodes = scan()
+    if (nodeAt(selected)) { closeSay(); schedule() }
+  }))
   window.addEventListener('pointerdown', notePress, true)
   ui.root.addEventListener('click', (e) => guardTools(e as MouseEvent), true)
   window.addEventListener('mousedown', onMouseDown, true)

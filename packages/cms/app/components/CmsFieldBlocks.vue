@@ -542,6 +542,8 @@ function menu(index: number): DropdownMenuItem[][] {
       { label: t('blocks.moveUp'), icon: 'i-lucide-arrow-up', disabled: index === 0, onSelect: () => move(index, -1) },
       { label: t('blocks.moveDown'), icon: 'i-lucide-arrow-down', disabled: index === blocks.value.length - 1, onSelect: () => move(index, 1) },
       ...(isLocked(blocks.value[index]) || full.value ? [] : [{ label: t('blocks.duplicate'), icon: 'i-lucide-copy', onSelect: () => duplicate(index) }]),
+      // The gap between two rows adds there too, but it shows only on hover: people look for adding in this menu.
+      ...(full.value ? [] : [{ label: t('blocks.addBelow'), icon: 'i-lucide-plus', onSelect: () => openPicker(index + 1) }]),
     ],
     [{ label: t('blocks.remove'), icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => remove(index) }],
   ]

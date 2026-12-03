@@ -11,6 +11,7 @@
 //
 // A site that renders from something else can listen too: the message is
 // { type: 'cms:preview', entity, id, locale, data } with the form's values.
+import { nextTick } from 'vue'
 import { cmsBuilderNames, isCmsBuilderToPage, type CmsBuilderToAdmin } from '../../shared/builder'
 import { cmsBuilderDraft, cmsBuilderHold, cmsBuilderOn, cmsBuilderRefreshed, cmsBuilderWords } from '../builder/state'
 import { installPreviewFetch } from '../builder/fetch'
@@ -58,6 +59,11 @@ export default defineNuxtPlugin((nuxtApp) => {
   })
   const refresh = () => refreshNuxtData().finally(() => {
     for (const listener of [...cmsBuilderRefreshed]) listener()
+    // A design that sets up new elements when a page has finished (a scroll reveal that keeps a section
+    // hidden until it has seen it) is told so after the preview drew the form's changes: a section added,
+    // copied or brought back by an undo would stay hidden otherwise. Outside a navigation nothing else
+    // waits for this hook.
+    void nextTick(() => nuxtApp.callHook('page:finish'))
   })
   cmsBuilderHold.refresh = () => {
     clearTimeout(timer)

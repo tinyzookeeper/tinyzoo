@@ -852,6 +852,7 @@ export default {
   blocks: {
     add: 'Block hinzufügen',
     insertHere: 'Hier einen Block einfügen',
+    addBelow: 'Block darunter hinzufügen',
     pickerTitle: 'Block hinzufügen',
     search: 'Blöcke suchen…',
     noMatch: 'Kein passender Block.',
