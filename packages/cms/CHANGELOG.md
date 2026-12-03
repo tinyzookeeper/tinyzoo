@@ -1,5 +1,19 @@
 # tinyzoo
 
+## 1.19.0
+
+### Minor Changes
+
+- Experimental, shared apps: a new `tinyzoo host context` command makes a small deploy folder from a finished shared-app build, and with `--fetch-over` keeps big design packages out of the upload (they are fetched from a bucket during the Docker build). The Dockerfile that `tinyzoo host build` writes now makes `designs/` from the installed packages instead of carrying it in the build folder, so the folder you upload is much smaller; rebuild the list to get it.
+- Experimental, shared apps: pages that anonymous visitors ask for are kept for a few seconds per site (Nitro's own cache, in memory), so a busy site no longer slows the others. A page shows an edit at once: a save, or any write through the admin API, makes that site's kept pages stale. Visitors with a sign-in or any cookie other than the consent cookie and common measuring cookies, a query such as `?preview`, and the admin and the API are never served from it. Each page answer carries `x-tinyzoo-cache: hit`, `miss` or `bypass`, and `/api/health/sites` counts them per site. A site opts out with `config.pageCache: false` in its row, the whole app with `NUXT_CMS_PAGE_CACHE=off`; a site alone is unchanged unless `NUXT_CMS_PAGE_CACHE=on`. A page that sets a cookie on every visit is not kept.
+
+### Patch Changes
+
+- In a shared app, a page whose design failed to load in the browser (a network blip, or a new deploy that replaced the old files) no longer stays broken until it is reloaded by hand: the failed load is forgotten and the page reloads itself once.
+- In a shared app, a site whose database was found down can no longer stay at 503 until a restart because of an unexpected error while it was being asked whether the database is back.
+- Adding or removing sites of a shared app at the same moment no longer loses one of the writes: `tinyzoo host add-site` and `remove-site` now take a lock file beside the site directory while they work.
+- In a shared app whose sites do not all have the same plugins, a plugin's work when the server stops (for example the analytics counts written on shutdown) is no longer skipped, and a one-time hook is no longer used up by a site without the plugin.
+
 ## 1.18.3
 
 ### Patch Changes
