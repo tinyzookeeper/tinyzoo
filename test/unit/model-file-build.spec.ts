@@ -33,17 +33,18 @@ async function build({ withFile, dev }: { withFile: boolean; dev: boolean }) {
     defaults: object
     setup: (options: Record<string, unknown>, nuxt: unknown) => Promise<void>
   }
-  const hooks = new Map<string, (arg: any) => void>()
+  // Every hook the module adds, by name and in order, as Nuxt calls them.
+  const hooks = new Map<string, ((arg: any) => void)[]>()
   const watch: string[] = []
   const nuxt = {
     options: { rootDir, dev, watch, alias: {}, runtimeConfig: { public: {} } },
-    hook: (name: string, fn: (arg: any) => void) => { hooks.set(name, fn) },
+    hook: (name: string, fn: (arg: any) => void) => { hooks.set(name, [...(hooks.get(name) ?? []), fn]) },
   }
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try { await mod.setup({ ...mod.defaults }, nuxt) }
   finally { warn.mockRestore() }
   const nitro: any = {}
-  hooks.get('nitro:config')!(nitro)
+  for (const fn of hooks.get('nitro:config') ?? []) fn(nitro)
   return { rootDir, nitro, watch }
 }
 

@@ -148,15 +148,16 @@ describe('the cron of the scheduled tasks', () => {
   /** Runs the module's setup and its `nitro:config` hook; returns the scheduled tasks Nitro is given. */
   async function tasks(options: Record<string, unknown> = {}) {
     const mod = (await import(/* @vite-ignore */ join(root, 'packages/cms/module'))).default as any
-    let nitroConfig: ((nitro: any) => void) | undefined
+    // Every `nitro:config` hook the module adds, in order, as Nuxt calls them.
+    const nitroConfig: ((nitro: any) => void)[] = []
     const nuxt = {
       options: { rootDir: '/nonexistent-tinyzoo-site', alias: {}, runtimeConfig: { public: {} } },
-      hook: (name: string, fn: (nitro: any) => void) => { if (name === 'nitro:config') nitroConfig = fn },
+      hook: (name: string, fn: (nitro: any) => void) => { if (name === 'nitro:config') nitroConfig.push(fn) },
     }
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try { await mod.setup({ ...mod.defaults, ...options }, nuxt) } finally { warn.mockRestore() }
     const nitro: any = {}
-    nitroConfig!(nitro)
+    for (const fn of nitroConfig) fn(nitro)
     return Object.fromEntries(Object.entries(nitro.scheduledTasks as Record<string, string[]>).map(([cron, names]) => [names.join(','), cron]))
   }
 
