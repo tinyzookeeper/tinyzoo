@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { MeWorkspace, OverviewResponse, SiteSummary } from '#keeper/types/keeper'
+import { appLabel, appMemory, appSitesLine, groupByApp, namesLine } from '#keeper/sharedApp'
 
 // Every workspace: each site of every workspace I work in, grouped by workspace, trouble first.
 // Workspaces with nothing to say fold into one line. The landing page for anyone in several
@@ -33,10 +34,11 @@ function troubles(s: SiteSummary): string[] {
   if (s.statusError) out.push('status unreadable')
   if (s.traffic?.drop) out.push('visitors dropped')
   if (s.errors24h > 0) out.push(`${s.errors24h} server error${s.errors24h === 1 ? '' : 's'}`)
-  // A site in a shared app: the restart and the memory are the app's.
-  const whose = s.app ? 'its shared app ' : ''
-  if (s.restarts24h > 0) out.push(`${whose}restarted without a deploy${s.restarts24h > 1 ? ` (${s.restarts24h}×)` : ''}`)
-  else if (s.memory?.percent != null && s.memory.percent >= 80) out.push(`${s.app ? 'its shared app’s ' : ''}memory at ${s.memory.percent} %`)
+  // A site in a shared app: its restarts and memory are the app's, said once above the list.
+  if (!s.app) {
+    if (s.restarts24h > 0) out.push(`restarted without a deploy${s.restarts24h > 1 ? ` (${s.restarts24h}×)` : ''}`)
+    else if (s.memory?.percent != null && s.memory.percent >= 80) out.push(`memory at ${s.memory.percent} %`)
+  }
   if (s.outdated) out.push(`runs tinyzoo ${s.version}`)
   return out
 }
@@ -70,6 +72,40 @@ const greeting = computed(() => {
   return first ? `${part}, ${first}` : part
 })
 const down = computed(() => sites.value.filter((s) => s.state === 'down'))
+
+// ── shared apps: an outage, restart or memory near the limit is one row for the app, naming its sites ──
+const cap = (t: string) => `${t[0]!.toUpperCase()}${t.slice(1)}`
+interface AppNeed { app: string; site: SiteSummary; title: string; detail: string; tone: 'error' | 'warning' | 'neutral' }
+const appNeeds = computed<AppNeed[]>(() => {
+  const out: AppNeed[] = []
+  const appSites = (list: SiteSummary[]) => `${appSitesLine(list.length, list[0]!.app?.sites ?? null)}: ${namesLine(list.map((x) => x.name))}`
+  const inApps = sites.value.filter((s) => s.app)
+  for (const g of groupByApp(inApps.filter((s) => s.state === 'down'), (s) => s.app?.id)) {
+    if (!g.app) continue
+    const s = g.items[0]!
+    out.push({ app: g.app, site: s, tone: 'error', title: `${cap(appLabel(g.app))} is down`, detail: `For ${duration(s.stateSince ?? s.lastCheckAt ?? '', null, now.value)} · ${appSites(g.items)}` })
+  }
+  const restarted = new Set<string>()
+  for (const g of groupByApp(inApps.filter((s) => s.restarts24h > 0), (s) => s.app?.id, 1)) {
+    const s = g.items[0]!
+    restarted.add(g.app!)
+    const n = Math.max(...g.items.map((x) => x.restarts24h))
+    out.push({ app: g.app!, site: s, tone: 'warning', title: `${cap(appLabel(g.app!))} restarted ${n === 1 ? 'once' : `${n} times`} without a deploy`, detail: `In the last 24 hours${s.lastRestart?.hint ? `; before the last one, its ${s.lastRestart.hint}` : ''} · ${appSites(g.items)}` })
+  }
+  for (const g of groupByApp(inApps.filter((s) => !restarted.has(s.app!.id)), (s) => s.app?.id, 1)) {
+    const m = appMemory(g.items.map((x) => x.memory))
+    if (m?.percent == null || m.percent < 80) continue
+    const s = g.items.find((x) => x.memory === m) ?? g.items[0]!
+    out.push({ app: g.app!, site: s, tone: 'neutral', title: `${cap(appLabel(g.app!))}: memory at ${m.percent} % of its limit`, detail: `The host stops the app, with all its sites, when it goes over · ${appSites(g.items)}` })
+  }
+  const rank = { error: 0, warning: 1, neutral: 2 }
+  return out.sort((a, b) => rank[a.tone] - rank[b.tone])
+})
+// Every site that is down runs in one shared app: the app is down, not each site.
+const downApp = computed(() => {
+  const app = down.value[0]?.app?.id
+  return down.value.length > 1 && app && down.value.every((s) => s.app?.id === app) ? app : null
+})
 const summary = computed(() => {
   const n = sites.value.length
   const w = workspaces.value.length
@@ -89,6 +125,14 @@ const downBanner = computed(() => {
   const d = down.value
   if (!d.length) return null
   const first = d[0]!
+  if (downApp.value) {
+    return {
+      title: `${cap(appLabel(downApp.value))} is down`,
+      text: `${namesLine(d.map((s) => s.name))} run in it and none of them answers, for ${duration(first.stateSince ?? first.lastCheckAt ?? '', null, now.value)}. Keeper checks them every minute.`,
+      seed: first.id,
+      to: siteLink(first),
+    }
+  }
   if (d.length === 1) {
     return {
       title: `${first.name} is down`,
@@ -141,6 +185,21 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
     </div>
 
     <div v-else class="mt-8 flex flex-col gap-4">
+      <!-- Shared apps: what belongs to the app (an outage, a restart, its memory), once. -->
+      <section v-if="appNeeds.length" aria-labelledby="shared-apps">
+        <h2 id="shared-apps" class="k-label mb-2 flex items-center gap-2">Shared apps <span class="k-count">{{ appNeeds.length }}</span></h2>
+        <ul class="k-card divide-y divide-(--ui-border-muted)">
+          <li v-for="n in appNeeds" :key="`${n.app}-${n.title}`" class="relative flex items-center gap-3 px-4 py-3">
+            <SiteAnimal :id="n.site.id" :state="n.site.state" :logo="n.site.logo" size="sm" />
+            <div class="min-w-0 flex-1">
+              <NuxtLink :to="siteLink(n.site)" class="block truncate text-sm font-medium after:absolute after:inset-0" :class="n.tone === 'error' ? 'text-error' : 'text-highlighted'">{{ n.title }}</NuxtLink>
+              <p class="truncate text-xs text-muted">{{ n.detail }}</p>
+            </div>
+            <UButton :to="siteLink(n.site)" label="Look" color="neutral" variant="outline" size="sm" class="relative shrink-0 max-sm:hidden" />
+          </li>
+        </ul>
+      </section>
+
       <template v-for="g in [...loud, ...(quietOpen ? quiet : [])]" :key="g.ws.id">
         <section class="k-card overflow-hidden">
           <NuxtLink :to="`/w/${g.ws.slug}/t/all`" class="flex items-center gap-3 border-b border-(--ui-border-muted) bg-(--ui-bg-muted) px-4 py-2.5 hover:bg-elevated">
@@ -165,6 +224,7 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
                 <p class="truncate text-xs text-muted">
                   <span :class="s.state === 'down' ? 'font-medium text-error' : troubles(s).length ? 'text-warning' : ''">{{ stateLine(s) }}</span>
                   <template v-if="teamsOf(g.ws) > 1"> · {{ s.team.name }}</template>
+                  <template v-if="s.app && !s.app.id.startsWith('process:')"> · in <span class="font-mono">{{ s.app.id }}</span></template>
                   · <span class="font-mono">{{ hostOf(s.url) }}</span>
                 </p>
               </div>
