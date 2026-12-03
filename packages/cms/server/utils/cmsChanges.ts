@@ -276,6 +276,8 @@ export async function reportChange(event: any, r: ReportChange): Promise<void> {
 
 /** Clear what this instance derived from content the change touched. */
 export function applyChangeLocally(change: Pick<CmsChange, 'entity'>): void {
+  // Any change can show on any page (a menu, the site's settings): the site's kept pages are stale.
+  cmsPageCacheBump()
   const { reg } = useCms()
   // A change that came from another instance too: it may have scheduled something.
   forgetScheduledWork()

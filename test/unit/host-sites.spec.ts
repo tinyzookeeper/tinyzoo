@@ -103,6 +103,20 @@ describe('envFromRow', () => {
   })
 })
 
+describe('the page cache setting', () => {
+  it('goes into the row from NUXT_CMS_PAGE_CACHE and back, and the shared app\'s own limits are named as not carried', () => {
+    const original = env({ NUXT_CMS_PAGE_CACHE: 'false', NUXT_CMS_PAGE_CACHE_MB: '32' })
+    const made = rowFromEnv({ env: original, id: 'alpha', design: 'alpha' })
+    expect(made.row.config?.pageCache).toBe(false)
+    expect(made.notCarried).toContain('NUXT_CMS_PAGE_CACHE_MB')
+    expect(made.notCarried).not.toContain('NUXT_CMS_PAGE_CACHE')
+    expect(parseEnv(envFromRow(made.row))).toMatchObject({ NUXT_CMS_PAGE_CACHE: 'false' })
+    // A row that sets its own time comes back as the variable that holds it for a site alone.
+    const timed = { ...made.row, config: { ...(made.row.config ?? {}), pageCache: { maxAge: 30 } } }
+    expect(parseEnv(envFromRow(timed))).toMatchObject({ NUXT_CMS_PAGE_CACHE_MAX_AGE: '30' })
+  })
+})
+
 describe('secrets in the row', () => {
   const { row } = rowFromEnv({ env: env({ NUXT_CMS_WEBHOOKS_SECRET: 'hook-secret' }), id: 'alpha', design: 'alpha' })
   const KEY = 'the-directory-key-of-the-shared-app-0123456789'

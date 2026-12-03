@@ -659,6 +659,13 @@ export {}
       status: { token: options.status?.token || '' },
       // NUXT_CMS_MCP_ENABLED=false turns the MCP server (/api/mcp) and the access tokens off.
       mcp: { enabled: options.mcp === false ? false : options.mcp?.enabled !== false },
+      // The page cache of a shared app (server/utils/cmsPageCache.ts). '' = on in a shared app, off for a site alone
+      // (NUXT_CMS_PAGE_CACHE: false/off = off everywhere, true/on = on for a site alone too). Memory caps in MB for the
+      // whole process and for one site, and how many seconds a page stays fresh (a site's row may set its own).
+      pageCache: '',
+      pageCacheMb: 64,
+      pageCacheSiteMb: 16,
+      pageCacheMaxAge: 10,
       content: {
         // Empty so NUXT_CMS_CONTENT_TOKEN can bind at runtime; '' = open API.
         token: options.content?.token || '',
@@ -677,8 +684,31 @@ export {}
     // cms.admin.logo files (server/plugins/cms-logo-check.ts). A build never carries it.
     if (nuxt.options.dev) (nuxt.options.runtimeConfig.cms as Record<string, unknown>).devPublicDir = resolve(nuxt.options.rootDir, nuxt.options.dir?.public || 'public')
     setupAiRobots(nuxt)
+    setupPageCache(nuxt)
   },
 })
+
+/**
+ * The page cache (server/utils/cmsPageCache.ts) works by standing in front of Nuxt's page renderer.
+ * Nitro registers `options.renderer` as its `/**` handler; here it is replaced by a small module
+ * that wraps the original one. A production build only: `nuxt dev` renders every request, as an
+ * editor expects. The renderer's own path reaches the module as text, in a virtual module.
+ */
+function setupPageCache(nuxt: Nuxt): void {
+  const id = '#tinyzoo/page-renderer.mjs'
+  nuxt.hook('nitro:config', (nitro) => {
+    if (nuxt.options.dev || !nitro.renderer || nitro.preset === 'nitro-prerender') return
+    const original = nitro.renderer
+    nitro.virtual = nitro.virtual || {}
+    nitro.virtual[id] = () => [
+      `import original from ${JSON.stringify(original)}`,
+      `import { cmsPageCacheRenderer } from ${JSON.stringify(join(layerDir, 'server/utils/cmsPageCache'))}`,
+      `export default cmsPageCacheRenderer(original)`,
+      ``,
+    ].join('\n')
+    nitro.renderer = id
+  })
+}
 
 /** A robots.txt route of the app's own (older starters had one), which answers instead of @nuxtjs/robots. */
 function ownRobotsTxtRoute(nuxt: Nuxt): string | null {
