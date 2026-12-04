@@ -36,6 +36,13 @@ async function until<T>(read: () => Promise<T>, ok: (v: T) => boolean, timeoutMs
     await new Promise((r) => setTimeout(r, 50))
   }
 }
+/** Waits until at least `seconds` have passed since midnight in the playground's time zone. */
+async function clearOfMidnight(seconds: number) {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date())
+  const part = (t: string) => Number(parts.find((x) => x.type === t)!.value)
+  const since = part('hour') * 3600 + part('minute') * 60 + part('second')
+  if (since < seconds) await new Promise((r) => setTimeout(r, (seconds - since + 1) * 1000))
+}
 const events = () => db.query('select path, consent_id from analytics_events order by id').then((r) => r.rows)
 const log = () => db.query('select * from consent_log order by id').then((r) => r.rows)
 
@@ -140,13 +147,15 @@ describe('analytics in consent mode', () => {
 
   it('reports among visitors who agreed: their share, unique visitors over the period, new and returning, how often', async () => {
     // Today: three visits. One by a consenting visitor first seen ten days ago, one by a new
-    // consenting visitor (two visits), one by someone who did not agree.
+    // consenting visitor (two visits), one by someone who did not agree. All within the last
+    // eight seconds, and never across the site's midnight, or "today" would miss some of them.
+    await clearOfMidnight(10)
     await db.query(`insert into analytics_events (at, path, visitor, session, consent_id, view, is_entry, source) values
       (now() - interval '10 days', '/', 'h0', 's0', 'old-consent-id-aaaaaaa', 'x0', true, 'Direct'),
-      (now() - interval '2 minutes', '/', 'h1', 's1', 'old-consent-id-aaaaaaa', 'x1', true, 'Google'),
-      (now() - interval '90 seconds', '/', 'h2', 's2', 'new-consent-id-bbbbbbb', 'x2', true, 'Direct'),
-      (now() - interval '60 seconds', '/', 'h2', 's3', 'new-consent-id-bbbbbbb', 'x3', true, 'Direct'),
-      (now() - interval '30 seconds', '/', 'h3', 's4', null, 'x4', true, 'Direct')`)
+      (now() - interval '8 seconds', '/', 'h1', 's1', 'old-consent-id-aaaaaaa', 'x1', true, 'Google'),
+      (now() - interval '6 seconds', '/', 'h2', 's2', 'new-consent-id-bbbbbbb', 'x2', true, 'Direct'),
+      (now() - interval '4 seconds', '/', 'h2', 's3', 'new-consent-id-bbbbbbb', 'x3', true, 'Direct'),
+      (now() - interval '2 seconds', '/', 'h3', 's4', null, 'x4', true, 'Direct')`)
     const { body, status } = await editor.get('/api/cms/_p/analytics/stats?period=today')
     expect(status).toBe(200)
     expect(body.mode).toBe('consent')

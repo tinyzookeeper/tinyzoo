@@ -249,7 +249,7 @@ const labelClass = 'block text-sm font-medium text-highlighted'
           <ul class="grid gap-x-4 gap-y-1 sm:grid-cols-2">
             <li v-for="f in moreFields" :key="f.key" class="min-w-0">
               <UCheckbox
-                :model-value="isMore(f.key)" :label="fieldName(f)" :disabled="readOnly || (moreFull && !isMore(f.key))"
+                :id="`${base}-more-${f.key}`" :model-value="isMore(f.key)" :label="fieldName(f)" :disabled="readOnly || (moreFull && !isMore(f.key))"
                 :ui="{ root: 'pointer-coarse:min-h-11 items-center', label: 'truncate' }" @update:model-value="(on: boolean | 'indeterminate') => toggleMore(f.key, on)"
               />
             </li>
