@@ -15,7 +15,7 @@ import { emailPictureOf } from '../../cloud/shared/templates'
 const LANGS: MailLang[] = ['cs', 'en', 'de']
 const SITE_URL = 'https://kmin.example'
 const LINK = `${SITE_URL}/admin/reset/abc123`
-const LOGO = `${SITE_URL}/api/cms/_brand/full-email.png?v=1`
+const LOGO = `${SITE_URL}/api/cms/_brand/full-email.jpg?v=1`
 
 function ctx(lang: MailLang, o: { site?: string; colour?: string; logo?: boolean } = {}): SiteMailContext {
   const site = o.site ?? 'Bistro Kmín'
@@ -267,7 +267,7 @@ describe('the account e-mails', () => {
 
   it('“your website is live” shows the template’s picture, the steps, the admin button and the website’s link', () => {
     const [, , [, m]] = accountMails('cs')
-    expect(m.html).toContain('<img src="https://account.tinyzoo.dev/templates/restaurant/talir-email.png" width="486" alt="Náhled webu Bistro Kmín"')
+    expect(m.html).toContain('<img src="https://account.tinyzoo.dev/templates/restaurant/talir-email.jpg" width="486" alt="Náhled webu Bistro Kmín"')
     expect(m.html).toContain('href="https://kmin.tinyzoo.site/api/cms/_auth/account/start?next=/admin"')
     expect(m.text).toContain('1. Přepište ukázkové texty a nahrajte vlastní fotky.')
     expect(m.text).toContain('Otevřít administraci: https://kmin.tinyzoo.site/api/cms/_auth/account/start?next=/admin')
@@ -275,9 +275,9 @@ describe('the account e-mails', () => {
   })
 
   it('the picture of a look, or of the first look when the site names none', () => {
-    expect(emailPictureOf('restaurant', 'talir')).toBe('/templates/restaurant/talir-email.png')
-    expect(emailPictureOf('restaurant', null)).toMatch(/^\/templates\/restaurant\/[\w-]+-email\.png$/)
-    expect(emailPictureOf('basic', null)).toBe('/templates/basic/basic-email.png')
+    expect(emailPictureOf('restaurant', 'talir')).toBe('/templates/restaurant/talir-email.jpg')
+    expect(emailPictureOf('restaurant', null)).toMatch(/^\/templates\/restaurant\/[\w-]+-email\.jpg$/)
+    expect(emailPictureOf('basic', null)).toBe('/templates/basic/basic-email.jpg')
     expect(emailPictureOf('nothing', null)).toBeNull()
   })
 })
@@ -288,7 +288,7 @@ describe('what mail apps need', () => {
     ...(['cs', 'en'] as const).flatMap((l) => accountMails(l).map(([k, m]) => [`account ${k}`, m.html] as const)),
   ]
 
-  it('a viewport, light colours only, 560 px at most, a hidden preheader, no web fonts, PNG pictures with alt texts', () => {
+  it('a viewport, light colours only, 560 px at most, a hidden preheader, no web fonts, PNG or JPEG pictures with alt texts', () => {
     for (const [kind, html] of every()) {
       expect(html, kind).toContain('<meta name="viewport" content="width=device-width,initial-scale=1">')
       expect(html, kind).toContain('<meta name="color-scheme" content="light">')
@@ -298,7 +298,7 @@ describe('what mail apps need', () => {
       expect(html, kind).toContain('font-family:Manrope,Inter,-apple-system,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif')
       for (const img of html.match(/<img [^>]+>/g) ?? []) {
         expect(img, kind).toMatch(/ alt="[^"]*"/)
-        expect(img, kind).toMatch(/src="[^"]+\.png(\?[^"]*)?"/)
+        expect(img, kind).toMatch(/src="[^"]+\.(png|jpg)(\?[^"]*)?"/)
       }
     }
   })

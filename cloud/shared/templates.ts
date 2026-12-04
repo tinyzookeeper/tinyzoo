@@ -366,7 +366,7 @@ export type PictureKind = 'card' | 'thumb' | 'top' | 'tall'
 export const pictureOf = (template: string, lookId: string | null | undefined, kind: PictureKind): string => `/templates/${template}/${lookId || template}-${kind}.webp`
 
 /**
- * The picture the "your website is live" e-mail shows (cloud/public/templates/<template>/<look>-email.png,
+ * The picture the "your website is live" e-mail shows (cloud/public/templates/<template>/<look>-email.jpg,
  * the card as PNG: mail apps do not all show WebP). The template's first look when the look is
  * unknown; null for an unknown template.
  */
@@ -374,7 +374,7 @@ export function emailPictureOf(templateId: string | null | undefined, lookId: st
   const template = templateById(templateId)
   if (!template) return null
   const look = lookOf(template, lookId)
-  return `/templates/${template.id}/${look ? look.id : template.id}-email.png`
+  return `/templates/${template.id}/${look ? look.id : template.id}-email.jpg`
 }
 
 /** The first look of a template, or the template itself when it has none: what its pictures are named after. */

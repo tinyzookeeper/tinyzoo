@@ -7,7 +7,7 @@
 // (packages/cms/server/mail/layout.ts): a cream band with the logo and one animal per e-mail,
 // the charcoal button. The pictures are PNG at twice their size, served by this app
 // (public/email/*.png, made from app/assets/brand/logo/logo-primary.svg and
-// site/public/animals/*.svg; the website's preview is public/templates/<template>/<look>-email.png).
+// site/public/animals/*.svg; the website's preview is public/templates/<template>/<look>-email.jpg).
 import { fromWithName, hostOf, MAIL_COLORS, renderMail, type MailBlock, type MailBrand, type MailLetter } from '../../../packages/cms/server/mail/layout'
 
 export type AccountLang = 'cs' | 'en'

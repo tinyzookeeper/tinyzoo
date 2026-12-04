@@ -20,8 +20,8 @@
 //   <id>/<look>-top.webp       1440 × 900, the first screen with the site's name left out: the
 //                              "name your site" step writes the typed name there
 //   <id>/<look>-tall.webp      900 × 1350, the top of the home page, for the look step
-//   <id>/<look>-email.png      800 × 500, the card as PNG (256 colours): the "your website is
-//                              live" e-mail shows it (mail apps do not all show WebP)
+//   <id>/<look>-email.jpg      800 × 500, the card as JPEG: the "your website is live"
+//                              e-mail shows it (mail apps do not all show WebP)
 // It also measures where and how the site writes its name (the wordmark: place, size, colour,
 // typeface) and copies the typeface's files to public/templates/fonts/, so the typed name can be
 // set in it. Every site is a process of its app in multi-tenant mode (the hosted templates' ones
@@ -77,8 +77,8 @@ const write = (data) => {
 }
 
 const webp = (input, width, height, file, quality) => sharp(input).resize(width, height, { fit: 'cover', position: 'top' }).webp({ quality, effort: 6 }).toFile(file)
-/** The e-mail's picture of a look: its card as a 256-colour PNG (about 100 kB). */
-const emailPng = (input, file) => sharp(input).resize(800, 500, { fit: 'cover', position: 'top' }).png({ palette: true, colors: 256, quality: 90, dither: 0.6, compressionLevel: 9 }).toFile(file)
+/** The e-mail's picture of a look: its card as JPEG (about 50 kB; every mail app shows JPEG). */
+const emailJpg = (input, file) => sharp(input).resize(800, 500, { fit: 'cover', position: 'top' }).flatten({ background: '#ffffff' }).jpeg({ quality: 80, mozjpeg: true }).toFile(file)
 
 /** --email: the e-mail pictures of the built templates' looks, from the cards already there. */
 async function emailPictures() {
@@ -87,7 +87,7 @@ async function emailPictures() {
     const dir = join(out, template)
     if (!existsSync(dir)) continue
     for (const f of readdirSync(dir).filter((x) => x.endsWith('-card.webp'))) {
-      await emailPng(join(dir, f), join(dir, f.replace('-card.webp', '-email.png')))
+      await emailJpg(join(dir, f), join(dir, f.replace('-card.webp', '-email.jpg')))
       n++
     }
   }
@@ -294,7 +294,7 @@ async function fromRealSites() {
         const first = await page.screenshot({ type: 'png' })
         await webp(first, 800, 500, join(out, template, `${id}-card.webp`), 82)
         await webp(first, 240, 150, join(out, template, `${id}-thumb.webp`), 76)
-        await emailPng(first, join(out, template, `${id}-email.png`))
+        await emailJpg(first, join(out, template, `${id}-email.jpg`))
         const tall = await page.screenshot({ type: 'png', fullPage: true, clip: { x: 0, y: 0, width: 1440, height: 2160 } })
         await webp(tall, 900, 1350, join(out, template, `${id}-tall.webp`), 80)
 
