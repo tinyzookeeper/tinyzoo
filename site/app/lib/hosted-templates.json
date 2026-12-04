@@ -38,21 +38,6 @@
   },
   "templates": [
     {
-      "id": "basic",
-      "field": "general",
-      "name": {
-        "cs": "Základní web",
-        "en": "Basic website",
-        "de": "Einfache Website"
-      },
-      "description": {
-        "cs": "Web s úvodní stránkou, dalšími stránkami, aktualitami a kontaktem.",
-        "en": "A website with a home page, extra pages, news and contact details.",
-        "de": "Eine Website mit Startseite, weiteren Seiten, Neuigkeiten und Kontaktdaten."
-      },
-      "looks": 0
-    },
-    {
       "id": "individual",
       "field": "personal",
       "name": {
