@@ -1,10 +1,5 @@
 {
   "fields": {
-    "general": {
-      "cs": "Univerzální",
-      "en": "General",
-      "de": "Allgemein"
-    },
     "personal": {
       "cs": "Osobní a tvůrčí",
       "en": "Personal and creative",
