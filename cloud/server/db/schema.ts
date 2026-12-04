@@ -39,6 +39,23 @@ export const emailTokens = pgTable('email_tokens', {
 }, (t) => [uniqueIndex('email_tokens_hash_unique').on(t.tokenHash), index('email_tokens_user_idx').on(t.userId, t.kind)])
 
 /**
+ * The invitations of the invite-only start (NUXT_SIGNUP=invite): a link that lets one person make an
+ * account. Only the SHA-256 of the link's secret is stored. It names an address (then the account must
+ * use it) or anybody; it works once, until it expires, unless it was revoked.
+ */
+export const invitations = pgTable('invitations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tokenHash: text('token_hash').notNull(),
+  email: text('email'),
+  note: text('note'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  expiresAt: ts('expires_at').notNull(),
+  usedAt: ts('used_at'),
+  usedBy: uuid('used_by').references(() => users.id, { onDelete: 'set null' }),
+  revokedAt: ts('revoked_at'),
+}, (t) => [uniqueIndex('invitations_token_hash_unique').on(t.tokenHash), index('invitations_used_by_idx').on(t.usedBy)])
+
+/**
  * A website someone made. `waiting`: its owner has yet to confirm their e-mail. `creating`:
  * the steps are running (or wait to be picked up after a restart). `ready`, `failed` (a step
  * failed; "Try again" resumes from it), `removing`, `removed` (kept as a record; its address is free again).

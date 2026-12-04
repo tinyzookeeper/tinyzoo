@@ -12,6 +12,7 @@ import { sharedBuildVersion } from '../../hosting/shared'
 // newer tinyzoo than the template runs on, an address that is taken.
 export default defineEventHandler(async (event) => {
   const me = await requireUser(event)
+  await requireMaySiteInInviteMode(me)
   if (tooManyAttempts(`import:${me.id}`, 12, 60 * 60_000)) throw fail(429, 'tooMany', 'Too many attempts, try again later')
   if (hostingDriverName() !== 'shared') throw fail(409, 'import.unavailable', 'Websites cannot be moved in here')
   const query = getQuery(event)

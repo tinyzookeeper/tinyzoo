@@ -52,10 +52,14 @@ const gets = computed(() => [
           <h1 class="z-display z-rise z-rise-1 text-[2.5rem] leading-[1.04] text-balance text-highlighted sm:text-6xl lg:text-[4.25rem]">{{ t('home.title') }}</h1>
           <p class="z-moment-text z-rise z-rise-2 mt-5 max-w-xl text-lg leading-relaxed text-pretty">{{ t('home.lead') }}</p>
           <div class="z-rise z-rise-3 mt-8 flex flex-wrap items-center gap-3">
-            <UButton to="/new" :label="t('home.cta')" size="xl" trailing-icon="i-lucide-arrow-right" class="px-5" data-cta />
-            <UButton to="/login" :label="t('home.signIn')" size="xl" color="neutral" variant="ghost" />
+            <template v-if="account.canSignUp">
+              <UButton to="/new" :label="t('home.cta')" size="xl" trailing-icon="i-lucide-arrow-right" class="px-5" data-cta />
+              <UButton to="/login" :label="t('home.signIn')" size="xl" color="neutral" variant="ghost" />
+            </template>
+            <!-- By invitation (or closed): the way in is signing in, not a wizard that ends without an account. -->
+            <UButton v-else to="/login" :label="t('home.inviteCta')" size="xl" trailing-icon="i-lucide-arrow-right" class="px-5" data-cta />
           </div>
-          <p class="z-moment-text z-rise z-rise-4 mt-4 text-sm">{{ t('home.note', { max: account.sites.max }) }}</p>
+          <p class="z-moment-text z-rise z-rise-4 mt-4 text-sm">{{ account.canSignUp ? t('home.note', { max: account.sites.max }) : t('home.inviteNote') }}</p>
         </div>
         <div class="z-rise z-rise-2 mx-auto w-full max-w-md lg:max-w-none">
           <MiniSite :name="demo.name" :address="`${demo.slug}${account.siteHost}`" :peekers="peekers" :template="demo.template" :look="demo.look" data-demo :data-demo-look="demo.look ?? demo.template" />
@@ -102,7 +106,8 @@ const gets = computed(() => [
     <section class="mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6">
       <ZBanner :title="t('home.endTitle')" :text="t('home.endText')" animal="lion">
         <template #actions>
-          <UButton to="/new" :label="t('home.cta')" size="lg" trailing-icon="i-lucide-arrow-right" />
+          <UButton v-if="account.canSignUp" to="/new" :label="t('home.cta')" size="lg" trailing-icon="i-lucide-arrow-right" />
+          <UButton v-else to="/login" :label="t('home.inviteCta')" size="lg" trailing-icon="i-lucide-arrow-right" />
         </template>
       </ZBanner>
     </section>

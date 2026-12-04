@@ -7,11 +7,32 @@ const t = useT()
 const errorText = useErrorText()
 const { locale } = useLocale()
 const { account, user, refresh } = useAccount()
-const { fromSite, go, site, loadSite, withNext } = useReturn()
+const route = useRoute()
+// Where sign-up is by invitation (NUXT_SIGNUP=invite) the link of the invitation is the way in:
+// its secret is checked here, and sent along with the form. A new person goes on to the templates.
+const inviteToken = computed(() => (typeof route.query.invite === 'string' ? route.query.invite.slice(0, 200) : ''))
+const byInvite = computed(() => account.value.signupMode === 'invite')
+const { fromSite, go, site, loadSite, withNext } = useReturn(byInvite.value && inviteToken.value ? '/new' : '/sites')
 useHead({ title: () => t('signup.title') })
 await loadSite()
 
-const form = reactive({ name: '', email: '', password: '' })
+type InviteState = 'none' | 'ok' | 'invalid' | 'used' | 'expired'
+const invite = reactive<{ state: InviteState; email: string | null }>({ state: 'none', email: null })
+if (byInvite.value && inviteToken.value && !user.value) {
+  const fetcher = import.meta.server ? useRequestFetch() : $fetch
+  try {
+    const res = await fetcher<{ ok: true; email: string | null }>('/api/invitations/check', { query: { token: inviteToken.value } })
+    invite.state = 'ok'
+    invite.email = res.email
+  }
+  catch (err: any) {
+    const code = String(err?.data?.data?.code ?? '')
+    invite.state = code === 'invite.used' ? 'used' : code === 'invite.expired' ? 'expired' : 'invalid'
+  }
+}
+const INVITE_WORDS = { none: 'signup.inviteMissing', ok: 'signup.inviteMissing', invalid: 'signup.inviteInvalid', used: 'signup.inviteUsed', expired: 'signup.inviteExpired' } as const
+
+const form = reactive({ name: '', email: invite.email ?? '', password: '' })
 const busy = ref(false)
 const error = ref('')
 // Signed in and not confirmed yet (just made, or the page was opened again): the waiting step.
@@ -22,7 +43,7 @@ async function submit() {
   busy.value = true
   error.value = ''
   try {
-    await $fetch('/api/auth/signup', { method: 'POST', body: { name: form.name.trim(), email: form.email.trim(), password: form.password, locale: locale.value } })
+    await $fetch('/api/auth/signup', { method: 'POST', body: { name: form.name.trim(), email: form.email.trim(), password: form.password, locale: locale.value, ...(byInvite.value && inviteToken.value ? { invite: inviteToken.value } : {}) } })
     await refresh()
     // Nowhere to go back to: the account's own pages work without the confirmation.
     if (!fromSite.value) await go()
@@ -72,7 +93,17 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer) })
       <UButton :label="t('signup.continue')" block size="lg" class="mt-6" :loading="busy" trailing-icon="i-lucide-arrow-right" data-continue @click="proceed" />
     </template>
 
-    <template v-else-if="!account.canSignUp">
+    <!-- By invitation, and this visit has none that works. -->
+    <template v-else-if="byInvite && invite.state !== 'ok'">
+      <div class="text-center" data-signup-invite-only :data-invite-state="invite.state">
+        <ZAnimal name="chick" class="mx-auto mb-5 h-20 w-auto" />
+        <h1 class="z-display text-[1.75rem] leading-tight text-highlighted">{{ t('signup.inviteOnlyTitle') }}</h1>
+        <p class="z-moment-text mt-1 text-[0.9375rem] text-pretty">{{ t(INVITE_WORDS[invite.state]) }}</p>
+      </div>
+      <UButton :to="withNext('/login')" :label="t('nav.signIn')" block size="lg" variant="outline" color="neutral" class="mt-8" />
+    </template>
+
+    <template v-else-if="account.signupMode === 'closed'">
       <div class="text-center" data-signup-closed>
         <ZAnimal name="chick" class="mx-auto mb-5 h-20 w-auto" />
         <h1 class="z-display text-[1.75rem] leading-tight text-highlighted">{{ t('signup.closedTitle') }}</h1>
@@ -85,14 +116,15 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer) })
       <div class="mb-8 text-center">
         <ZAnimal name="chick" class="mx-auto mb-5 h-20 w-auto" />
         <h1 class="z-display text-[1.75rem] leading-tight text-highlighted">{{ t('signup.title') }}</h1>
-        <p class="z-moment-text mt-1 text-[0.9375rem] text-pretty">{{ site ? t('signup.leadSite', { name: site.name }) : t('signup.lead') }}</p>
+        <p class="z-moment-text mt-1 text-[0.9375rem] text-pretty">{{ site ? t('signup.leadSite', { name: site.name }) : byInvite ? t('signup.leadInvite') : t('signup.lead') }}</p>
       </div>
       <form method="post" class="flex flex-col gap-4" @submit.prevent="submit">
         <UFormField :label="t('auth.name')" name="name">
           <UInput v-model="form.name" size="lg" autocomplete="name" maxlength="100" required autofocus class="w-full" data-field-name />
         </UFormField>
         <UFormField :label="t('auth.email')" name="email">
-          <UInput v-model="form.email" type="email" size="lg" autocomplete="username" required class="w-full" data-field-email />
+          <UInput v-model="form.email" type="email" size="lg" autocomplete="username" required :readonly="!!invite.email" class="w-full" data-field-email />
+          <template v-if="invite.email" #help>{{ t('signup.inviteEmail') }}</template>
         </UFormField>
         <UFormField :label="t('auth.password')" name="password" :help="t('auth.passwordHelp')">
           <UInput v-model="form.password" type="password" size="lg" autocomplete="new-password" minlength="10" maxlength="200" required class="w-full" data-field-password />
