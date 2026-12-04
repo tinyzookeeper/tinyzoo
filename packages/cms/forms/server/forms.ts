@@ -85,7 +85,10 @@ export function submissionSubject(locale: string, who: string, form: string, sit
   const lang = locale.split('-')[0]
   const head = lang === 'cs' ? 'Nová zpráva' : lang === 'de' ? 'Neue Nachricht' : 'New message'
   const from = lang === 'cs' ? 'od' : lang === 'de' ? 'von' : 'from'
-  return `${head}${who ? ` ${from} ${who}` : ''}: ${form}${site ? ` · ${site}` : ''}`
+  // Built from parts: a template literal nested inside a placeholder stops Nitro auto-imports.
+  const by = who ? ' ' + from + ' ' + who : ''
+  const where = site ? ' · ' + site : ''
+  return head + by + ': ' + form + where
 }
 
 /** The email about a new submission: every field, and a link to it in the admin. */
