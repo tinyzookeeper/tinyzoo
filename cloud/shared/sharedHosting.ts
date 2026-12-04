@@ -175,10 +175,23 @@ export interface SharedSiteConfig {
   auth: { setupToken: string; account?: SharedSiteAccount }
   status: { token: string }
   /** `maxSizeMb`, `maxBytes`: the site's plan (shared/plans.ts): the largest upload, and everything it may store. */
-  storage: { driver: 'local'; local: { dir: string }; maxSizeMb?: number; maxBytes?: number }
+  storage: ({ driver: 'local'; local: { dir: string } } | { driver: 's3'; s3: SharedSiteS3 }) & { maxSizeMb?: number; maxBytes?: number }
   mail?: { file: { dir: string } }
+  /** `notifyTo`: where the messages of the site's contact forms are sent (the pilot's owner). Only the enclosure driver writes it. */
+  forms?: { notifyTo: string }
   /** The site's own content types (experimental): its plan's limits. Only with CLOUD_CUSTOM_TYPES=on, and only in the one app. */
   customTypes?: SiteCustomTypes
+}
+
+/** A site's place in an S3 bucket: its own prefix inside a bucket many sites share. Nothing of it is inherited from the process. */
+export interface SharedSiteS3 {
+  endpoint: string
+  region: string
+  bucket: string
+  accessKeyId: string
+  secretAccessKey: string
+  prefix: string
+  delivery: 'proxy'
 }
 
 /** How many content types of its own a site may make, and how many fields each may have (shared/plans.ts). */

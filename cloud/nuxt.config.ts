@@ -47,8 +47,12 @@ export default defineNuxtConfig({
     operatorToken: '',
     // NUXT_MIGRATIONS_DIR: a folder of SQL migrations to use instead of the bundled ones.
     migrationsDir: '',
-    // NUXT_SIGNUP: 'closed' turns new accounts away (signing in keeps working); empty or 'open': anybody may sign up.
+    // NUXT_SIGNUP: 'closed' turns new accounts away (signing in keeps working); 'invite': only with an
+    // invitation link the operator made (server/utils/invitations.ts); empty or 'open': anybody may sign up.
     signup: '',
+    // NUXT_OPERATOR_EMAILS: the e-mail addresses (comma-separated) of the accounts that run the platform:
+    // they make the invitations on /invitations, and may make websites in invite mode. A confirmed address only.
+    operatorEmails: '',
     // NUXT_MAX_SITES_PER_USER
     maxSitesPerUser: 3,
     // NUXT_REQUIRE_VERIFIED_EMAIL: 'true' | 'false'; empty = false in development, true in production.
@@ -61,7 +65,7 @@ export default defineNuxtConfig({
     // A minute, and never longer; the checks set a shorter time (shared/account.ts).
     accountCodeTtlSeconds: '',
     hosting: {
-      // NUXT_HOSTING_DRIVER: local | shared | pushbase, or none (no website is made: the account service alone)
+      // NUXT_HOSTING_DRIVER: local | shared | pushbase | enclosure, or none (no website is made: the account service alone)
       driver: 'local',
       local: {
         // NUXT_HOSTING_LOCAL_PORT_FROM / _TO: one port per website.
@@ -101,6 +105,33 @@ export default defineNuxtConfig({
         // NUXT_HOSTING_SHARED_DIRECTORY_KEY: encrypts every secret in the site directory (32+ characters).
         // Needed for `postgres`; with `file` it is optional, and without it the file holds them in plain text.
         directoryKey: '',
+      },
+      // The enclosure driver (NUXT_HOSTING_DRIVER=enclosure): a pilot website is made inside a shared app that
+      // already runs elsewhere (the one app, on Pushbase); the cloud starts no process (server/hosting/enclosure.ts).
+      enclosure: {
+        // NUXT_HOSTING_ENCLOSURE_ID: the shared app's id, the `template` column of its rows and the app's
+        // NUXT_CMS_TENANCY_TEMPLATE. Only the templates of the app with this id are served (default templates).
+        id: 'templates',
+        // NUXT_HOSTING_ENCLOSURE_DATABASE_URL: a Postgres user that may create databases and roles (a Pushbase admin link).
+        // The sites' databases and the site directory (the table tenant_sites) live on this server, not in the cloud's own.
+        databaseUrl: '',
+        // NUXT_HOSTING_ENCLOSURE_DATABASE_PREFIX: what the sites' databases and users are called before the site's id (default tzh).
+        databasePrefix: '',
+        // NUXT_HOSTING_ENCLOSURE_PUBLIC_URL: the pattern of the sites' addresses, with {slug} in the host
+        // (https://{slug}.tinyzoo.site; http://{slug}.localhost:4590 locally). Without it no site is started.
+        publicUrl: '',
+        // NUXT_HOSTING_ENCLOSURE_INTERNAL_URL: the pattern the cloud itself reaches a site at. Default: the public one.
+        internalUrl: '',
+        // NUXT_HOSTING_ENCLOSURE_STORAGE: s3 (default when the bucket below is set) or local.
+        storage: '',
+        // NUXT_HOSTING_ENCLOSURE_DATA_DIR: with local storage, the folder of the sites' uploads (<dir>/<site id>/uploads);
+        // the shared app must then run on this machine. Default: <cloud>/.data/enclosure.
+        dataDir: '',
+        // NUXT_HOSTING_ENCLOSURE_ROOT: the repository's root (the templates' seeds run from it). Default: found from the working directory.
+        root: '',
+        // NUXT_HOSTING_ENCLOSURE_S3_*: the one bucket every site has a prefix of its own in (the names a Pushbase storage
+        // link with the key NUXT_HOSTING_ENCLOSURE_S3 gives).
+        s3: { endpoint: '', bucket: '', region: '', accessKeyId: '', secretAccessKey: '', forcePathStyle: '' },
       },
       // NUXT_HOSTING_DOMAIN_TARGET: where a customer's own domain must lead before it is used: a host name
       // (the target of a CNAME) and/or IP addresses, separated by commas.

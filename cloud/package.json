@@ -24,6 +24,7 @@
     "@iconify-json/lucide": "^1.2.114",
     "@nuxt/fonts": "1.2.0",
     "@nuxt/ui": "^4.0.0",
+    "aws4fetch": "^1.0.20",
     "drizzle-orm": "^0.45.4",
     "nodemailer": "^10.6.0",
     "nuxt": "^4.6.4",

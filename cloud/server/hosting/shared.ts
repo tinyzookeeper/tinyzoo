@@ -85,7 +85,7 @@ interface AppFile { port: number; pid: number | null; startedAt: string | null; 
 interface SiteFile { database: string; role: string; createdAt: string }
 
 /** The repository's root: the nearest folder upwards with a pnpm-workspace.yaml. */
-function findRoot(from: string): string {
+export function findRoot(from: string): string {
   let dir = resolve(from)
   for (;;) {
     if (existsSync(join(dir, 'pnpm-workspace.yaml'))) return dir
@@ -524,11 +524,11 @@ async function dropDatabase(name: string): Promise<void> {
 // ── the driver ──────────────────────────────────────────────────────────────────
 
 /** What the cloud keeps about a site besides its secrets, and the directory row says: its state, its domains, its plan. */
-interface Kept { state: SharedSiteState; movedTo: string | null; plan: string; dataRemoved: boolean; domains: SharedSiteDomains }
-const NOTHING_KEPT: Kept = { state: 'active', movedTo: null, plan: '', dataRemoved: false, domains: { main: null, others: [] } }
+export interface Kept { state: SharedSiteState; movedTo: string | null; plan: string; dataRemoved: boolean; domains: SharedSiteDomains }
+export const NOTHING_KEPT: Kept = { state: 'active', movedTo: null, plan: '', dataRemoved: false, domains: { main: null, others: [] } }
 
 /** That, for several sites at once, from the cloud's own database (`sites` and `site_domains`). */
-async function keptOf(siteIds: string[]): Promise<Map<string, Kept>> {
+export async function keptOf(siteIds: string[]): Promise<Map<string, Kept>> {
   const out = new Map<string, Kept>()
   if (!siteIds.length) return out
   const db = useDb()

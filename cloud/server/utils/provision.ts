@@ -7,6 +7,7 @@ import { lookOf, templateById, type LookDef, type TemplateDef } from '#shared/te
 import { exportState, normalizeExport, type SiteFile } from '#shared/transfer'
 import type { SiteRow } from '../db/schema'
 import { HostingError, hostingDriverName, useHosting } from '../hosting'
+import { enclosureRoot } from '../hosting/enclosure'
 import { sharedRoot } from '../hosting/shared'
 
 // Making a website, start to finish. A small state machine kept in sites.steps (shared/steps.ts):
@@ -181,9 +182,10 @@ async function notifyReady(site: SiteRow): Promise<void> {
 
 // ── content: the template's seed ────────────────────────────────────────────────
 
-/** The repository's root: the nearest folder upwards with a pnpm-workspace.yaml (or NUXT_HOSTING_LOCAL_ROOT; the shared driver has its own setting). */
+/** The repository's root: the nearest folder upwards with a pnpm-workspace.yaml (or NUXT_HOSTING_LOCAL_ROOT; the shared and the enclosure drivers have their own settings). */
 function repoRoot(driver: string): string {
   if (driver === 'shared') return sharedRoot()
+  if (driver === 'enclosure') return enclosureRoot()
   const configured = String((useRuntimeConfig().hosting as any)?.local?.root || '')
   if (configured) return resolve(configured)
   let dir = resolve(process.cwd())

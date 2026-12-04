@@ -127,6 +127,18 @@ Its environment: `DATABASE_URL` (a database of its own; the app migrates it when
 
 A website that runs by itself is connected in three steps: its owner signs in here, adds it under *Connect a website* (its name and address), and sets the three lines shown there in the website's environment (`NUXT_CMS_AUTH_ACCOUNT_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`; tinyzoo 1.12 or newer). The website's users are matched to accounts by their confirmed e-mail.
 
+### The account service that also makes the hosted templates' websites
+
+`cloud/Dockerfile.hosting` is the same app plus what a new site's content needs: the templates' source and their dependencies (the app runs each template's seed, `pnpm seed` in `templates/<id>`, against the new site), `NUXT_HOSTING_DRIVER=enclosure` and `NUXT_HOSTING_ENCLOSURE_ROOT=/repo` as the image's defaults, and a non-root user. The websites themselves are served by the shared app of `cloud/hosting/` (its README says how it is built and deployed).
+
+The templates' demo photographs (`templates/*/seed/media`, about 160 MB) would make the upload too big for Pushbase (roughly 150 MB), so a script packs the repo without them and the image downloads exactly those files while it builds, from the public GitHub repository at the commit being deployed:
+
+```sh
+node cloud/scripts/hosting-context.mjs --deploy <project>
+```
+
+The commit is `HEAD`, which must be pushed to `origin`; the photographs in the working tree must be that commit's (the script refuses otherwise; `--ref <sha>` names another commit that is on origin). Everything else is packed as it is in the working tree, as `scripts/deploy-site.mjs` does. Without `--deploy` the script only writes the upload folder (`--out <folder>`, default a temporary one) and prints its size (about 66 MB); `docker build <folder>` builds it. The image is about 1.4 GB. The environment is the one above, plus the settings of the enclosure driver.
+
 ### Moving the account service to another address
 
 Every connected website holds the account's address as its issuer, so the old name must keep answering until each of them holds the new one. In this order:

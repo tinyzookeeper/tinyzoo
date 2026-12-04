@@ -41,9 +41,11 @@ export function decryptDirectorySecret(value: string, key: string): string {
   return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8')
 }
 
-/** Every secret of a row, laid over it by `change`: the database address (it holds the password), the site's secret and the tokens inside its settings. */
+/** Every secret of a row, laid over it by `change`: the database address (it holds the password), the site's secret and the tokens and keys inside its settings. */
 function withSecrets(row: SharedSiteRow, change: (secret: string) => string): SharedSiteRow {
   const account = row.config.auth.account
+  const storage = row.config.storage
+  const sealed = (value: string, apply: (secret: string) => string) => (value ? apply(value) : value)
   return {
     ...row,
     databaseUrl: change(row.databaseUrl),
@@ -56,6 +58,8 @@ function withSecrets(row: SharedSiteRow, change: (secret: string) => string): Sh
         ...(account ? { account: { ...account, clientSecret: change(account.clientSecret) } } : {}),
       },
       status: { ...row.config.status, token: row.config.status.token ? change(row.config.status.token) : row.config.status.token },
+      // The keys of an S3 bucket (the enclosure driver's rows): only when the row has them, so every other row stays the text it was.
+      ...(storage.driver === 's3' ? { storage: { ...storage, s3: { ...storage.s3, accessKeyId: sealed(storage.s3.accessKeyId, change), secretAccessKey: sealed(storage.s3.secretAccessKey, change) } } } : {}),
     },
   }
 }

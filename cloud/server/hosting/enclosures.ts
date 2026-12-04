@@ -1,3 +1,4 @@
+import type pg from 'pg'
 import { directoryKey } from '../../shared/directorySecret'
 import { assertEnclosureId, enclosureBuildDir, enclosureDirectoryKey, type EnclosureStore, type StoredSite } from '../../shared/enclosures'
 import { sharedDatabasePrefix, sharedReaderRole, sharedReaderUrl } from '../../shared/sharedHosting'
@@ -28,12 +29,16 @@ const readAll = async (client: Query): Promise<StoredSite[]> =>
     .filter((r) => r.row && typeof r.row === 'object')
     .map((r) => ({ id: r.id, app: r.app, row: r.row }))
 
-export function enclosureStore(): EnclosureStore {
+/** Where the rows are kept: a pool, and the check an enclosure's id passes (the pilot's driver keeps its table on a server of its own, and its enclosure is the one app). */
+export interface EnclosureStoreSource { pool: () => Pick<pg.Pool, 'query' | 'connect'>; assertId?: (enclosure: string) => string }
+
+export function enclosureStore(source: EnclosureStoreSource = { pool: usePool }): EnclosureStore {
+  const assertId = source.assertId ?? assertEnclosureId
   return {
-    all: () => readAll(usePool()),
+    all: () => readAll(source.pool()),
     async turn(enclosure, fn) {
-      assertEnclosureId(enclosure)
-      const client = await usePool().connect()
+      assertId(enclosure)
+      const client = await source.pool().connect()
       try {
         await client.query('begin')
         await client.query('select pg_advisory_xact_lock(hashtext($1))', [`tinyzoo-cloud:directory:${enclosure}`])
