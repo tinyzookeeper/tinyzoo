@@ -47,6 +47,9 @@ export default defineNuxtConfig({
     operatorToken: '',
     // NUXT_MIGRATIONS_DIR: a folder of SQL migrations to use instead of the bundled ones.
     migrationsDir: '',
+    // NUXT_TRUSTED_PROXIES: how many proxies in front of the app add to X-Forwarded-For (1: the
+    // platform's gateway). The visitor's address is the entry the last of them added; 0 uses the socket's.
+    trustedProxies: 1,
     // NUXT_SIGNUP: 'closed' turns new accounts away (signing in keeps working); 'invite': only with an
     // invitation link the operator made (server/utils/invitations.ts); empty or 'open': anybody may sign up.
     signup: '',

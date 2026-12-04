@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import type { H3Event } from 'h3'
 import { z } from 'zod'
 import type { Locale } from '#shared/templates'
+import { pickClientIp } from '#shared/clientIp'
 
 export interface Me { id: string; name: string; email: string; locale: Locale; emailVerifiedAt: Date | null }
 
@@ -65,7 +66,11 @@ export async function readInput<T extends z.ZodTypeAny>(event: H3Event, schema: 
   return parsed.data
 }
 
-export const clientIp = (event: H3Event): string => getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
+/** The visitor's address: the entry the trusted proxy added to X-Forwarded-For (NUXT_TRUSTED_PROXIES, 1 by default), never one the client wrote. */
+export function clientIp(event: H3Event): string {
+  const hops = Number(useRuntimeConfig().trustedProxies)
+  return pickClientIp(getRequestHeader(event, 'x-forwarded-for'), getRequestIP(event) || undefined, Number.isInteger(hops) && hops >= 0 ? hops : 1)
+}
 
 // Small in-memory limits (the cloud runs as one instance).
 const attempts = new Map<string, number[]>()
