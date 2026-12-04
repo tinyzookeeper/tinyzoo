@@ -2,7 +2,7 @@
   "format": "tinyzoo-host",
   "version": 1,
   "id": "templates",
-  "tinyzoo": "1.20.1",
+  "tinyzoo": "1.21.0",
   "designs": [],
   "templates": { "from": "../../templates", "designs": "all" }
 }
