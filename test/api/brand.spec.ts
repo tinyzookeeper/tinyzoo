@@ -100,9 +100,11 @@ describe('the emails', () => {
     const res = await admin.request('POST', '/api/cms/_users', { json: { email: to, role: 'editor' }, headers: { 'accept-language': 'en' } })
     expect(res.status).toBe(201)
     const mail = await waitForMail(to)
-    expect(mail.html).toContain('font-weight:700;color:#171717">Demo Blog</p>')
+    expect(mail.html).toContain('letter-spacing:-0.01em;color:#131313">Demo Blog</span>')
     expect(mail.html).not.toContain('<img')
     const theme = resolveAdminTheme()
-    expect(mail.html).toContain(`background:${theme.accent.light.primary};color:${theme.accent.light.onPrimary};`)
+    expect(mail.html).toContain(`class="tz-btn" style="border-radius:10px;background:${theme.accent.light.primary}"`)
+    expect(mail.html).toContain(`color:${theme.accent.light.onPrimary};text-decoration:none;border-radius:10px">`)
+    expect((mail as any).from).toMatch(/^"Demo Blog" </) // the site's name as the sender
   })
 })

@@ -201,8 +201,8 @@ describe('sign-in with the account: the round trip', () => {
     expect(page.body.account).toEqual({ enabled: true })
     const mail = readdirSync(mailDir).map((f) => JSON.parse(readFileSync(join(mailDir, f), 'utf8'))).find((m) => m.to === p.email)
     // One sentence more, in the administrator's language (the playground's admin is Czech by default).
-    expect(mail.text).toMatch(/tinyzoo (účet s touto e-mailovou adresou|account uses this email address)/)
-    expect(mail.html).toMatch(/tinyzoo (účet|account)/)
+    expect(mail.text).toMatch(/účet tinyzoo se stejnou e-mailovou adresou|tinyzoo account uses this e-mail address/)
+    expect(mail.html).toMatch(/účet tinyzoo|tinyzoo account/)
 
     const b = browserOf(p)
     const mark = issuer.calls.length

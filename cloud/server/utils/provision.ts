@@ -177,7 +177,7 @@ async function letOwnerIn(internalUrl: string, secrets: SiteSecrets, owner: { em
 async function notifyReady(site: SiteRow): Promise<void> {
   const [owner] = await useDb().select().from(schema.users).where(eq(schema.users.id, site.ownerId))
   if (!owner || !site.publicUrl) return
-  await sendMail(siteReadyEmail(owner, { name: site.name, publicUrl: site.publicUrl }, `${publicUrl()}/sites/${site.id}`))
+  await sendMail(siteReadyEmail(owner, { name: site.name, publicUrl: site.publicUrl, template: site.template, look: site.look }, `${publicUrl()}/sites/${site.id}`))
 }
 
 // ── content: the template's seed ────────────────────────────────────────────────

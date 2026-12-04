@@ -36,7 +36,8 @@ deployed; whoever runs production follows the steps.
 - **Mail**: the account service sends with `NUXT_MAIL_FROM`; the shared app sends every site's mail with
   `NUXT_CMS_MAIL_FROM`. A contact-form message goes to the site's owner (the driver puts the owner's
   e-mail into the row as the forms' recipient), with reply-to = the visitor, and its subject now always
-  names the site. The `log` transport prints sender and reply-to, so the settings can be checked before
+  names the site. From shows the site's name (the configured address stays); the account's e-mails
+  reply to `NUXT_MAIL_REPLY_TO`. The `log` transport prints sender and reply-to, so the settings can be checked before
   SMTP is on.
 - **Proof**: `pnpm --filter tinyzoo-cloud e2e:enclosure` (own Postgres and MinIO containers, a database
   admin without superuser rights, as the platform gives): invitations and every refusal, two accounts
@@ -160,8 +161,9 @@ Each step says what it needs. Secrets go through `env set --stdin` or the consol
 8. **First site.** Make an invitation to yourself on `/invitations`, sign up with it, make a website, look
    at it and its admin, send its contact form, delete it. Add the `tinyzoo-templates` app to Keeper.
 9. **Mail, when the mail server is ready.** Account service: `NUXT_MAIL_TRANSPORT=smtp`,
-   `NUXT_MAIL_FROM="tinyzoo <no-reply@notify.tinyzoo.dev>"`, `NUXT_MAIL_SMTP_HOST`, `_PORT`, `_SECURE`,
+   `NUXT_MAIL_FROM="tinyzoo <no-reply@notify.tinyzoo.dev>"`, `NUXT_MAIL_REPLY_TO=hello@tinyzoo.dev` (the
+   e-mails' footer says "reply to this e-mail"), `NUXT_MAIL_SMTP_HOST`, `_PORT`, `_SECURE`,
    `_USER`, `_PASS`. Templates' app: `NUXT_CMS_MAIL_TRANSPORT=smtp`,
-   `NUXT_CMS_MAIL_FROM="tinyzoo <no-reply@forms.tinyzoo.dev>"`, `NUXT_CMS_MAIL_SMTP_HOST`, `_PORT`,
+   `NUXT_CMS_MAIL_FROM=no-reply@forms.tinyzoo.dev` (a bare address: every e-mail adds the site's name), `NUXT_CMS_MAIL_SMTP_HOST`, `_PORT`,
    `_SECURE`, `_USER`, `_PASS`. `pushbase restart` on both. Until then, use invitations that name an
    address: an open invitation's account needs a confirmation mail before it can make a website.

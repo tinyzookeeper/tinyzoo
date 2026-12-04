@@ -164,6 +164,8 @@ export default defineNuxtConfig({
       // NUXT_MAIL_TRANSPORT: 'smtp' sends, 'log' only prints e-mails (in development the page shows the link instead).
       transport: 'log',
       from: '',
+      // NUXT_MAIL_REPLY_TO: where replies to the account's e-mails go (hello@tinyzoo.dev in production); empty, none.
+      replyTo: '',
       smtp: { host: '', port: 587, secure: false, requireTls: false, tlsRejectUnauthorized: true, user: '', pass: '', name: '' },
     },
     public: {

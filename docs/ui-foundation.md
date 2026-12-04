@@ -415,13 +415,22 @@ with the client's mark as the icon.
 
 ## Emails
 
-Emails are plain on purpose: one white card on a light grey page, system fonts, no tables
-for layout. At the top, the client's full logo as a PNG 160 px wide (`full-email.png`), or
-the site's name in bold. One main button in the accent's light colour with its text colour.
-The written-out link under it is a real link in the accent's text colour (the shade that
-reads on white, darker than the button for a light brand colour), under a line in a readable
-grey (#525252). They ask mail apps for light mode (`color-scheme: light`), so a dark logo on
-transparent stays on white. No tinyzoo signature.
+Every email tinyzoo sends shares one letter (`packages/cms/server/mail/layout.ts`): a white
+card at most 560 px wide on a warm grey page, fluid on phones, tables and inline styles,
+Manrope and Inter stacks that fall back to the system's fonts (nothing is loaded), a hidden
+preheader, PNG pictures with alt texts, and `color-scheme: light`, so a dark logo on
+transparent stays on white. Czech text gets a non-breaking space after one-letter words.
+
+A website's emails (the admin's and the contact form's) carry only the site: its full logo
+as a PNG 160 px wide (`full-email.png`) or its name as a bold wordmark, the main button in
+the accent's light colour with its text colour (charcoal without one), a light tint of the
+accent for boxes (the form's message, the summary of an address change), and the footer
+"{site} · {host}". From shows the site's name ("{site} – web" for a form). No tinyzoo
+signature; the only mention is an invitation's optional sentence about the tinyzoo account.
+
+The account app's emails wear tinyzoo's brand: a cream band with the logo and one animal per
+email (bird, turtle, frog). `pnpm emails:preview` renders every email in every language into
+`.data/emails-preview.html`.
 
 ## Building blocks
 

@@ -8,7 +8,7 @@ import { deliverMail } from '../../packages/cms/server/mail/mailer'
 // An invitation says "sent" only when the mail transport really sent it; with the
 // "log" transport (nothing configured) the link has to be passed on by hand.
 const msg = { to: 'a@example.test', subject: 'Hi', text: 'text', html: '<p>text</p>' }
-const cfg = (transport: 'smtp' | 'file' | 'log', dir = '.cms-mail') => ({ transport, from: 'CMS <x@example.test>', smtp: { host: '', port: 587, secure: false, user: '', pass: '' }, file: { dir } })
+const cfg = (transport: 'smtp' | 'file' | 'log', dir = '.cms-mail') => ({ transport, from: 'x@example.test', smtp: { host: '', port: 587, secure: false, user: '', pass: '' }, file: { dir } })
 const dirs: string[] = []
 afterEach(async () => {
   vi.restoreAllMocks()
@@ -92,6 +92,22 @@ describe('the smtp transport (nodemailer)', () => {
     finally { await smtp.close() }
   })
 
+  it('shows the e-mail’s own sender name with the configured address, encoded, without new header lines', async () => {
+    const smtp = await fakeSmtp()
+    try {
+      const config = { ...cfg('smtp'), smtp: { host: '127.0.0.1', port: smtp.port, secure: false, user: '', pass: '' } }
+      expect(await deliverMail({ ...msg, fromName: 'Bistro Kmín – web' }, config)).toBe(true)
+      expect(await deliverMail({ ...msg, fromName: 'Evil\r\nBcc: victim@example.test' }, config)).toBe(true)
+      const [named, evil] = smtp.got
+      expect(named!.from).toContain('<x@example.test>') // the envelope keeps the configured address
+      const fromHeader = /^From: (.*)\r$/m.exec(named!.data!)![1]!
+      expect(fromHeader).toMatch(/^=\?UTF-8\?[QB]\?.+\?= <x@example\.test>$/)
+      expect(evil!.data).not.toMatch(/^Bcc:/m)
+      expect(/^From: (.*)\r$/m.exec(evil!.data!)![1]).toContain('<x@example.test>')
+    }
+    finally { await smtp.close() }
+  })
+
   it('signs in when a user is configured', async () => {
     const smtp = await fakeSmtp({ auth: true })
     try {
@@ -109,9 +125,11 @@ describe('the log transport says who the mail is from', () => {
     const config = { ...cfg('log'), smtp: { host: 'smtp.example.test', port: 587, secure: false, user: 'login', pass: 'hunter2' } }
     await deliverMail({ ...msg, replyTo: 'visitor@example.test' }, config)
     const line = String(info.mock.calls[0]![0])
-    expect(line).toContain('email to a@example.test (from CMS <x@example.test>, reply-to visitor@example.test): Hi')
+    expect(line).toContain('email to a@example.test (from x@example.test, reply-to visitor@example.test): Hi')
     expect(line).not.toContain('hunter2')
     await deliverMail(msg, config)
     expect(String(info.mock.calls[1]![0])).toContain('reply-to none')
+    await deliverMail({ ...msg, fromName: 'Bistro Kmín' }, config)
+    expect(String(info.mock.calls[2]![0])).toContain('(from "Bistro Kmín" <x@example.test>, reply-to none)')
   })
 })

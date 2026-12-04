@@ -19,6 +19,7 @@
     "check:consumer": "node scripts/consumer-check.mjs",
     "check:upgrade": "node scripts/upgrade-check.mjs",
     "check:starter": "node scripts/starter-check.mjs",
+    "emails:preview": "pnpm --reporter=silent --filter tinyzoo exec tsx ../../scripts/emails-preview.ts",
     "docs:check": "pnpm --reporter=silent --filter tinyzoo exec tsx ../../scripts/docs-check.ts",
     "contracts:update": "UPDATE_CONTRACTS=1 vitest run --project unit test/unit/contracts.spec.ts test/unit/api-surface.spec.ts test/unit/frontend-kit.spec.ts",
     "changeset": "changeset",

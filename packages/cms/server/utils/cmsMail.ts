@@ -1,6 +1,15 @@
 import { deliverMail } from '../mail/mailer'
 
-export interface CmsMailMessage { to: string; subject: string; text: string; html: string; /** Where replies go (a form's sender). */ replyTo?: string }
+export interface CmsMailMessage {
+  to: string
+  subject: string
+  text: string
+  html: string
+  /** Where replies go (a form's sender). */
+  replyTo?: string
+  /** The display name of From ("Bistro Kmín"); the address stays the configured `cms.mail.from`. */
+  fromName?: string
+}
 export interface CmsMailConfig {
   transport: 'smtp' | 'file' | 'log'
   from: string
@@ -12,7 +21,7 @@ export function cmsMailConfig(): CmsMailConfig {
   const m = (cmsSettings().mail ?? {}) as Partial<CmsMailConfig>
   return {
     transport: (m.transport as CmsMailConfig['transport']) || 'log',
-    from: m.from || 'CMS <no-reply@localhost>',
+    from: m.from || 'no-reply@localhost',
     smtp: { host: '', port: 587, secure: false, user: '', pass: '', ...(m.smtp ?? {}) },
     file: { dir: '.cms-mail', ...(m.file ?? {}) },
   }
