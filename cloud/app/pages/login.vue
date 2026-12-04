@@ -53,7 +53,7 @@ async function submit() {
     <p class="z-moment-text mt-6 text-center text-sm">
       {{ t('login.noAccount') }}
       <!-- Somebody who came from a website only needs an account, as does everybody where no website is made; anybody else starts with a website. -->
-      <NuxtLink v-if="fromSite || !account.canCreate" :to="withNext('/signup')" class="font-medium text-highlighted underline decoration-(--ui-border-accented) underline-offset-4" data-signup>{{ t('login.createAccount') }}</NuxtLink>
+      <NuxtLink v-if="account.canSignUp && (fromSite || !account.canCreate)" :to="withNext('/signup')" class="font-medium text-highlighted underline decoration-(--ui-border-accented) underline-offset-4" data-signup>{{ t('login.createAccount') }}</NuxtLink>
       <NuxtLink v-else to="/new" class="font-medium text-highlighted underline decoration-(--ui-border-accented) underline-offset-4">{{ t('home.cta') }}</NuxtLink>
     </p>
   </div>

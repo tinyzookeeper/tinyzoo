@@ -72,6 +72,15 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer) })
       <UButton :label="t('signup.continue')" block size="lg" class="mt-6" :loading="busy" trailing-icon="i-lucide-arrow-right" data-continue @click="proceed" />
     </template>
 
+    <template v-else-if="!account.canSignUp">
+      <div class="text-center" data-signup-closed>
+        <ZAnimal name="chick" class="mx-auto mb-5 h-20 w-auto" />
+        <h1 class="z-display text-[1.75rem] leading-tight text-highlighted">{{ t('signup.closedTitle') }}</h1>
+        <p class="z-moment-text mt-1 text-[0.9375rem] text-pretty">{{ t('signup.closedText') }}</p>
+      </div>
+      <UButton :to="withNext('/login')" :label="t('nav.signIn')" block size="lg" variant="outline" color="neutral" class="mt-8" />
+    </template>
+
     <template v-else>
       <div class="mb-8 text-center">
         <ZAnimal name="chick" class="mx-auto mb-5 h-20 w-auto" />

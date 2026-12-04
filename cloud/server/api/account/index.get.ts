@@ -24,5 +24,6 @@ export default defineEventHandler(async (event): Promise<AccountView> => {
     siteHost: siteHost(),
     canImport: hostingDriverName() === 'shared',
     canCreate: makesSites(),
+    canSignUp: signupOpen(),
   }
 })
