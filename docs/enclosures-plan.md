@@ -173,6 +173,9 @@ A host list is a small JSON document:
   layer, the stylesheet the templates share, one stylesheet per look, its typefaces. The record names
   the checkout's commit. Templates are not packed as design packages: they live in tinyzoo's own
   repository and change with it, so the checkout is their version.
+  A template's `seed/` folder (its demo texts and photographs, about 160 MB for the twenty) is not
+  copied: the account app uploads it into a new site, and the running app never reads it. Without it the
+  context of all twenty templates is far below Pushbase's upload limit.
 
 ## 6. The Map and running enclosures (Keeper)
 

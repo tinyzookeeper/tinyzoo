@@ -771,6 +771,16 @@ interface KitApi {
 export const COPY_SKIP = /(^|[\\/])(node_modules|\.nuxt|\.nuxt-types|\.output|\.data|dist|\.git|\.env[^\\/]*)([\\/]|$)/
 
 /**
+ * Whether a file of a template's folder (`rel`: its path inside the folder) is copied into a host
+ * build. A template's `seed/` is its demo content (texts and photographs): the account app uploads it
+ * into a new site, and the running app never reads it, so it stays out of the build (the photographs
+ * alone are about 160 MB of the templates, and Pushbase refuses uploads above roughly 150 MB).
+ */
+export function templateCopies(rel: string): boolean {
+  return !COPY_SKIP.test(rel) && rel !== 'tsconfig.json' && !/^seed([\\/]|$)/.test(rel)
+}
+
+/**
  * A template's entry with its paths relative to the app (the app can be built on another machine,
  * a Docker build): its folder and the kit's from the app's root, its stylesheets from its own folder.
  */
@@ -800,8 +810,8 @@ async function templateInputs(list: HostList, listDir: string, out: string): Pro
   const ids = list.templates!.designs === 'all' ? all : list.templates!.designs
   for (const id of ids) if (!all.includes(id)) throw new HostError(`templates.designs: ${from} has no template "${id}" (it has: ${all.join(', ')}).`)
   rmSync(join(out, 'templates'), { recursive: true, force: true })
-  // (not a template's own tsconfig.json: it names the .nuxt folder of the template's own build, which the copy does not have)
-  for (const name of ['kit', ...all]) cpSync(join(from, name), join(out, 'templates', name), { recursive: true, filter: (src) => !COPY_SKIP.test(relative(join(from, name), src)) && relative(join(from, name), src) !== 'tsconfig.json' })
+  // (not a template's own tsconfig.json: it names the .nuxt folder of the template's own build, which the copy does not have; not its seed/ either, see templateCopies)
+  for (const name of ['kit', ...all]) cpSync(join(from, name), join(out, 'templates', name), { recursive: true, filter: (src) => templateCopies(relative(join(from, name), src)) })
   const client = join(from, '..', 'packages', 'client')
   rmSync(join(out, 'packages'), { recursive: true, force: true })
   if (existsSync(join(client, 'package.json'))) cpSync(client, join(out, 'packages', 'client'), { recursive: true, filter: (src) => !COPY_SKIP.test(relative(client, src)) })
@@ -825,7 +835,8 @@ async function templateInputs(list: HostList, listDir: string, out: string): Pro
     const deps = {
       ...workspace(kitPkg.dependencies ?? {}, kit),
       ...workspace(pkg.dependencies ?? {}, root),
-      ...Object.fromEntries(Object.entries((pkg.devDependencies ?? {}) as Record<string, string>).filter(([name]) => BUILD_TIME.test(name) && name !== 'typescript')),
+      // (TypeScript too: Vue reads imported prop types with it. Left to the peer ranges of Nuxt UI, a first build with no lockfile takes the newest TypeScript, which Vue cannot use yet.)
+      ...Object.fromEntries(Object.entries((pkg.devDependencies ?? {}) as Record<string, string>).filter(([name]) => BUILD_TIME.test(name))),
     }
     const checkedWith = { ...installedVersions(kit, Object.keys(kitPkg.dependencies ?? {})), ...installedVersions(root, Object.keys(deps)) }
     for (const [name, range] of Object.entries(deps)) if (range.startsWith('link:') || name === 'tinyzoo') delete checkedWith[name]

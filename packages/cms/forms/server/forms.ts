@@ -76,6 +76,18 @@ export async function formRecipients(db: any, reg: CmsRegistry, e: CmsEntity): P
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c]!))
 
+/**
+ * The subject of the email about a submission: who wrote (when the form has a name or an address),
+ * which form, and always the site, so a mailbox that hears from several sites can tell them apart.
+ * cs: `Nová zpráva od Jana: Poptávka · Web`, without a name `Nová zpráva: Poptávka · Web`.
+ */
+export function submissionSubject(locale: string, who: string, form: string, site: string): string {
+  const lang = locale.split('-')[0]
+  const head = lang === 'cs' ? 'Nová zpráva' : lang === 'de' ? 'Neue Nachricht' : 'New message'
+  const from = lang === 'cs' ? 'od' : lang === 'de' ? 'von' : 'from'
+  return `${head}${who ? ` ${from} ${who}` : ''}: ${form}${site ? ` · ${site}` : ''}`
+}
+
 /** The email about a new submission: every field, and a link to it in the admin. */
 export async function submissionEmail(event: unknown, opts: { to: string; e: CmsEntity; row: Record<string, any>; adminUrl: string | null }) {
   const { locale, site } = await emailContext(event)
@@ -93,11 +105,7 @@ export async function submissionEmail(event: unknown, opts: { to: string; e: Cms
   const replyTo = emailField ? String(opts.row[emailField.key]) : undefined
   const nameField = schema.fields.find((f: any) => f.type === 'text' && f.format !== 'email' && !f.multiline && typeof opts.row[f.key] === 'string' && opts.row[f.key])
   const who = nameField ? String(opts.row[nameField.key]).slice(0, 80) : (replyTo ?? '')
-  const subject = locale === 'cs'
-    ? (who ? `Nová zpráva od ${who}: ${schema.label}` : `Nová zpráva: ${schema.label} (${site})`)
-    : locale === 'de'
-      ? (who ? `Neue Nachricht von ${who}: ${schema.label}` : `Neue Nachricht: ${schema.label} (${site})`)
-      : (who ? `New message from ${who}: ${schema.label}` : `New message: ${schema.label} (${site})`)
+  const subject = submissionSubject(locale, who, schema.label, site)
   const open = locale === 'cs' ? 'Otevřít v administraci' : locale === 'de' ? 'In der Verwaltung öffnen' : 'Open in the admin'
   const text = [...lines.map((l: any) => `${l.label}:\n${l.value}\n`), opts.adminUrl ? `${open}: ${opts.adminUrl}` : ''].join('\n')
   const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#1f2023">`

@@ -6,6 +6,11 @@ import type { CmsMailConfig, CmsMailMessage } from '../utils/cmsMail'
 // The transport is the site's own (its smtp login), so it is kept per site.
 const mailState = cmsSiteScoped(() => ({ transporter: undefined as any, key: '' }), { dispose: (s) => s.transporter?.close?.() })
 
+/** Who the mail would come from and whom a reply would reach, for the log: an operator checks the sender settings there (no password or body). */
+function logSender(msg: CmsMailMessage, cfg: CmsMailConfig): string {
+  return `from ${cfg.from}, reply-to ${msg.replyTo || 'none'}`
+}
+
 /** Sends the message; false when the transport could not really send it (it only logs), so callers can say so. */
 export async function deliverMail(msg: CmsMailMessage, cfg: CmsMailConfig): Promise<boolean> {
   if (cfg.transport === 'smtp') {
@@ -36,9 +41,9 @@ export async function deliverMail(msg: CmsMailMessage, cfg: CmsMailConfig): Prom
   // In production the body stays out of the logs: it holds one-time sign-in links,
   // and logs are read by more people (and systems) than the inbox is.
   if (process.env.NODE_ENV === 'production') {
-    console.warn(`[cms] email to ${msg.to} not sent — no mail transport configured (cms.mail.transport is "log"). Subject: ${msg.subject}`)
+    console.warn(`[cms] email to ${msg.to} (${logSender(msg, cfg)}) not sent — no mail transport configured (cms.mail.transport is "log"). Subject: ${msg.subject}`)
     return false
   }
-  console.info(`[cms] email to ${msg.to}: ${msg.subject}\n${msg.text}`)
+  console.info(`[cms] email to ${msg.to} (${logSender(msg, cfg)}): ${msg.subject}\n${msg.text}`)
   return false
 }

@@ -102,3 +102,16 @@ describe('the smtp transport (nodemailer)', () => {
     finally { await smtp.close() }
   })
 })
+
+describe('the log transport says who the mail is from', () => {
+  it('prints the sender and the reply address with the subject, and nothing secret', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const config = { ...cfg('log'), smtp: { host: 'smtp.example.test', port: 587, secure: false, user: 'login', pass: 'hunter2' } }
+    await deliverMail({ ...msg, replyTo: 'visitor@example.test' }, config)
+    const line = String(info.mock.calls[0]![0])
+    expect(line).toContain('email to a@example.test (from CMS <x@example.test>, reply-to visitor@example.test): Hi')
+    expect(line).not.toContain('hunter2')
+    await deliverMail(msg, config)
+    expect(String(info.mock.calls[1]![0])).toContain('reply-to none')
+  })
+})
