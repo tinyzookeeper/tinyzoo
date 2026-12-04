@@ -1,3 +1,4 @@
+import { enclosureDriver } from './enclosure'
 import { localDriver } from './local'
 import { pushbaseDriver } from './pushbase'
 import { sharedDriver } from './shared'
@@ -5,7 +6,7 @@ import type { HostingDriver } from './types'
 
 export * from './types'
 
-const drivers: Record<string, () => HostingDriver> = { local: localDriver, shared: sharedDriver, pushbase: pushbaseDriver }
+const drivers: Record<string, () => HostingDriver> = { local: localDriver, shared: sharedDriver, pushbase: pushbaseDriver, enclosure: enclosureDriver }
 const made = new Map<string, HostingDriver>()
 
 /** NUXT_HOSTING_DRIVER=none: no website is made here. The app is the account service alone. */

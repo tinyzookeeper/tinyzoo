@@ -29,6 +29,13 @@
       "when": 1795473017771,
       "tag": "0003_operations",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795476617771,
+      "tag": "0004_invitations",
+      "breakpoints": true
     }
   ]
 }

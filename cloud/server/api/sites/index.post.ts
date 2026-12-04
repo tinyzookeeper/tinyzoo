@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { lookOf, templateById } from '#shared/templates'
-import { makesSites } from '../../hosting'
+import { enclosureServes } from '#shared/enclosureHosting'
+import { hostingDriverName, makesSites } from '../../hosting'
+import { enclosureOfDriver } from '../../hosting/enclosure'
 
 // Make a website: a template (and its look, when it has several), a name and an address. It
 // is made in the background; the answer is the site as it is now (its page shows the steps).
@@ -13,11 +15,14 @@ const input = z.object({
 
 export default defineEventHandler(async (event) => {
   const me = await requireUser(event)
+  await requireMaySiteInInviteMode(me)
   if (!makesSites()) throw fail(409, 'sites.unavailable', 'Websites are not made here')
   const data = await readInput(event, input)
   if (tooManyAttempts(`create:${me.id}`, 10, 60 * 60_000)) throw fail(429, 'tooMany', 'Too many attempts, try again later')
   const template = templateById(data.template)
   if (!template?.ready) throw fail(422, 'template.unavailable', 'This template is not available')
+  // The enclosure driver serves the templates of one app only.
+  if (hostingDriverName() === 'enclosure' && !enclosureServes(template, enclosureOfDriver())) throw fail(422, 'template.unavailable', 'This template is not available')
   // A look that the template does not have is refused; none given means the template's default.
   if (data.look && !template.looks.some((l) => l.id === data.look)) throw fail(422, 'look.unavailable', 'This look is not available')
   const look = lookOf(template, data.look)?.id ?? null

@@ -18,6 +18,7 @@ const menu = computed<DropdownMenuItem[][]>(() => [
   [
     { label: t('nav.sites'), icon: 'i-lucide-layout-grid', to: '/sites' },
     { label: t('nav.account'), icon: 'i-lucide-user-round', to: '/account' },
+    ...(account.value.isOperator ? [{ label: t('nav.invitations'), icon: 'i-lucide-mail-plus', to: '/invitations' }] : []),
   ],
   [{ label: t('nav.signOut'), icon: 'i-lucide-log-out', onSelect: signOut }],
 ])
@@ -51,7 +52,7 @@ const menu = computed<DropdownMenuItem[][]>(() => [
       </template>
       <template v-else>
         <UButton to="/login" :label="t('nav.signIn')" color="neutral" variant="ghost" />
-        <UButton v-if="account.canCreate" to="/new" :label="t('nav.create')" class="hidden sm:inline-flex" />
+        <UButton v-if="account.canCreate && account.canSignUp" to="/new" :label="t('nav.create')" class="hidden sm:inline-flex" />
       </template>
     </div>
   </header>

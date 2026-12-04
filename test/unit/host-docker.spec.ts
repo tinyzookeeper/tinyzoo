@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COPY_SKIP, DESIGNS_SCRIPT, DOCKERIGNORE, renderDockerfile, tokenVariable } from '../../packages/cms/cli/host'
+import { COPY_SKIP, DESIGNS_SCRIPT, DOCKERIGNORE, renderDockerfile, templateCopies, tokenVariable } from '../../packages/cms/cli/host'
 
 describe('renderDockerfile', () => {
   const pnpm = renderDockerfile('pnpm', { '@acme': 'https://gitlab.example.com/api/v4/packages/npm/' })
@@ -59,5 +59,17 @@ describe('what stays out of the build context', () => {
     for (const path of ['.env', '.env.local', 'sub/.env.production', '.git/config', 'a/.git']) expect(COPY_SKIP.test(path), path).toBe(true)
     expect(COPY_SKIP.test('app/environment.ts')).toBe(false)
     expect(COPY_SKIP.test('looks.ts')).toBe(false)
+  })
+})
+
+describe('what a host build copies of a template', () => {
+  it('leaves out the seed folder (demo content the account app uploads, never read by the app)', () => {
+    for (const path of ['seed', 'seed/index.ts', 'seed/media/hero.jpg', 'seed\\media\\hero.jpg']) expect(templateCopies(path), path).toBe(false)
+    for (const path of ['app/seeded.ts', 'looks.ts', 'public/seed/a.jpg', 'seeds.ts']) expect(templateCopies(path), path).toBe(true)
+  })
+
+  it('keeps the other skips: its tsconfig and the folders COPY_SKIP names', () => {
+    for (const path of ['tsconfig.json', 'node_modules/a', '.nuxt/b', '.env']) expect(templateCopies(path), path).toBe(false)
+    expect(templateCopies('app/tsconfig.json')).toBe(true)
   })
 })

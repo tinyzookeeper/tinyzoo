@@ -1,0 +1,42 @@
+# The tinyzoo account service that also makes websites for the hosted templates: the cloud app
+# with NUXT_HOSTING_DRIVER=enclosure, plus what a new site's content needs. The templates' source
+# and their dependencies are installed, because the account app runs each template's seed
+# (`pnpm seed` in templates/<id>, i.e. `tinyzoo seed`) against a new site. Without them (cloud/Dockerfile)
+# the app only keeps accounts.
+#
+# The app runs from the repo folder, so NUXT_HOSTING_ENCLOSURE_ROOT=/repo finds the templates.
+#
+# Build and deploy with `node cloud/scripts/hosting-context.mjs --deploy <project>`: it uploads the repo
+# with this file as its root Dockerfile and WITHOUT the templates' demo photographs
+# (templates/*/seed/media, about 160 MB: Pushbase refuses uploads above roughly 150 MB). The script
+# replaces the marker line below with the step that downloads exactly those files from the public
+# GitHub repository at the commit that is deployed. `docker build -f cloud/Dockerfile.hosting .` from a
+# full checkout works as it is (the photographs are there, the marker stays a comment).
+# See cloud/README.md ("Deploying the account service") for the environment.
+FROM node:22-alpine AS build
+WORKDIR /repo
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 NODE_OPTIONS=--max-old-space-size=4096
+RUN corepack enable
+COPY . .
+# @tinyzoo-seed-media
+# Every template with a seed needs its photographs: stop here, not at the first new site.
+RUN for d in templates/*/; do \
+      [ -f "$d/seed/index.ts" ] || continue; \
+      [ -d "$d/seed/media" ] && [ -n "$(ls -A "$d/seed/media")" ] || { echo "no seed/media in $d"; exit 1; }; \
+    done
+# The cloud and what the templates' seeds import (tinyzoo, the template kit, @tinyzoo/client);
+# not the one app of the templates (templates/app, built by `tinyzoo host build`).
+RUN pnpm install --frozen-lockfile --filter "./cloud..." --filter "./templates/*..." --filter "!./templates/app"
+RUN pnpm --filter ./cloud build
+
+FROM node:22-alpine
+WORKDIR /repo
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 NUXT_HOSTING_DRIVER=enclosure NUXT_HOSTING_ENCLOSURE_ROOT=/repo \
+    COREPACK_HOME=/opt/corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# pnpm runs the seeds: fetched now, so a new site does not wait for (or need) the network.
+COPY --from=build /repo/package.json /repo/pnpm-workspace.yaml ./
+RUN corepack enable && corepack prepare --activate && chmod -R a+rX /opt/corepack
+COPY --from=build /repo /repo
+USER node
+EXPOSE 3000
+CMD ["node", "cloud/.output/server/index.mjs"]

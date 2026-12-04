@@ -17,6 +17,7 @@
     "e2e:account": "node scripts/e2e-account.mjs",
     "e2e:signin": "node scripts/e2e-signin.mjs",
     "e2e:ops": "node scripts/e2e-ops.mjs",
+    "e2e:enclosure": "node scripts/e2e-enclosure.mjs",
     "postgres:close": "node scripts/postgres-close.mjs",
     "walkthrough": "node scripts/walkthrough.mjs"
   },
@@ -24,6 +25,7 @@
     "@iconify-json/lucide": "^1.2.114",
     "@nuxt/fonts": "1.2.0",
     "@nuxt/ui": "^4.0.0",
+    "aws4fetch": "^1.0.20",
     "drizzle-orm": "^0.45.4",
     "nodemailer": "^10.6.0",
     "nuxt": "^4.6.4",

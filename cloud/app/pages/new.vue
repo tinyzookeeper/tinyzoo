@@ -12,10 +12,13 @@ const errorText = useErrorText()
 const { locale } = useLocale()
 const { account, signedIn, refresh } = useAccount()
 const config = useRuntimeConfig()
+const route = useRoute()
 useHead({ title: () => t('new.metaTitle') })
 
 const showPlanned = String(config.public.showPlanned) === 'true'
-const templates = visibleTemplates(showPlanned)
+// With a hosting that serves the templates of one app only, the others are not offered.
+const hosted = account.value.hostedTemplates
+const templates = visibleTemplates(showPlanned).filter((x) => !x.ready || !hosted || hosted.includes(x.id))
 const fields = fieldsOf(templates)
 
 type StepId = 'template' | 'look' | 'site' | 'account'
@@ -30,7 +33,10 @@ const chosenLook = computed(() => lookOf(chosen.value, draft.look))
 
 // The steps this run has: the look only for a template that has a choice of them, the account
 // only for someone who is not signed in.
-const stepIds = computed<StepId[]>(() => ['template', ...(hasLookChoice(chosen.value) ? ['look' as const] : []), 'site', ...(signedIn.value ? [] : ['account' as const])])
+// Where accounts are not made here without more ado (by invitation, or closed) there is no account step: the last step sends the person on to sign up (with the invitation) or sign in, and the draft waits.
+const accountElsewhere = computed(() => !signedIn.value && !account.value.canSignUp)
+const stepIds = computed<StepId[]>(() => ['template', ...(hasLookChoice(chosen.value) ? ['look' as const] : []), 'site', ...(signedIn.value || accountElsewhere.value ? [] : ['account' as const])])
+const inviteToken = computed(() => (typeof route.query.invite === 'string' ? route.query.invite.slice(0, 200) : ''))
 const stepNumber = computed(() => Math.max(1, stepIds.value.indexOf(draft.at) + 1))
 const isLast = computed(() => stepNumber.value === stepIds.value.length)
 // Another template has other looks: start from its default one.
@@ -45,7 +51,7 @@ onMounted(() => {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Draft> | null
     if (saved && typeof saved === 'object') {
-      if (typeof saved.template === 'string' && templateById(saved.template)?.ready) draft.template = saved.template
+      if (typeof saved.template === 'string' && templates.some((x) => x.ready && x.id === saved.template)) draft.template = saved.template
       draft.look = lookOf(templateById(draft.template), typeof saved.look === 'string' ? saved.look : null)?.id ?? ''
       if (typeof saved.name === 'string') draft.name = saved.name.slice(0, 80)
       if (typeof saved.slug === 'string') draft.slug = tidySlugInput(saved.slug)
@@ -161,6 +167,12 @@ async function create() {
   error.value = ''
   emailTaken.value = false
   try {
+    // The wizard's answers are kept in this browser (above); the account is made on its own page and the person comes back here.
+    if (accountElsewhere.value) {
+      const invited = account.value.signupMode === 'invite' && inviteToken.value
+      await navigateTo(invited ? { path: '/signup', query: { invite: inviteToken.value, next: '/new' } } : { path: '/login', query: { next: '/new' } })
+      return
+    }
     if (!signedIn.value) {
       try {
         await $fetch('/api/auth/signup', { method: 'POST', body: { name: draft.personName.trim(), email: draft.email.trim(), password: password.value, locale: locale.value } })
@@ -303,12 +315,13 @@ const peekers = computed(() => [
             <UButton :label="t('new.back')" color="neutral" variant="ghost" size="lg" icon="i-lucide-arrow-left" @click="back" />
             <UButton
               type="submit" size="lg" class="ml-auto px-5" :loading="busy" data-next
-              :label="isLast ? t('new.create') : t('new.continue')"
-              :trailing-icon="isLast ? 'i-lucide-sparkles' : 'i-lucide-arrow-right'"
+              :label="accountElsewhere ? t('new.continueAccount') : isLast ? t('new.create') : t('new.continue')"
+              :trailing-icon="isLast && !accountElsewhere ? 'i-lucide-sparkles' : 'i-lucide-arrow-right'"
               :disabled="draft.at === 'site' ? !siteStepOk : !accountOk"
             />
           </div>
-          <p v-if="isLast" class="-mt-2 text-sm text-dimmed">{{ t('new.createNote') }}</p>
+          <p v-if="accountElsewhere" class="-mt-2 text-sm text-dimmed" data-by-invitation>{{ t('new.byInvitation') }}</p>
+          <p v-else-if="isLast" class="-mt-2 text-sm text-dimmed">{{ t('new.createNote') }}</p>
         </form>
 
         <!-- The site taking shape: the chosen look for real, the typed name where the look writes it (nothing there until something is typed), the address in the bar. -->

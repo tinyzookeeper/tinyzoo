@@ -47,8 +47,17 @@ export function assertEnclosureId(id: string): string {
 
 /** The key an enclosure's rows are encrypted with: made from the directory key and its id (HMAC-SHA-256), never the directory key itself. */
 export function enclosureDirectoryKey(directoryKey: string, enclosure: string): string {
+  return keyOfEnclosure(directoryKey, assertEnclosureId(enclosure))
+}
+
+/**
+ * The same key for an id that is checked as an app id only: the pilot's shared app is the one app
+ * (`templates`), which `assertEnclosureId` keeps out of the move-in enclosures. For any other id
+ * the two give the same key.
+ */
+export function keyOfEnclosure(directoryKey: string, id: string): string {
   if (directoryKey.length < 32) throw new Error('The directory key must be at least 32 characters')
-  return `tze1-${createHmac('sha256', directoryKey).update(`enclosure:${assertEnclosureId(enclosure)}`).digest('base64url')}`
+  return `tze1-${createHmac('sha256', directoryKey).update(`enclosure:${assertTemplateId(id)}`).digest('base64url')}`
 }
 
 /** The enclosure's build: `<builds folder>/<id>`, the folder `tinyzoo host build` wrote (its host-build.json, its node_modules). */

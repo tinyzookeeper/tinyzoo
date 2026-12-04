@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { parseOperatorEmails, parseSignupMode, type SignupMode } from '#shared/invitations'
 
 const flag = (v: unknown, fallback: boolean) => (v === undefined || v === null || v === '' ? fallback : String(v) === 'true')
 
@@ -7,9 +8,19 @@ export function requireVerifiedEmail(): boolean {
   return flag(useRuntimeConfig().requireVerifiedEmail, !import.meta.dev)
 }
 
-/** Whether anybody may make an account here: NUXT_SIGNUP=closed turns them away. */
+/** Who may make an account: NUXT_SIGNUP = open (anybody, the default), closed (nobody) or invite (only with an invitation). */
+export function signupMode(): SignupMode {
+  return parseSignupMode(useRuntimeConfig().signup)
+}
+
+/** Whether anybody may make an account without more ado (the open mode). */
 export function signupOpen(): boolean {
-  return String(useRuntimeConfig().signup || 'open').trim().toLowerCase() !== 'closed'
+  return signupMode() === 'open'
+}
+
+/** NUXT_OPERATOR_EMAILS: the accounts that run the platform (their e-mail must also be confirmed). */
+export function operatorEmails(): string[] {
+  return parseOperatorEmails(useRuntimeConfig().operatorEmails)
 }
 
 export function maxSitesPerUser(): number {

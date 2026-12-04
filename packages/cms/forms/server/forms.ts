@@ -1,6 +1,7 @@
 import { resolveText } from 'tinyzoo'
 import type { CmsEntity, CmsRegistry } from 'tinyzoo'
 import { listedRecipients } from './formSettings'
+import { submissionSubject } from '../subject'
 
 // Website forms (defineForm): what the website needs to draw one, who hears about a
 // submission, and the email they get.
@@ -93,11 +94,7 @@ export async function submissionEmail(event: unknown, opts: { to: string; e: Cms
   const replyTo = emailField ? String(opts.row[emailField.key]) : undefined
   const nameField = schema.fields.find((f: any) => f.type === 'text' && f.format !== 'email' && !f.multiline && typeof opts.row[f.key] === 'string' && opts.row[f.key])
   const who = nameField ? String(opts.row[nameField.key]).slice(0, 80) : (replyTo ?? '')
-  const subject = locale === 'cs'
-    ? (who ? `Nová zpráva od ${who}: ${schema.label}` : `Nová zpráva: ${schema.label} (${site})`)
-    : locale === 'de'
-      ? (who ? `Neue Nachricht von ${who}: ${schema.label}` : `Neue Nachricht: ${schema.label} (${site})`)
-      : (who ? `New message from ${who}: ${schema.label}` : `New message: ${schema.label} (${site})`)
+  const subject = submissionSubject(locale, who, schema.label, site)
   const open = locale === 'cs' ? 'Otevřít v administraci' : locale === 'de' ? 'In der Verwaltung öffnen' : 'Open in the admin'
   const text = [...lines.map((l: any) => `${l.label}:\n${l.value}\n`), opts.adminUrl ? `${open}: ${opts.adminUrl}` : ''].join('\n')
   const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#1f2023">`

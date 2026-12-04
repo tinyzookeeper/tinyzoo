@@ -99,12 +99,18 @@ export interface AccountView {
   devVerifyUrl: string | null
   /** What follows a site's address on this host: ".localhost" locally (or what NUXT_HOSTING_LOCAL_PUBLIC_URL says), ".pushbase.app" on Pushbase. */
   siteHost: string
+  /** The ids of the templates that may be made here (the enclosure driver serves the templates of one app); null: all of the ready ones. */
+  hostedTemplates: string[] | null
   /** A website can be moved in here as an archive (the shared driver takes one). */
   canImport: boolean
   /** Websites are made here. False with NUXT_HOSTING_DRIVER=none: accounts, sign-in for websites and connecting one, nothing else. */
   canCreate: boolean
   /** New accounts may be made here. False with NUXT_SIGNUP=closed: only signing in. */
   canSignUp: boolean
+  /** Who may make an account (NUXT_SIGNUP): anybody, nobody, or only people with an invitation link. */
+  signupMode: 'open' | 'closed' | 'invite'
+  /** The account is one of NUXT_OPERATOR_EMAILS (confirmed): it makes the invitations. */
+  isOperator: boolean
 }
 
 export interface SlugCheck {
