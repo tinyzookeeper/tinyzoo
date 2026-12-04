@@ -44,7 +44,7 @@ const cs = {
   draftBar: 'Náhled konceptu · zatím není na webu',
   emptyHomeTitle: 'Připravme úvodní stránku.',
   emptyHomeText: 'V administraci vytvořte úvodní stránku s adresou home.',
-  newsEyebrow: 'Vývoj během pilotu',
+  newsEyebrow: 'Co je nového',
   newsTitle: 'Novinky',
   newsLede: 'Nové funkce i opravy chyb. Tady vidíte, co se v tinyzoo mění. Nejnovější změny jsou nahoře.',
   newsEmpty: 'První novinky sem teprve přidáme.',
@@ -121,6 +121,14 @@ const cs = {
   docsZoomClose: 'Zavřít obrázek',
   searchKindDocs: 'Dokumentace',
   searchInDocs: 'V dokumentaci',
+  templatesFilter: 'Obor',
+  templatesFilterAll: 'Vše',
+  templatesLooksOne: '1 vzhled',
+  templatesLooksFew: '{n} vzhledy',
+  templatesLooks: '{n} vzhledů',
+  templatesShowAll: 'Ukázat všech {n} šablon',
+  templatesPicture: 'Úvodní obrazovka šablony {name}',
+  invitationAnchor: 'pozvanka',
 }
 export type SiteText = typeof cs
 
@@ -142,7 +150,7 @@ const en: SiteText = {
   draftBar: 'Draft preview · not on the website yet',
   emptyHomeTitle: "Let's set up the home page.",
   emptyHomeText: 'Create a page with the address home in the admin.',
-  newsEyebrow: 'Changes during the pilot',
+  newsEyebrow: 'What changed',
   newsTitle: "What's new",
   newsLede: 'New features and fixes. This is where you see what changes in tinyzoo. The newest changes are at the top.',
   newsEmpty: 'The first updates are on their way.',
@@ -219,6 +227,14 @@ const en: SiteText = {
   docsZoomClose: 'Close picture',
   searchKindDocs: 'Docs',
   searchInDocs: 'In the docs',
+  templatesFilter: 'Field',
+  templatesFilterAll: 'All',
+  templatesLooksOne: '1 look',
+  templatesLooksFew: '{n} looks',
+  templatesLooks: '{n} looks',
+  templatesShowAll: 'Show all {n} templates',
+  templatesPicture: 'The first screen of the {name} template',
+  invitationAnchor: 'invitation',
 }
 
 const de: SiteText = {
@@ -239,7 +255,7 @@ const de: SiteText = {
   draftBar: 'Vorschau des Entwurfs · noch nicht auf der Website',
   emptyHomeTitle: 'Richten wir die Startseite ein.',
   emptyHomeText: 'Legen Sie im Admin eine Seite mit der Adresse home an.',
-  newsEyebrow: 'Entwicklung während des Pilotprojekts',
+  newsEyebrow: 'Was sich geändert hat',
   newsTitle: 'Neuigkeiten',
   newsLede: 'Neue Funktionen und Fehlerbehebungen. Hier sehen Sie, was sich in tinyzoo ändert. Die neuesten Änderungen stehen oben.',
   newsEmpty: 'Die ersten Neuigkeiten folgen bald.',
@@ -316,6 +332,14 @@ const de: SiteText = {
   docsZoomClose: 'Bild schließen',
   searchKindDocs: 'Dokumentation',
   searchInDocs: 'In der Dokumentation',
+  templatesFilter: 'Branche',
+  templatesFilterAll: 'Alle',
+  templatesLooksOne: '1 Design',
+  templatesLooksFew: '{n} Designs',
+  templatesLooks: '{n} Designs',
+  templatesShowAll: 'Alle {n} Vorlagen zeigen',
+  templatesPicture: 'Die erste Seite der Vorlage {name}',
+  invitationAnchor: 'einladung',
 }
 
 export const SITE_TEXT: Record<Lang, SiteText> = { cs, en, de }

@@ -112,6 +112,14 @@ guide in its three languages and the developer pages. Nothing of it is in the da
   in the admin has none, so the docs are in the menu on every deployment; add the link in the admin to place it
   yourself.
 
+## The hosted tinyzoo: templates and invitations
+
+The hosted tinyzoo starts as an invite-only pilot, so the website asks for an invitation instead of offering a sign-up.
+
+- **Invitation requests** are the form `invitation` in `cms.config.ts` (`Invitation`), shown by the **Žádost o pozvánku** block (`BlockInvitation.vue`). Requests land in the admin under *Žádosti o pozvánku*; who gets an email about them is set under *Formuláře*. The block's section has an id per language (`#pozvanka`, `#invitation`, `#einladung`, `invitationAnchor` in `app/lib/site-i18n.ts`), so any button on the page can lead to it.
+- **The template gallery** is the **Šablony** block (`BlockTemplates.vue`). Editors write its heading, text and button; the templates themselves are code: `app/lib/hosted-templates.json` and one picture each in `public/templates/<id>.webp`, both made by `pnpm templates` (`scripts/templates.ts`) from the account service's list (`cloud/shared/templates.ts`) and its pictures (`cloud/public/templates`). The account service has Czech and English; the German texts are this site's own and are kept when the JSON is written again (the run names any that are missing). Run it after templates are added or renamed.
+- Content changes waiting for review are in `content-drafts/`.
+
 ## Change what editors can write
 
 Everything editors can write is in `cms.config.ts`. After a change:
@@ -125,11 +133,12 @@ pnpm db:migrate             # applies it
 
 | | |
 |---|---|
-| `cms.config.ts` | content model: languages, settings, page blocks, news, plans, menus, the feedback form |
+| `cms.config.ts` | content model: languages, settings, page blocks, news, plans, menus, the feedback and invitation forms |
 | `app/components/global/Block*.vue` | how each block looks (`hero` → `BlockHero.vue`) |
 | `app/pages/[...slug].vue` | every address: pages, the news list and news items, in all languages |
 | `modules/docs/`, `app/pages/dokumentace/`, `server/api/site-docs/`, `shared/docs.ts` | the documentation, rendered from `docs/` (above) |
 | `app/lib/site-i18n.ts` | the languages, their address prefixes and the few texts that live in code |
 | `app/layouts/default.vue` | header (menu, language switcher), footer |
+| `app/app.vue` | `<html lang>` per page (see the comment: nuxt-seo-utils' low-priority `lang` won unhead's merge, so every page said `cs`) and the cookie banner |
 | `app/pages/design-system.vue`, `app/lib/design-system-i18n.ts` | the admin's design system in the admin's own look (`/design-system`, `/en/design-system`, `/de/designsystem`): in the footer menu, or right-click (long-press) the logo in the header |
 | `scripts/seed.mjs`, `seed/` | the content, its translations and media; `seed/plans.mjs` the starting plans (`scripts/seed-plans.mjs`) |

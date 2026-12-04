@@ -13,6 +13,7 @@
     "cms:client": "tsx node_modules/tinyzoo/cli/index.ts client app/lib/cms-content.ts",
     "seed": "node scripts/seed.mjs",
     "seed:plans": "node scripts/seed-plans.mjs",
+    "templates": "tsx scripts/templates.ts",
     "reset": "node scripts/reset.mjs"
   },
   "dependencies": {

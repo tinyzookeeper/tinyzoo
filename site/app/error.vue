@@ -6,7 +6,9 @@ const { lang, t, to } = useLang()
 // The switcher has no same page to offer here (and must not keep the last page's).
 useAlternates().value = {}
 useAlternatesFallback().value = null
-useHead({ htmlAttrs: { lang }, title: () => (notFound.value ? t('notFoundHead') : t('errorTitle')) })
+useHead({ title: () => (notFound.value ? t('notFoundHead') : t('errorTitle')) })
+// The error page stands in for app.vue, so it sets <html lang> the same way (see app.vue).
+useHead({ htmlAttrs: { lang } }, { tagPriority: 110 })
 </script>
 
 <template>
