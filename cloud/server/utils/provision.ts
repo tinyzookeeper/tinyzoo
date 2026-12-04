@@ -197,6 +197,11 @@ function repoRoot(driver: string): string {
   }
 }
 
+/** The corepack settings of this process (COREPACK_HOME and the like), for a child that runs pnpm. */
+export function corepackEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => e[0].startsWith('COREPACK_') && typeof e[1] === 'string'))
+}
+
 /**
  * Run the template's seed (`pnpm seed` in its source folder) against the running site. On a
  * fresh site it makes the first account (the service account) with the setup code, then fills
@@ -215,6 +220,9 @@ function seedSite(template: TemplateDef, internalUrl: string, secrets: SiteSecre
       env: {
         PATH: process.env.PATH ?? '',
         HOME: process.env.HOME ?? '',
+        // pnpm comes through corepack: the image prepares it under COREPACK_HOME (cloud/Dockerfile.hosting).
+        // Without these, corepack looks in $HOME/.cache, which the image's user cannot write, and the seed dies.
+        ...corepackEnv(),
         SEED_URL: internalUrl,
         SEED_EMAIL: serviceEmail(),
         SEED_PASSWORD: secrets.servicePassword,
