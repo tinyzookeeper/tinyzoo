@@ -385,6 +385,7 @@ pnpm --filter tinyzoo-cloud e2e:shared                     # the shared driver: 
 CLOUD_CUSTOM_TYPES=on pnpm --filter tinyzoo-cloud e2e:shared   # the same, and a content type of a site's own
 pnpm --filter tinyzoo-cloud e2e:account                    # the account service: the protocol, then one real Photographer site, about half a minute
 pnpm --filter tinyzoo-cloud e2e:signin                     # sign-in through the account for real: the cloud, real sites, a real browser, about a minute
+pnpm --filter tinyzoo-cloud e2e:enclosure                  # the invite-only pilot: invitations, two sites made at once in a running shared app, nothing crosses, delete; own Postgres and MinIO containers, under half a minute
 pnpm --filter tinyzoo-cloud e2e:ops                        # the directory in Postgres, domains, limits, moving out and in, postgres:close, about a minute
 pnpm --filter tinyzoo-cloud walkthrough                    # films the walkthrough and takes the screenshots into cloud/.preview/, about 40 minutes
 pnpm --filter tinyzoo-cloud walkthrough --quick            # the two films small and fast, to try things out, about 10 minutes

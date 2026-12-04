@@ -41,7 +41,7 @@ them (`cloud/Dockerfile.hosting`, *Deploying the account service* in `cloud/READ
 | `NUXT_SESSION_NAME` | `__Host-tinyzoo`: the sign-in cookie of every site, bound to its host name |
 | `NUXT_CMS_BUILDER` | `on`: the builder in the editor (experimental) |
 | `NUXT_CMS_CUSTOM_TYPES` | `on`: a site's own content types (experimental) |
-| `NUXT_SITE_INDEXABLE` | `false` while the templates' sites are demos that search engines must not list |
+| `NUXT_SITE_INDEXABLE` | `false` keeps every site of the app out of search engines (`docs/hosted-pilot.md` says why the pilot starts with it); unset, the sites may be listed |
 | `NUXT_CMS_MAIL_TRANSPORT` | `smtp` |
 | `NUXT_CMS_MAIL_FROM` | the sender of every site's mail: `no-reply@forms.tinyzoo.dev` (a display name before it is fine) |
 | `NUXT_CMS_MAIL_SMTP_HOST`, `_PORT`, `_SECURE`, `_USER`, `_PASS` | the mail server |
