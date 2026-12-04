@@ -1,4 +1,5 @@
 import type { CmsMailConfig, CmsMailMessage } from '../utils/cmsMail'
+import { fromWithName } from './layout'
 
 // Node mail transports: smtp (nodemailer), file (one JSON file per email — for tests
 // and for looking at emails locally without a mail server) and log (stdout).
@@ -8,7 +9,13 @@ const mailState = cmsSiteScoped(() => ({ transporter: undefined as any, key: '' 
 
 /** Who the mail would come from and whom a reply would reach, for the log: an operator checks the sender settings there (no password or body). */
 function logSender(msg: CmsMailMessage, cfg: CmsMailConfig): string {
-  return `from ${cfg.from}, reply-to ${msg.replyTo || 'none'}`
+  return `from ${shownFrom(msg, cfg)}, reply-to ${msg.replyTo || 'none'}`
+}
+
+/** From as a line of text: the message's display name (quoted) with the configured address, or the configured From. */
+function shownFrom(msg: CmsMailMessage, cfg: CmsMailConfig): string {
+  const from = fromWithName(cfg.from, msg.fromName)
+  return typeof from === 'string' ? from : `${JSON.stringify(from.name)} <${from.address}>`
 }
 
 /** Sends the message; false when the transport could not really send it (it only logs), so callers can say so. */
@@ -26,7 +33,8 @@ export async function deliverMail(msg: CmsMailMessage, cfg: CmsMailConfig): Prom
       })
       state.key = key
     }
-    await state.transporter.sendMail({ from: cfg.from, to: msg.to, subject: msg.subject, text: msg.text, html: msg.html, ...(msg.replyTo ? { replyTo: msg.replyTo } : {}) })
+    // The site's name as the display name, the configured address (nodemailer quotes and encodes the name).
+    await state.transporter.sendMail({ from: fromWithName(cfg.from, msg.fromName), to: msg.to, subject: msg.subject, text: msg.text, html: msg.html, ...(msg.replyTo ? { replyTo: msg.replyTo } : {}) })
     return true
   }
   if (cfg.transport === 'file') {
@@ -35,7 +43,8 @@ export async function deliverMail(msg: CmsMailMessage, cfg: CmsMailConfig): Prom
     const dir = resolve(process.cwd(), cfg.file.dir || '.cms-mail')
     await mkdir(dir, { recursive: true })
     const name = `${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomUUID()}.json`
-    await writeFile(join(dir, name), JSON.stringify({ from: cfg.from, ...msg }, null, 2))
+    const { fromName: _name, ...rest } = msg
+    await writeFile(join(dir, name), JSON.stringify({ from: shownFrom(msg, cfg), ...rest }, null, 2))
     return true
   }
   // In production the body stays out of the logs: it holds one-time sign-in links,

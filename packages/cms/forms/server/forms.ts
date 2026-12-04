@@ -1,7 +1,7 @@
 import { resolveText } from 'tinyzoo'
 import type { CmsEntity, CmsRegistry } from 'tinyzoo'
 import { listedRecipients } from './formSettings'
-import { submissionSubject } from '../subject'
+import { submissionMail, type SubmittedField } from '../email'
 
 // Website forms (defineForm): what the website needs to draw one, who hears about a
 // submission, and the email they get.
@@ -75,38 +75,28 @@ export async function formRecipients(db: any, reg: CmsRegistry, e: CmsEntity): P
   return (Array.isArray(env) ? env.map(String) : String(env || '').split(',')).map((s) => s.trim()).filter(Boolean)
 }
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c]!))
-
-/** The email about a new submission: every field, and a link to it in the admin. */
+/**
+ * The email about a new submission, in the site's brand: the message in a box, the other
+ * fields below it, a button that replies to the visitor (when they gave an address) and one
+ * that opens the entry in the admin. From shows "{site} – web"; replies go to the visitor.
+ */
 export async function submissionEmail(event: unknown, opts: { to: string; e: CmsEntity; row: Record<string, any>; adminUrl: string | null }) {
-  const { locale, site } = await emailContext(event)
-  const schema = formSchema(opts.e, locale)
-  const lines = schema.fields.map((f: any) => {
+  const ctx = await emailContext(event)
+  const schema = formSchema(opts.e, ctx.locale)
+  const fields: SubmittedField[] = schema.fields.map((f: any) => {
     const v = opts.row[f.key]
-    const shown = v === null || v === undefined || v === '' ? '—'
-      : f.type === 'boolean' ? (v ? (locale === 'cs' ? 'Ano' : locale === 'de' ? 'Ja' : 'Yes') : (locale === 'cs' ? 'Ne' : locale === 'de' ? 'Nein' : 'No'))
-      : f.type === 'select' ? (f.options.find((o: any) => o.value === v)?.label ?? String(v))
-      : v instanceof Date ? v.toISOString() : String(v)
-    return { label: f.label, value: shown }
+    const value = f.type === 'select' && v !== null && v !== undefined && v !== '' ? (f.options.find((o: any) => o.value === v)?.label ?? String(v))
+      : v instanceof Date ? v.toISOString()
+      : v
+    return { label: f.label, value, multiline: !!f.multiline, email: f.format === 'email' }
   })
-  // Reply straight to the visitor; the subject says who wrote.
+  // Reply straight to the visitor; the subject and the heading say who wrote.
   const emailField = schema.fields.find((f: any) => f.format === 'email' && typeof opts.row[f.key] === 'string' && opts.row[f.key])
   const replyTo = emailField ? String(opts.row[emailField.key]) : undefined
   const nameField = schema.fields.find((f: any) => f.type === 'text' && f.format !== 'email' && !f.multiline && typeof opts.row[f.key] === 'string' && opts.row[f.key])
-  const who = nameField ? String(opts.row[nameField.key]).slice(0, 80) : (replyTo ?? '')
-  const subject = submissionSubject(locale, who, schema.label, site)
-  const open = locale === 'cs' ? 'Otevřít v administraci' : locale === 'de' ? 'In der Verwaltung öffnen' : 'Open in the admin'
-  const text = [...lines.map((l: any) => `${l.label}:\n${l.value}\n`), opts.adminUrl ? `${open}: ${opts.adminUrl}` : ''].join('\n')
-  const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#1f2023">`
-    + lines.map((l: any) => {
-      // Computed first: a regex inside a template placeholder stops Nitro auto-imports.
-      const value = escapeHtml(l.value).split('\n').join('<br>')
-      const label = escapeHtml(l.label)
-      return `<p style="margin:0 0 12px"><strong>${label}</strong><br>${value}</p>`
-    }).join('')
-    + (opts.adminUrl ? `<p style="margin:20px 0 0"><a href="${escapeHtml(opts.adminUrl)}">${escapeHtml(open)}</a></p>` : '')
-    + `</div>`
-  return { to: opts.to, subject, text, html, replyTo }
+  const name = nameField ? String(opts.row[nameField.key]).slice(0, 80) : ''
+  const mail = submissionMail(siteMailContext(ctx, opts.adminUrl), { form: schema.label, fields, name, replyTo, adminUrl: opts.adminUrl })
+  return { to: opts.to, ...mail, replyTo }
 }
 
 /** Cloudflare Turnstile: true when not configured, or the token passes. */

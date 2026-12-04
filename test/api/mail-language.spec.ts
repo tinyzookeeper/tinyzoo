@@ -55,14 +55,14 @@ describe('password reset mail', () => {
     const res = await anonymous().request('POST', '/api/cms/_auth/forgot', { json: { email: person.email }, headers: { 'accept-language': 'en-US,en;q=0.9' } })
     expect(res.status).toBe(200)
     const mail = await waitForMail(person.email, (m) => /password/i.test(m.subject))
-    expect(mail.subject).toMatch(/Reset your password/)
+    expect(mail.subject).toMatch(/^Reset password · /)
   })
 
   it('a saved language wins over the browser', async () => {
     const person = await newAccount('editor')
     expect((await person.client.patch('/api/cms/_auth/me', { locale: 'cs' })).status).toBe(200)
     await anonymous().request('POST', '/api/cms/_auth/forgot', { json: { email: person.email }, headers: { 'accept-language': 'en-US,en;q=0.9' } })
-    const mail = await waitForMail(person.email, (m) => /hesla/i.test(m.subject))
-    expect(mail.subject).toMatch(/Obnovení hesla/)
+    const mail = await waitForMail(person.email, (m) => /heslo/i.test(m.subject))
+    expect(mail.subject).toMatch(/^Nové heslo · /)
   })
 })
