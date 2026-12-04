@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { submissionSubject } from '../../packages/cms/forms/server/forms'
+import { submissionSubject } from '../../packages/cms/forms/subject'
 
 // The email about a form submission always names the site, so one mailbox can tell sites apart.
 describe('submissionSubject', () => {

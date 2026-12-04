@@ -1,6 +1,7 @@
 import { resolveText } from 'tinyzoo'
 import type { CmsEntity, CmsRegistry } from 'tinyzoo'
 import { listedRecipients } from './formSettings'
+import { submissionSubject } from '../subject'
 
 // Website forms (defineForm): what the website needs to draw one, who hears about a
 // submission, and the email they get.
@@ -75,21 +76,6 @@ export async function formRecipients(db: any, reg: CmsRegistry, e: CmsEntity): P
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c]!))
-
-/**
- * The subject of the email about a submission: who wrote (when the form has a name or an address),
- * which form, and always the site, so a mailbox that hears from several sites can tell them apart.
- * cs: `Nová zpráva od Jana: Poptávka · Web`, without a name `Nová zpráva: Poptávka · Web`.
- */
-export function submissionSubject(locale: string, who: string, form: string, site: string): string {
-  const lang = locale.split('-')[0]
-  const head = lang === 'cs' ? 'Nová zpráva' : lang === 'de' ? 'Neue Nachricht' : 'New message'
-  const from = lang === 'cs' ? 'od' : lang === 'de' ? 'von' : 'from'
-  // Built from parts: a template literal nested inside a placeholder stops Nitro auto-imports.
-  const by = who ? ' ' + from + ' ' + who : ''
-  const where = site ? ' · ' + site : ''
-  return head + by + ': ' + form + where
-}
 
 /** The email about a new submission: every field, and a link to it in the admin. */
 export async function submissionEmail(event: unknown, opts: { to: string; e: CmsEntity; row: Record<string, any>; adminUrl: string | null }) {

@@ -153,13 +153,27 @@ async function createDatabase(siteId: string, name: string, password: string): P
     await prepareDirectory()
     const pool = adminPool()
     const role = !!(await pool.query('select 1 from pg_roles where rolname = $1', [name])).rowCount
-    const { rows: [db] } = await pool.query<{ comment: string | null }>('select shobj_description(oid, \'pg_database\') as comment from pg_database where datname = $1', [name])
-    const { rows: [rl] } = await pool.query<{ comment: string | null }>('select shobj_description(oid, \'pg_authid\') as comment from pg_roles where rolname = $1', [name])
-    const own = db ? db.comment === markerOf(siteId) : role ? rl?.comment === markerOf(siteId) : true
-    if (!own) found = [role ? 'a user' : '', db ? 'a database' : ''].filter(Boolean).join(' and ')
+    const owned = await ownership(siteId, name)
+    const own = owned.db ? owned.dbIsSite : role ? owned.roleIsSite : true
+    if (!own) found = [role ? 'a user' : '', owned.db ? 'a database' : ''].filter(Boolean).join(' and ')
     else {
-      await pool.query(`${role ? 'alter' : 'create'} role ${ident} ${rights}`)
-      await pool.query(`comment on role ${ident} is ${marker}`)
+      // The role and its comment in one transaction: a create cut off between them would leave a
+      // role no retry could tell as this site's.
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        await client.query(`${role ? 'alter' : 'create'} role ${ident} ${rights}`)
+        await client.query(`comment on role ${ident} is ${marker}`)
+        await client.query('commit')
+      }
+      catch (err) {
+        await client.query('rollback').catch(() => {})
+        throw err
+      }
+      finally {
+        client.release()
+      }
+      const db = owned.db
       // The admin user is no superuser (a Pushbase admin link: CREATEDB and CREATEROLE). From
       // Postgres 16 on, it may only make a database owned by a role it can SET ROLE to, and only
       // drop a database it is a member of the owner of: it makes itself a member of the site's role.
@@ -175,10 +189,28 @@ async function createDatabase(siteId: string, name: string, password: string): P
   if (found) throw new HostingError('database_failed', `the name ${name} is taken (${found}) by something that is not this site's`)
 }
 
-async function dropDatabase(name: string): Promise<void> {
+/**
+ * Whose the database and the role of a name are. A database is the site's when its comment names
+ * the site, or when it has no comment (a create cut off before the comment) and its owner is the
+ * role of the same name that is marked as the site's.
+ */
+async function ownership(siteId: string, name: string): Promise<{ db: boolean; dbIsSite: boolean; role: boolean; roleIsSite: boolean }> {
+  const pool = adminPool()
+  const { rows: [rl] } = await pool.query<{ comment: string | null }>('select shobj_description(oid, \'pg_authid\') as comment from pg_roles where rolname = $1', [name])
+  const { rows: [db] } = await pool.query<{ comment: string | null; owner: string }>('select shobj_description(oid, \'pg_database\') as comment, pg_get_userbyid(datdba) as owner from pg_database where datname = $1', [name])
+  const roleIsSite = !!rl && rl.comment === markerOf(siteId)
+  const dbIsSite = !!db && (db.comment === markerOf(siteId) || (db.comment === null && db.owner === name && roleIsSite))
+  return { db: !!db, dbIsSite, role: !!rl, roleIsSite }
+}
+
+/** Drop the site's database and role, only what is marked as this site's: a name held by anything else is left alone. */
+async function dropDatabase(siteId: string, name: string): Promise<void> {
   const ident = quoteIdent(name)
-  await adminPool().query(`drop database if exists ${ident} with (force)`)
-  await adminPool().query(`drop role if exists ${ident}`)
+  const owned = await ownership(siteId, name)
+  if (owned.db && !owned.dbIsSite) throw new HostingError('database_failed', `the database ${name} is not this site's: it is left as it is`)
+  if (owned.role && !owned.roleIsSite) throw new HostingError('database_failed', `the user ${name} is not this site's: it is left as it is`)
+  if (owned.db) await adminPool().query(`drop database if exists ${ident} with (force)`)
+  if (owned.role) await adminPool().query(`drop role if exists ${ident}`)
 }
 
 // ── what a site answers ─────────────────────────────────────────────────────────
@@ -207,11 +239,30 @@ async function readyStatus(url: string): Promise<number | null> {
   }
 }
 
-async function waitUntilAnswers(url: string, siteId: string, timeoutMs: number): Promise<void> {
+/** The site's status route takes this site's token: what answers at the address is this site, not another one that holds the name. */
+async function isThisSite(url: string, statusToken: string): Promise<number | null> {
+  try {
+    const res = await fetch(`${url}/api/health/status`, { signal: AbortSignal.timeout(3000), redirect: 'manual', headers: { accept: 'application/json', authorization: `Bearer ${statusToken}` } })
+    return res.status
+  }
+  catch {
+    return null
+  }
+}
+
+async function waitUntilAnswers(url: string, siteId: string, timeoutMs: number, statusToken: string): Promise<void> {
   const until = Date.now() + timeoutMs
   let last: number | null = null
   for (;;) {
-    if (await siteAnswers(url)) return
+    if (await siteAnswers(url)) {
+      const status = await isThisSite(url, statusToken)
+      if (status === 200) return
+      // Ready, but its status refuses this site's token: another site answers at this address
+      // (a name live under the sites' domain that is missing from NUXT_RESERVED_SLUGS).
+      if (status === 401 || status === 403) {
+        throw new HostingError('start_failed', `another site answers at ${url}: its status refuses ${siteId}'s token. Add the name to NUXT_RESERVED_SLUGS.`)
+      }
+    }
     last = await readyStatus(url)
     if (Date.now() > until) {
       throw new HostingError('start_timeout', `the shared app did not serve ${siteId} at ${url} within ${Math.round(timeoutMs / 1000)} s (its ready check answered ${last ?? 'nothing'}). `
@@ -289,6 +340,15 @@ async function storedRow(c: Config, siteId: string): Promise<SharedSiteRow | nul
 async function putRow(c: Config, row: SharedSiteRow): Promise<boolean> {
   const key = keyOfEnclosure(c.directoryKey, c.enclosure)
   return store().turn(c.enclosure, async (all, write) => {
+    // Two rows with one host name stop the app from taking the directory at all (every site
+    // would keep the old list, and none would start after a restart): refused here.
+    const hosts = new Set([...row.hosts, ...(row.alsoHosts ?? [])])
+    const clash = all.find((s) => s.id !== row.id && [...((s.row as any)?.hosts ?? []), ...((s.row as any)?.alsoHosts ?? [])].some((h: string) => hosts.has(h)))
+    if (clash) throw new HostingError('start_failed', `the host ${row.hosts[0]} is already in the directory for another site (${clash.id})`)
+    // Under the directory's lock: a site being removed (or gone) gets no row back, so a
+    // refresh that runs beside a removal cannot leave a row behind.
+    const [kept] = await useDb().select({ status: schema.sites.status }).from(schema.sites).where(eq(schema.sites.id, row.id))
+    if (!kept || kept.status === 'removing' || kept.status === 'removed') throw new HostingError('start_failed', `the site ${row.id} is being removed: its row is not written`)
     const found = all.find((s) => s.id === row.id)
     if (found && found.app === c.enclosure) {
       try { if (JSON.stringify(decryptSiteRow(found.row as unknown as SharedSiteRow, key)) === JSON.stringify(row)) return false }
@@ -326,7 +386,7 @@ async function bring(site: HostedSite, timeoutMs: number): Promise<SharedSiteRow
   const row = rowOf(c, site, await passwordOf(c, site), kept, await ownerEmail(site.siteId))
   const written = await putRow(c, row).catch((err) => { throw new HostingError('start_failed', String(err?.message ?? err)) })
   const url = internalUrlOf(c, site.slug)
-  if (!row.state || row.state === 'read-only') await waitUntilAnswers(url, site.siteId, timeoutMs)
+  if (!row.state || row.state === 'read-only') await waitUntilAnswers(url, site.siteId, timeoutMs, row.config.status.token)
   else if (written) await waitUntilNotServed(url, 10_000)
   return row
 }
@@ -423,7 +483,7 @@ export function enclosureDriver(): HostingDriver {
       const row = rowOf(c, spec, password, kept, await ownerEmail(spec.siteId))
       await putRow(c, row).catch((err) => { throw new HostingError('start_failed', String(err?.message ?? err)) })
       const internalUrl = internalUrlOf(c, spec.slug)
-      await waitUntilAnswers(internalUrl, spec.siteId, 120_000)
+      await waitUntilAnswers(internalUrl, spec.siteId, 120_000, row.config.status.token)
       await onStep('start', 'done')
       const storage = storageOf(c, spec.siteId)
       return {
@@ -458,7 +518,7 @@ export function enclosureDriver(): HostingDriver {
         if (c.publicPattern) await waitUntilGone(internalUrlOf(c, site.slug), 10_000)
         await sleep(1000)
       }
-      await dropDatabase(enclosureDatabaseName(site.siteId, c.databasePrefix))
+      await dropDatabase(site.siteId, enclosureDatabaseName(site.siteId, c.databasePrefix))
       // What the site's state says it used, else what is set now.
       const kind = (site.state?.storage as { kind?: string } | undefined)?.kind ?? c.storage
       if (kind === 's3') {
