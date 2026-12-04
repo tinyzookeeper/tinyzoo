@@ -7,6 +7,7 @@ const input = z.object({ name: nameSchema, email: emailSchema, password: passwor
 
 export default defineEventHandler(async (event) => {
   await migrationsReady()
+  if (!signupOpen()) throw fail(403, 'signup.closed', 'New accounts are not open yet')
   const data = await readInput(event, input)
   if (tooManyAttempts(`signup:${clientIp(event)}`, 10)) throw fail(429, 'tooMany', 'Too many attempts, try again in a few minutes')
   const db = useDb()

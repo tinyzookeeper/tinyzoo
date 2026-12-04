@@ -7,6 +7,11 @@ export function requireVerifiedEmail(): boolean {
   return flag(useRuntimeConfig().requireVerifiedEmail, !import.meta.dev)
 }
 
+/** Whether anybody may make an account here: NUXT_SIGNUP=closed turns them away. */
+export function signupOpen(): boolean {
+  return String(useRuntimeConfig().signup || 'open').trim().toLowerCase() !== 'closed'
+}
+
 export function maxSitesPerUser(): number {
   const n = Number(useRuntimeConfig().maxSitesPerUser)
   return Number.isInteger(n) && n > 0 ? n : 3

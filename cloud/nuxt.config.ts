@@ -47,6 +47,8 @@ export default defineNuxtConfig({
     operatorToken: '',
     // NUXT_MIGRATIONS_DIR: a folder of SQL migrations to use instead of the bundled ones.
     migrationsDir: '',
+    // NUXT_SIGNUP: 'closed' turns new accounts away (signing in keeps working); empty or 'open': anybody may sign up.
+    signup: '',
     // NUXT_MAX_SITES_PER_USER
     maxSitesPerUser: 3,
     // NUXT_REQUIRE_VERIFIED_EMAIL: 'true' | 'false'; empty = false in development, true in production.

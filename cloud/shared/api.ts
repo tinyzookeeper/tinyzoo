@@ -103,6 +103,8 @@ export interface AccountView {
   canImport: boolean
   /** Websites are made here. False with NUXT_HOSTING_DRIVER=none: accounts, sign-in for websites and connecting one, nothing else. */
   canCreate: boolean
+  /** New accounts may be made here. False with NUXT_SIGNUP=closed: only signing in. */
+  canSignUp: boolean
 }
 
 export interface SlugCheck {
