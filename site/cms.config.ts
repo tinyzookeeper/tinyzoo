@@ -215,7 +215,7 @@ const demo = defineBlock({
 
 const feedback = defineBlock({
   label: { cs: 'Formulář zpětné vazby', en: 'Feedback form', de: 'Feedbackformular' },
-  description: { cs: 'Formulář pro připomínky k pilotu, s nadpisem.', en: 'The pilot feedback form, with a heading.', de: 'Feedbackformular zum Pilotprojekt mit einer Überschrift.' },
+  description: { cs: 'Formulář pro připomínky a dotazy, s nadpisem.', en: 'The feedback form, with a heading.', de: 'Das Feedbackformular mit einer Überschrift.' },
   icon: 'i-lucide-mail',
   fields: {
     heading: f.text().label({ cs: 'Nadpis', en: 'Heading', de: 'Überschrift' }),
@@ -223,9 +223,41 @@ const feedback = defineBlock({
   },
 })
 
-export const Page = definePages({ blocks: { hero, features, showcase, code, steps, roadmap, faq, cta, text, demo, feedback }, localized: true })
+// The hosted tinyzoo's templates (BlockTemplates.vue): the gallery itself is code, from the
+// account service's list (`pnpm templates`); editors write what stands above it.
+const templates = defineBlock({
+  label: { cs: 'Šablony', en: 'Templates', de: 'Vorlagen' },
+  description: { cs: 'Galerie šablon hostovaného tinyzoo s obrázky. Šablony samotné doplňuje vývojář.', en: 'The gallery of the hosted tinyzoo’s templates, with pictures. The templates themselves come from the developers.', de: 'Die Galerie der Vorlagen des gehosteten tinyzoo, mit Bildern. Die Vorlagen selbst pflegen die Entwickler.' },
+  icon: 'i-lucide-layout-template',
+  fields: {
+    eyebrow: eyebrow(),
+    heading: f.text({ required: true }).label({ cs: 'Nadpis', en: 'Heading', de: 'Überschrift' }),
+    text: f.text({ multiline: true }).label({ cs: 'Text', en: 'Text', de: 'Text' }),
+    buttonLabel: f.text().label({ cs: 'Tlačítko', en: 'Button', de: 'Schaltfläche' }),
+    buttonUrl: f.text({ format: 'link' }).label({ cs: 'Tlačítko vede na', en: 'Button goes to', de: 'Linkziel der Schaltfläche' })
+      .help({ cs: 'Na formulář pro pozvánku na téže stránce vede #pozvanka (anglicky #invitation, německy #einladung).', en: 'The invitation form on the same page is #invitation (#pozvanka in Czech, #einladung in German).', de: 'Zum Einladungsformular auf derselben Seite führt #einladung (tschechisch #pozvanka, englisch #invitation).' }),
+  },
+})
 
-// ── what's new: the pilot's changelog ──
+const invitation = defineBlock({
+  label: { cs: 'Žádost o pozvánku', en: 'Invitation request', de: 'Einladungsanfrage' },
+  description: { cs: 'Formulář, kterým si lidé řeknou o pozvánku do hostovaného tinyzoo, s nadpisem a body.', en: 'The form people use to ask for an invitation to the hosted tinyzoo, with a heading and points.', de: 'Das Formular, mit dem man eine Einladung zum gehosteten tinyzoo anfragt, mit Überschrift und Punkten.' },
+  icon: 'i-lucide-ticket',
+  fields: {
+    eyebrow: eyebrow(),
+    heading: f.text().label({ cs: 'Nadpis', en: 'Heading', de: 'Überschrift' }),
+    text: f.text({ multiline: true }).label({ cs: 'Text', en: 'Text', de: 'Text' }),
+    points: f.list({
+      fields: { text: f.text({ required: true, max: 200 }).label({ cs: 'Bod', en: 'Point', de: 'Punkt' }) },
+      max: 6,
+      itemLabel: { cs: 'Bod', en: 'Point', de: 'Punkt' },
+    }).label({ cs: 'Body u formuláře', en: 'Points beside the form', de: 'Punkte neben dem Formular' }),
+  },
+})
+
+export const Page = definePages({ blocks: { hero, features, showcase, code, steps, roadmap, faq, cta, text, demo, feedback, templates, invitation }, localized: true })
+
+// ── what's new: tinyzoo's changelog ──
 // Its address in each language (the site's pages/[...slug].vue knows the same segments).
 const NEWS_PATH = { cs: '/novinky/:slug', en: '/news/:slug', de: '/neuigkeiten/:slug' }
 export const News = defineEntity('news', {
@@ -306,7 +338,7 @@ export const Plan = defineEntity('plan', {
   content: { public: true, search: false },
 })
 
-// ── menus, redirects, the feedback form ──
+// ── menus, redirects, the forms (feedback, invitation requests) ──
 export const Navigation = defineNavigation({ localized: true })
 export const Redirect = defineRedirects()
 
@@ -316,7 +348,7 @@ export const Redirect = defineRedirects()
 export const plugins = [formsPlugin(), consentPlugin({ localized: true, categories: ['analytics'] }), analyticsPlugin()]
 
 export const Feedback = defineForm('feedback', {
-  label: { en: 'Pilot feedback', cs: 'Zpětná vazba', de: 'Feedback zum Pilotprojekt' },
+  label: { en: 'Feedback', cs: 'Zpětná vazba', de: 'Feedback' },
   labelSingular: { en: 'Message', cs: 'Zpráva', de: 'Nachricht' },
   fields: {
     name: f.text({ required: true, max: 200 }).label({ en: 'Your name', cs: 'Vaše jméno', de: 'Ihr Name' }),
@@ -328,5 +360,31 @@ export const Feedback = defineForm('feedback', {
     message: f.text({ required: true, multiline: true, max: 5000 }).label({ en: 'Message', cs: 'Zpráva', de: 'Nachricht' }),
   },
   successMessage: { en: 'Thank you! We read every message.', cs: 'Díky! Čteme každou zprávu.', de: 'Vielen Dank! Wir lesen jede Nachricht.' },
+})
+// The hosted tinyzoo starts as an invite-only pilot: people ask for an invitation here, and the
+// requests land in the admin (Žádosti o pozvánku); who gets an email about them is set under Forms.
+const SITE_KIND_LABELS = {
+  personal: { cs: 'Osobní a tvůrčí', en: 'Personal and creative', de: 'Persönlich und kreativ' },
+  services: { cs: 'Služby a řemesla', en: 'Services and trades', de: 'Dienstleistungen und Handwerk' },
+  hospitality: { cs: 'Jídlo a ubytování', en: 'Food and accommodation', de: 'Gastronomie und Unterkunft' },
+  community: { cs: 'Sport a komunita', en: 'Sport and community', de: 'Sport und Gemeinschaft' },
+  property: { cs: 'Reality a stavby', en: 'Property and construction', de: 'Immobilien und Bau' },
+  business: { cs: 'Obchod a produkty', en: 'Shops and products', de: 'Handel und Produkte' },
+  other: { cs: 'Něco jiného', en: 'Something else', de: 'Etwas anderes' },
+}
+export const Invitation = defineForm('invitation', {
+  label: { cs: 'Žádosti o pozvánku', en: 'Invitation requests', de: 'Einladungsanfragen' },
+  labelSingular: { cs: 'Žádost', en: 'Request', de: 'Anfrage' },
+  description: { cs: 'Kdo si na webu řekl o pozvánku do hostovaného tinyzoo.', en: 'Who asked on the website for an invitation to the hosted tinyzoo.', de: 'Wer auf der Website eine Einladung zum gehosteten tinyzoo angefragt hat.' },
+  fields: {
+    name: f.text({ required: true, max: 200 }).label({ cs: 'Vaše jméno', en: 'Your name', de: 'Ihr Name' }),
+    email: f.text({ required: true, format: 'email' }).label({ cs: 'E-mail', en: 'Email', de: 'E-Mail' }),
+    kind: f.select({ options: ['personal', 'services', 'hospitality', 'community', 'property', 'business', 'other'] as const, labels: SITE_KIND_LABELS })
+      .optional().label({ cs: 'Jaký web chystáte', en: 'What kind of website', de: 'Welche Art von Website' }),
+    about: f.text({ required: true, multiline: true, max: 2000 }).label({ cs: 'Pro koho bude web a co na něm má být', en: 'Who the website is for, and what it should have', de: 'Für wen die Website ist und was sie enthalten soll' }),
+    currentSite: f.text({ max: 300 }).optional().label({ cs: 'Současný web, máte-li ho', en: 'Your current website, if you have one', de: 'Ihre bisherige Website, falls vorhanden' }),
+  },
+  submitLabel: { cs: 'Chci pozvánku', en: 'Request an invitation', de: 'Einladung anfragen' },
+  successMessage: { cs: 'Díky, vaši žádost máme. Ozveme se vám e-mailem.', en: 'Thank you, we have your request. We will get back to you by email.', de: 'Vielen Dank, wir haben Ihre Anfrage. Wir melden uns per E-Mail bei Ihnen.' },
 })
 export const FormSettings = defineFormSettings()

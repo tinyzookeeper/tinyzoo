@@ -1,0 +1,356 @@
+{
+  "fields": {
+    "general": {
+      "cs": "Univerzální",
+      "en": "General",
+      "de": "Allgemein"
+    },
+    "personal": {
+      "cs": "Osobní a tvůrčí",
+      "en": "Personal and creative",
+      "de": "Persönlich und kreativ"
+    },
+    "services": {
+      "cs": "Služby a řemesla",
+      "en": "Services and trades",
+      "de": "Dienstleistungen und Handwerk"
+    },
+    "hospitality": {
+      "cs": "Jídlo a ubytování",
+      "en": "Food and accommodation",
+      "de": "Gastronomie und Unterkunft"
+    },
+    "community": {
+      "cs": "Sport a komunita",
+      "en": "Sport and community",
+      "de": "Sport und Gemeinschaft"
+    },
+    "property": {
+      "cs": "Reality a stavby",
+      "en": "Property and construction",
+      "de": "Immobilien und Bau"
+    },
+    "business": {
+      "cs": "Obchod a produkty",
+      "en": "Shops and products",
+      "de": "Handel und Produkte"
+    }
+  },
+  "templates": [
+    {
+      "id": "basic",
+      "field": "general",
+      "name": {
+        "cs": "Základní web",
+        "en": "Basic website",
+        "de": "Einfache Website"
+      },
+      "description": {
+        "cs": "Web s úvodní stránkou, dalšími stránkami, aktualitami a kontaktem.",
+        "en": "A website with a home page, extra pages, news and contact details.",
+        "de": "Eine Website mit Startseite, weiteren Seiten, Neuigkeiten und Kontaktdaten."
+      },
+      "looks": 0
+    },
+    {
+      "id": "individual",
+      "field": "personal",
+      "name": {
+        "cs": "Živnostník a konzultant",
+        "en": "Freelancer and consultant",
+        "de": "Selbstständige und Berater"
+      },
+      "description": {
+        "cs": "Představte se a ukažte své služby, ceny a práci pro klienty.",
+        "en": "Introduce yourself and show your services, prices and client work.",
+        "de": "Stellen Sie sich vor und zeigen Sie Ihre Leistungen, Preise und Arbeiten für Kunden."
+      },
+      "looks": 3
+    },
+    {
+      "id": "photographer",
+      "field": "personal",
+      "name": {
+        "cs": "Fotograf",
+        "en": "Photographer",
+        "de": "Fotograf"
+      },
+      "description": {
+        "cs": "Ukažte své fotografie, nabídněte balíčky a přijímejte poptávky.",
+        "en": "Show your photos, list your packages and take enquiries.",
+        "de": "Zeigen Sie Ihre Fotos, bieten Sie Pakete an und nehmen Sie Anfragen entgegen."
+      },
+      "looks": 3
+    },
+    {
+      "id": "wedding",
+      "field": "personal",
+      "name": {
+        "cs": "Svatba",
+        "en": "Wedding",
+        "de": "Hochzeit"
+      },
+      "description": {
+        "cs": "Hosté najdou program, místo, ubytování a dary a mohou potvrdit účast.",
+        "en": "Give guests the schedule, venue, places to stay, gift ideas and a way to RSVP.",
+        "de": "Ablauf, Ort, Unterkünfte, Geschenkideen und Zusagen der Gäste an einem Ort."
+      },
+      "looks": 3
+    },
+    {
+      "id": "blog",
+      "field": "personal",
+      "name": {
+        "cs": "Blog a magazín",
+        "en": "Blog and magazine",
+        "de": "Blog und Magazin"
+      },
+      "description": {
+        "cs": "Články, rubriky, seriály, autoři a odběr novinek.",
+        "en": "Articles, sections, series, authors and a newsletter.",
+        "de": "Artikel, Rubriken, Serien, Autoren und ein Newsletter."
+      },
+      "looks": 2
+    },
+    {
+      "id": "trades",
+      "field": "services",
+      "name": {
+        "cs": "Řemeslník a místní služby",
+        "en": "Trades and local services",
+        "de": "Handwerk und Dienstleistungen vor Ort"
+      },
+      "description": {
+        "cs": "Ukažte své služby, ceny a hotové zakázky i to, kam za zákazníky jezdíte.",
+        "en": "Show your services, prices, past jobs and the areas you cover.",
+        "de": "Zeigen Sie Leistungen, Preise, erledigte Aufträge und die Orte, in denen Sie arbeiten."
+      },
+      "looks": 2
+    },
+    {
+      "id": "car-service",
+      "field": "services",
+      "name": {
+        "cs": "Autoservis",
+        "en": "Garage",
+        "de": "Autowerkstatt"
+      },
+      "description": {
+        "cs": "Uveďte služby, ceny, značky aut a sezónní akce i možnost objednat se.",
+        "en": "List your services, prices, makes and seasonal offers, with a way to book.",
+        "de": "Leistungen, Preise, Marken und saisonale Angebote, mit Terminanfrage."
+      },
+      "looks": 3
+    },
+    {
+      "id": "salon",
+      "field": "services",
+      "name": {
+        "cs": "Salon a kadeřnictví",
+        "en": "Hair and beauty salon",
+        "de": "Friseur- und Kosmetiksalon"
+      },
+      "description": {
+        "cs": "Představte svůj tým, služby, ceník a ukázky práce a dejte zákazníkům možnost se objednat.",
+        "en": "Introduce your team, show your work and prices, and let customers book.",
+        "de": "Stellen Sie Ihr Team vor, zeigen Sie Arbeiten und Preise und lassen Sie Kunden Termine buchen."
+      },
+      "looks": 3
+    },
+    {
+      "id": "medical",
+      "field": "services",
+      "name": {
+        "cs": "Ordinace",
+        "en": "Medical practice",
+        "de": "Arztpraxis"
+      },
+      "description": {
+        "cs": "Ordinační hodiny, oznámení, služby, tým a žádost o termín.",
+        "en": "Opening hours, notices, services, staff and a way to request an appointment.",
+        "de": "Sprechzeiten, Hinweise, Leistungen, das Team und eine Terminanfrage."
+      },
+      "looks": 2
+    },
+    {
+      "id": "office",
+      "field": "services",
+      "name": {
+        "cs": "Účetní, advokát a architekt",
+        "en": "Accountant, lawyer and architect",
+        "de": "Steuerberater, Anwalt und Architekt"
+      },
+      "description": {
+        "cs": "Služby s cenami, tým, případy z praxe a články.",
+        "en": "Services and prices, profiles of your team, case studies and articles.",
+        "de": "Leistungen und Preise, Ihr Team, Fallbeispiele und Artikel."
+      },
+      "looks": 2
+    },
+    {
+      "id": "restaurant",
+      "field": "hospitality",
+      "name": {
+        "cs": "Restaurace a kavárna",
+        "en": "Restaurant and café",
+        "de": "Restaurant und Café"
+      },
+      "description": {
+        "cs": "Jídelní lístek, denní menu, otevírací doba a rezervace stolu.",
+        "en": "Show your menu, daily specials and opening hours, and let guests book a table.",
+        "de": "Speisekarte, Tagesangebote und Öffnungszeiten, mit Tischreservierung."
+      },
+      "looks": 3
+    },
+    {
+      "id": "accommodation",
+      "field": "hospitality",
+      "name": {
+        "cs": "Ubytování",
+        "en": "Accommodation",
+        "de": "Unterkunft"
+      },
+      "description": {
+        "cs": "Představte pokoje, ceny a tipy na výlety a dejte hostům možnost se ozvat.",
+        "en": "Show your rooms, rates and things to do nearby, with a way to enquire about a stay.",
+        "de": "Zimmer, Preise und Ausflugstipps in der Nähe, mit Anfrage für einen Aufenthalt."
+      },
+      "looks": 2
+    },
+    {
+      "id": "sports-club",
+      "field": "community",
+      "name": {
+        "cs": "Sportovní klub",
+        "en": "Sports club",
+        "de": "Sportverein"
+      },
+      "description": {
+        "cs": "Týmy, rozpis zápasů, výsledky a nábor nových členů.",
+        "en": "Show your teams, fixtures and results, and invite new members to join.",
+        "de": "Mannschaften, Spielpläne und Ergebnisse, und neue Mitglieder sind willkommen."
+      },
+      "looks": 3
+    },
+    {
+      "id": "studio",
+      "field": "community",
+      "name": {
+        "cs": "Taneční, jógové a fitness studio",
+        "en": "Dance, yoga and fitness studio",
+        "de": "Tanz-, Yoga- und Fitnessstudio"
+      },
+      "description": {
+        "cs": "Rozvrh lekcí, kurzy, lektoři, ceník a přihlášky.",
+        "en": "Class timetables, courses, instructors, prices and sign-ups.",
+        "de": "Stundenpläne, Kurse, Trainer, Preise und Anmeldungen."
+      },
+      "looks": 3
+    },
+    {
+      "id": "event",
+      "field": "community",
+      "name": {
+        "cs": "Festival a závod",
+        "en": "Festival and race",
+        "de": "Festival und Lauf"
+      },
+      "description": {
+        "cs": "Přehled programu nebo tras, vstupenek či startovného, výsledků a informací k návštěvě.",
+        "en": "Share the programme or routes, tickets or entry fees, results and visitor information.",
+        "de": "Programm oder Strecken, Tickets oder Startgebühren, Ergebnisse und Infos für Besucher."
+      },
+      "looks": 2
+    },
+    {
+      "id": "association",
+      "field": "community",
+      "name": {
+        "cs": "Spolek a nezisková organizace",
+        "en": "Association and non-profit",
+        "de": "Verein und gemeinnützige Organisation"
+      },
+      "description": {
+        "cs": "Ukažte, čemu se věnujete, co chystáte a jak vás mohou lidé podpořit.",
+        "en": "Explain what you do, what’s coming up and how people can support you.",
+        "de": "Was Sie tun, was ansteht und wie man Sie unterstützen kann."
+      },
+      "looks": 1
+    },
+    {
+      "id": "realty",
+      "field": "property",
+      "name": {
+        "cs": "Realitní makléř a kancelář",
+        "en": "Estate agent and agency",
+        "de": "Makler und Agentur"
+      },
+      "description": {
+        "cs": "Představte nemovitosti s fotografiemi a podrobnostmi, své makléře i reference.",
+        "en": "Show property listings with photos and details, introduce your agents and share testimonials.",
+        "de": "Immobilienangebote mit Fotos und Details, Ihre Makler und Stimmen von Kunden."
+      },
+      "looks": 3
+    },
+    {
+      "id": "development",
+      "field": "property",
+      "name": {
+        "cs": "Developerský projekt",
+        "en": "Property development",
+        "de": "Bauprojekt"
+      },
+      "description": {
+        "cs": "Představení projektu, nabídka bytů s půdorysy a stav výstavby.",
+        "en": "Introduce the development, show available flats and floor plans, and share construction updates.",
+        "de": "Das Projekt, freie Wohnungen mit Grundrissen und Neuigkeiten von der Baustelle."
+      },
+      "looks": 3
+    },
+    {
+      "id": "construction",
+      "field": "property",
+      "name": {
+        "cs": "Stavební firma a architektonické studio",
+        "en": "Builders and architects",
+        "de": "Bauunternehmen und Architekten"
+      },
+      "description": {
+        "cs": "Ukažte dokončené stavby, představte tým a služby a přijímejte poptávky.",
+        "en": "Show completed projects, introduce your team and services, and take enquiries.",
+        "de": "Fertige Projekte, Ihr Team und Ihre Leistungen, mit Anfrageformular."
+      },
+      "looks": 3
+    },
+    {
+      "id": "shop",
+      "field": "business",
+      "name": {
+        "cs": "Kamenný obchod",
+        "en": "Local shop",
+        "de": "Laden vor Ort"
+      },
+      "description": {
+        "cs": "Ukažte, co prodáváte, co je u vás nového, kdy máte otevřeno a jak se k vám lidé dostanou.",
+        "en": "Show what’s on your shelves, what’s new, when you’re open and how to find you.",
+        "de": "Was in Ihren Regalen steht, was neu ist, wann Sie geöffnet haben und wie man Sie findet."
+      },
+      "looks": 3
+    },
+    {
+      "id": "software",
+      "field": "business",
+      "name": {
+        "cs": "Softwarový produkt",
+        "en": "Software product",
+        "de": "Softwareprodukt"
+      },
+      "description": {
+        "cs": "Funkce, ceník, přehled změn a časté otázky.",
+        "en": "Explain what your product does, show prices, share updates and answer common questions.",
+        "de": "Was Ihr Produkt kann, Preise, Neuigkeiten und Antworten auf häufige Fragen."
+      },
+      "looks": 3
+    }
+  ]
+}

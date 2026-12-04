@@ -5,6 +5,8 @@ import type { CmsBlock, RichTextDoc } from 'tinyzoo'
 
 export const feedbackRole = pgEnum('feedback_role', ["developer","project","sales","other"])
 export const feedbackStatus = pgEnum('feedback_status', ["new","read","done"])
+export const invitationKind = pgEnum('invitation_kind', ["personal","services","hospitality","community","property","business","other"])
+export const invitationStatus = pgEnum('invitation_status', ["new","read","done"])
 export const newsStatus = pgEnum('news_status', ["draft","published"])
 export const newsKind = pgEnum('news_kind', ["feature","improvement","fix"])
 export const pageStatus = pgEnum('page_status', ["draft","published"])
@@ -248,6 +250,20 @@ export const feedback = pgTable('feedback', {
 export const formSettings = pgTable('form_settings', {
   id: uuid('id').primaryKey().defaultRandom(),
   notifyTo: jsonb('notify_to').$type<CmsBlock[]>().notNull().default([]),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date', precision: 3 }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date', precision: 3 }).notNull().defaultNow(),
+  createdBy: uuid('created_by'),
+  updatedBy: uuid('updated_by'),
+})
+
+export const invitation = pgTable('invitation', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  email: text('email').notNull(),
+  kind: invitationKind('kind').$type<'personal' | 'services' | 'hospitality' | 'community' | 'property' | 'business' | 'other'>(),
+  about: text('about').notNull(),
+  currentSite: text('current_site'),
+  status: invitationStatus('status').$type<'new' | 'read' | 'done'>().notNull().default("new"),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date', precision: 3 }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date', precision: 3 }).notNull().defaultNow(),
   createdBy: uuid('created_by'),
