@@ -105,7 +105,8 @@ With `NUXT_MAIL_TRANSPORT=log` (the default) e-mails are printed to the server l
 | `TINYZOO_PG_DUMP`, `TINYZOO_PG_RESTORE`, `TINYZOO_PSQL` | the Postgres tools `tinyzoo backup` and `restore` use when a website is moved; handed on to tinyzoo's command line as they are. Unset: the tools on the `PATH`. `scripts/pg-tools` has wrappers that run them inside a Postgres container (`TINYZOO_PG_CONTAINER`) |
 | `NUXT_HOSTING_PUSHBASE_TEMPLATES_DIR`, `_DATABASE`, `_TEAM` | the Pushbase driver: a folder of standalone template projects, the shared Postgres to link, the team for new projects |
 | `NUXT_SERVICE_EMAIL` | the account the cloud keeps on every site (default `cloud@tinyzoo.invalid`) |
-| `NUXT_MAIL_TRANSPORT`, `NUXT_MAIL_FROM`, `NUXT_MAIL_SMTP_*` | e-mail, as in Keeper: `log` prints, `smtp` sends |
+| `NUXT_MAIL_TRANSPORT`, `NUXT_MAIL_FROM`, `NUXT_MAIL_SMTP_*` | e-mail, as in Keeper: `log` prints, `smtp` sends. From shows "tinyzoo" with the configured address |
+| `NUXT_MAIL_REPLY_TO` | where replies to the account's e-mails go (`hello@tinyzoo.dev` in production); empty: no Reply-To |
 | `NUXT_DEV_MAIL_LINKS` | `false` hides the development notes that show an e-mail's link on the page (the walkthrough sets it) |
 | `CLOUD_DEV_HOSTS` | more names the dev server answers to (`.pushbase.app`), for a proxy in front of it |
 | `CLOUD_CUSTOM_TYPES` | `on` lets the sites of the twenty hosted templates make content types of their own (experimental; *A site's own content types*, below). Anything else, or unset, is off, and then nothing the cloud starts or writes changes. Read from the environment, not from `NUXT_*` settings. An app's process gets it the next time the driver starts it |

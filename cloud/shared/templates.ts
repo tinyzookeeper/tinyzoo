@@ -365,6 +365,18 @@ export type PictureKind = 'card' | 'thumb' | 'top' | 'tall'
 /** The address of a look's picture. A template without looks has one set, named after itself. */
 export const pictureOf = (template: string, lookId: string | null | undefined, kind: PictureKind): string => `/templates/${template}/${lookId || template}-${kind}.webp`
 
+/**
+ * The picture the "your website is live" e-mail shows (cloud/public/templates/<template>/<look>-email.png,
+ * the card as PNG: mail apps do not all show WebP). The template's first look when the look is
+ * unknown; null for an unknown template.
+ */
+export function emailPictureOf(templateId: string | null | undefined, lookId: string | null | undefined): string | null {
+  const template = templateById(templateId)
+  if (!template) return null
+  const look = lookOf(template, lookId)
+  return `/templates/${template.id}/${look ? look.id : template.id}-email.png`
+}
+
 /** The first look of a template, or the template itself when it has none: what its pictures are named after. */
 export const pictureLooks = (template: TemplateDef): Array<{ id: string; name: L | null }> =>
   (template.looks.length ? template.looks.map((l) => ({ id: l.id, name: l.name })) : [{ id: template.id, name: null }])
