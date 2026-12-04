@@ -269,7 +269,8 @@ export function hostOf(url: string | null | undefined): string | null {
 }
 
 /**
- * The From header with the e-mail's own display name and the configured address:
+ * The From header with the e-mail's own display name and the configured address, when the
+ * configured sender is a bare address (a sender configured with a name of its own stays as it is):
  * `{ name, address }` for nodemailer, which quotes and encodes the name itself. The name loses
  * line breaks and control characters and is cut at 120 characters; without a name or an
  * address in `from`, `from` as it is.
@@ -278,6 +279,8 @@ export function fromWithName(from: string, name: string | undefined): string | {
   const cleanName = String(name ?? '').replace(CONTROL, ' ').replace(SPACES, ' ').trim().slice(0, 120)
   if (!cleanName) return from
   const angled = ANGLED.exec(from)
+  // A sender configured with its own name ("Alpha Bakery <hello@alpha.test>") is the site's choice: kept.
+  if (angled && from.slice(0, angled.index).replace(QUOTES, '').trim()) return from
   const address = (angled ? angled[1]! : from).trim()
   if (!PLAIN_ADDRESS.test(address)) return from
   return { name: cleanName, address }
@@ -286,4 +289,5 @@ export function fromWithName(from: string, name: string | undefined): string | {
 const CONTROL = /[\u0000-\u001F\u007F]/g
 const SPACES = /\s+/g
 const ANGLED = /<([^<>]+)>\s*$/
+const QUOTES = /"/g
 const PLAIN_ADDRESS = /^[^\s@<>"]+@[^\s@<>"]+$/

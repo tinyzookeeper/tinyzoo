@@ -101,7 +101,8 @@ describe('the sender', () => {
   })
 
   it('keeps the configured address and only sets the display name, without line breaks', () => {
-    expect(fromWithName('CMS <no-reply@notify.example>', 'Bistro Kmín')).toEqual({ name: 'Bistro Kmín', address: 'no-reply@notify.example' })
+    expect(fromWithName('CMS <no-reply@notify.example>', 'Bistro Kmín')).toBe('CMS <no-reply@notify.example>')
+    expect(fromWithName('<no-reply@notify.example>', 'Bistro Kmín')).toEqual({ name: 'Bistro Kmín', address: 'no-reply@notify.example' })
     expect(fromWithName('no-reply@notify.example', 'Bistro "Kmín"')).toEqual({ name: 'Bistro "Kmín"', address: 'no-reply@notify.example' })
     expect(fromWithName('no-reply@notify.example', 'Evil\r\nBcc: x@y.z')).toEqual({ name: 'Evil Bcc: x@y.z', address: 'no-reply@notify.example' })
     expect(fromWithName('no-reply@notify.example', '  ')).toBe('no-reply@notify.example')
@@ -111,7 +112,7 @@ describe('the sender', () => {
 
 describe('Reply-To of the account e-mails', () => {
   it('is NUXT_MAIL_REPLY_TO when set, with "tinyzoo" as the sender’s name', () => {
-    expect(accountMailHeaders({ from: 'tinyzoo <no-reply@notify.tinyzoo.dev>', replyTo: 'hello@tinyzoo.dev' })).toEqual({ from: { name: 'tinyzoo', address: 'no-reply@notify.tinyzoo.dev' }, replyTo: 'hello@tinyzoo.dev' })
+    expect(accountMailHeaders({ from: 'tinyzoo <no-reply@notify.tinyzoo.dev>', replyTo: 'hello@tinyzoo.dev' })).toEqual({ from: 'tinyzoo <no-reply@notify.tinyzoo.dev>', replyTo: 'hello@tinyzoo.dev' })
   })
 
   it('is left out when not configured (the default)', () => {

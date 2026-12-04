@@ -21,7 +21,7 @@ export function cmsMailConfig(): CmsMailConfig {
   const m = (cmsSettings().mail ?? {}) as Partial<CmsMailConfig>
   return {
     transport: (m.transport as CmsMailConfig['transport']) || 'log',
-    from: m.from || 'CMS <no-reply@localhost>',
+    from: m.from || 'no-reply@localhost',
     smtp: { host: '', port: 587, secure: false, user: '', pass: '', ...(m.smtp ?? {}) },
     file: { dir: '.cms-mail', ...(m.file ?? {}) },
   }

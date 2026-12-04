@@ -8,7 +8,7 @@ import { deliverMail } from '../../packages/cms/server/mail/mailer'
 // An invitation says "sent" only when the mail transport really sent it; with the
 // "log" transport (nothing configured) the link has to be passed on by hand.
 const msg = { to: 'a@example.test', subject: 'Hi', text: 'text', html: '<p>text</p>' }
-const cfg = (transport: 'smtp' | 'file' | 'log', dir = '.cms-mail') => ({ transport, from: 'CMS <x@example.test>', smtp: { host: '', port: 587, secure: false, user: '', pass: '' }, file: { dir } })
+const cfg = (transport: 'smtp' | 'file' | 'log', dir = '.cms-mail') => ({ transport, from: 'x@example.test', smtp: { host: '', port: 587, secure: false, user: '', pass: '' }, file: { dir } })
 const dirs: string[] = []
 afterEach(async () => {
   vi.restoreAllMocks()
@@ -125,7 +125,7 @@ describe('the log transport says who the mail is from', () => {
     const config = { ...cfg('log'), smtp: { host: 'smtp.example.test', port: 587, secure: false, user: 'login', pass: 'hunter2' } }
     await deliverMail({ ...msg, replyTo: 'visitor@example.test' }, config)
     const line = String(info.mock.calls[0]![0])
-    expect(line).toContain('email to a@example.test (from CMS <x@example.test>, reply-to visitor@example.test): Hi')
+    expect(line).toContain('email to a@example.test (from x@example.test, reply-to visitor@example.test): Hi')
     expect(line).not.toContain('hunter2')
     await deliverMail(msg, config)
     expect(String(info.mock.calls[1]![0])).toContain('reply-to none')

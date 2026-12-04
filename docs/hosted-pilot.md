@@ -164,6 +164,6 @@ Each step says what it needs. Secrets go through `env set --stdin` or the consol
    `NUXT_MAIL_FROM="tinyzoo <no-reply@notify.tinyzoo.dev>"`, `NUXT_MAIL_REPLY_TO=hello@tinyzoo.dev` (the
    e-mails' footer says "reply to this e-mail"), `NUXT_MAIL_SMTP_HOST`, `_PORT`, `_SECURE`,
    `_USER`, `_PASS`. Templates' app: `NUXT_CMS_MAIL_TRANSPORT=smtp`,
-   `NUXT_CMS_MAIL_FROM="tinyzoo <no-reply@forms.tinyzoo.dev>"`, `NUXT_CMS_MAIL_SMTP_HOST`, `_PORT`,
+   `NUXT_CMS_MAIL_FROM=no-reply@forms.tinyzoo.dev` (a bare address: every e-mail adds the site's name), `NUXT_CMS_MAIL_SMTP_HOST`, `_PORT`,
    `_SECURE`, `_USER`, `_PASS`. `pushbase restart` on both. Until then, use invitations that name an
    address: an open invitation's account needs a confirmation mail before it can make a website.

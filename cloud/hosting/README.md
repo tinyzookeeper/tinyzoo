@@ -43,7 +43,7 @@ them (`cloud/Dockerfile.hosting`, *Deploying the account service* in `cloud/READ
 | `NUXT_CMS_CUSTOM_TYPES` | `on`: a site's own content types (experimental) |
 | `NUXT_SITE_INDEXABLE` | `false` keeps every site of the app out of search engines (`docs/hosted-pilot.md` says why the pilot starts with it); unset, the sites may be listed |
 | `NUXT_CMS_MAIL_TRANSPORT` | `smtp` |
-| `NUXT_CMS_MAIL_FROM` | the sender of every site's mail: `no-reply@forms.tinyzoo.dev` (a display name before it is fine) |
+| `NUXT_CMS_MAIL_FROM` | the sender of every site's mail: `no-reply@forms.tinyzoo.dev`, a bare address, so each e-mail shows the site's name (a name configured before it stays instead) |
 | `NUXT_CMS_MAIL_SMTP_HOST`, `_PORT`, `_SECURE`, `_USER`, `_PASS` | the mail server |
 
 `NUXT_CMS_TENANCY_FORWARDED_HOST` stays unset: on Pushbase the gateway keeps `Host`, and a visitor cannot
