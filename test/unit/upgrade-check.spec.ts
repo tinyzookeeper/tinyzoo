@@ -42,6 +42,14 @@ describe('upgrade check: comparing recordings', () => {
     expect(() => site.applyRules(differences, [{ path: '**' }])).toThrow(/why/)
   })
 
+  it('allows only the values a rule\'s `when` accepts', () => {
+    const home = (where: string, before: string, after: string) => ({ kind: 'changed', path: where, where, before, after })
+    const rules = [{ path: 'content.page.*.**', kind: 'changed', when: (d: any) => /^\/(.*\/)?home$/.test(d.before) && /^\/([a-z]{2})?$/.test(d.after), why: 'home at /' }]
+    const { allowed, unexpected } = site.applyRules([home('content.page.en.path', '/en/home', '/en'), home('content.page.cs.path', '/klub', '/kluby')], rules)
+    expect(allowed.map((d: any) => d.before)).toEqual(['/en/home'])
+    expect(unexpected.map((d: any) => d.before)).toEqual(['/klub'])
+  })
+
   it('matches `**` across segments and array positions', () => {
     const d = [{ kind: 'added', path: 'admin.page.default.sections[].v', where: '', before: undefined, after: 1 }]
     expect(site.applyRules(d, [{ path: 'admin.**.v', kind: 'added', why: 'x' }]).allowed).toHaveLength(1)
