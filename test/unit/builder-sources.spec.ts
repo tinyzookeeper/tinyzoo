@@ -6,6 +6,7 @@ import {
   cmsSourcePartAt, cmsSourcePictureOf, cmsSourcesOf, cmsSourceState, cmsSourceTitle, cmsSourceWithRelated, cmsTextRest, cmsTextsReport, isCmsEmbedMessage,
   type CmsBuilderEntity, type CmsSourceRecord,
 } from '../../packages/cms/shared/builder-sources'
+import { cmsValueIndex } from '../../packages/cms/shared/builder-values'
 
 // Part 2f of the builder: content a block draws from elsewhere. The content API's requests and answers as
 // the page keeps them, an entry's title and state, the texts of entries as the matcher reads them, finding
@@ -228,11 +229,75 @@ describe('finding entries in a block', () => {
     expect(found.parts.get(img)).toMatchObject({ entity: 'notice', id: 'a', kind: 'picture' })
   })
 
+  it('gives a shared text to an entry only inside that entry\'s card, never by texts of other entries around it', () => {
+    // A notice's title stands in the block among other notices; the shared text is a look's own line, outside every card.
+    const shared = e('p', [t('Vakcíny máme skladem.')])
+    const root = e('section', [e('ul', [e('li', [e('h3', [t('Očkujeme proti chřipce')])]), e('li', [e('h3', [t('Dovolená od 21. do 31. prosince')])])]), shared])
+    expect(cmsSourceFind([root], texts).parts.get(shared)).toBeUndefined()
+  })
+
   it('leaves out a block inside the block and what is switched off', () => {
     const inner = e('div', [e('h3', [t('Očkujeme proti chřipce')])], { 'data-cms-block': 'b2' })
     const off = e('div', [e('h3', [t('Ve středu jen do 11:00')])], { 'data-cms-field': 'off' })
     const root = e('section', [inner, off], { 'data-cms-block': 'b1' })
     expect(cmsSourceFind([root], texts).cards).toEqual([])
+  })
+})
+
+describe('short figures of entries', () => {
+  // The owner's case on 6dance's home page (2026-12-05): the age chips' labels and counts are the design's
+  // own words ("15+ mládež", "8 nabídek"), drawn beside the groups the block loads. Two groups have the age
+  // "15+", and "8" is a group's number: a click on "15+" let the age of group 8 be changed.
+  const group: CmsBuilderEntity = {
+    label: 'Skupiny', title: 'name',
+    fields: { number: { kind: 'value', value: 'number' }, name: { kind: 'text', text: 'line' }, ageLabel: { kind: 'text', text: 'line' }, ageMin: { kind: 'value', value: 'number' } },
+  }
+  const groups = record('group', false, {
+    g2: { id: 'g2', number: '2', name: 'Moderní tanec', ageLabel: '6+', ageMin: '6.00' },
+    g8: { id: 'g8', number: '8', name: 'Společenské tance – mládež, pokročilí', ageLabel: '15+', ageMin: '15.00' },
+    g9: { id: 'g9', number: '9', name: 'Pole dance junior', ageLabel: 'mírně pokr.', ageMin: '10.00' },
+    g18: { id: 'g18', number: '18', name: 'Dance 25+ – pokročilí', ageLabel: '25+', ageMin: '25.00' },
+    g36: { id: 'g36', number: '36', name: 'Společenský tanec – páry mládež', ageLabel: '15+', ageMin: '15.00' },
+  })
+  const made = cmsSourceFields([groups], { group }, null, ['cs'])
+  const options = { values: cmsValueIndex(made.values), prefer: new Set(['group']) }
+  const chip = (label: string, unit: string, count: string) => {
+    const text = t(label)
+    const el = e('a', [e('span', [text, e('span', [t(unit)])]), e('span', [t(count)])])
+    return { el, text, count: el.childNodes[1] as N }
+  }
+
+  it('never finds a value of no letters and at most two digits outside a card of its entry (an age chip, a count)', () => {
+    const chips = [chip('2–5', 'let', '7 skupin'), chip('6+', 'let', '18 skupin'), chip('15+', 'mládež', '2 skupiny'), chip('Dospělí', '25+ a kurzy', '8 nabídek')]
+    const root = e('section', [e('nav', chips.map((c) => c.el))])
+    const found = cmsSourceFind([root], made.texts, options)
+    expect([...found.parts.values()]).toEqual([])
+    expect(found.cards).toEqual([])
+    expect(cmsSourcePartAt(found, chips[2]!.text)).toBeNull()
+    expect(cmsSourcePartAt(found, chips[1]!.text)).toBeNull()
+  })
+
+  it('finds such a value inside its entry\'s card, found by the entry\'s other texts', () => {
+    const card = (name: string, age: string) => {
+      const ageEl = e('span', [t(age)])
+      const el = e('li', [e('h3', [t(name)]), e('p', [ageEl, e('span', [t('Studio Grand')])])])
+      return { el, ageEl }
+    }
+    const a = card('Společenské tance – mládež, pokročilí', '15+')
+    const b = card('Moderní tanec', '6+')
+    const root = e('section', [e('ul', [a.el, b.el]), e('p', [t('15+')])])
+    const found = cmsSourceFind([root], made.texts, options)
+    expect(found.parts.get(a.ageEl)).toMatchObject({ entity: 'group', id: 'g8', field: 'ageLabel' })
+    expect(found.parts.get(b.ageEl)).toMatchObject({ entity: 'group', id: 'g2', field: 'ageLabel' })
+    // The same figure outside every card stays the design's.
+    expect(found.parts.get(root.childNodes[1] as N)).toBeUndefined()
+  })
+
+  it('keeps the texts a site relies on: a phone number, a time, a price, a name with figures', () => {
+    expect(cmsSourceFields([groups], { group }).texts.map((f) => f.norm)).toContain('Dance 25+ – pokročilí')
+    const phone = e('a', [t('123 456 703')])
+    const found = cmsSourceFind([e('footer', [e('p', [t('Telefon: '), phone])])], cmsSourceFields([record('siteSettings', true, { s1: { id: 's1', phone: '123 456 703', town: 'Jičín' } })], entities).texts)
+    expect(found.parts.get(phone)).toMatchObject({ entity: 'siteSettings', field: 'phone' })
   })
 })
 

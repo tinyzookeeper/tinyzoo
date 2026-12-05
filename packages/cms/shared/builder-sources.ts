@@ -9,8 +9,10 @@
 // The texts are compared as 2e compares a block's own (shared/builder-match.ts): in the normal form, the
 // smallest element whose text is a value. A text that is a value of the block itself belongs to the block,
 // never to an entry. A text that two entries share is decided by what is around it: the nearest element
-// around it that holds the texts of exactly one of those entries. A text that belongs to nothing (today's
-// date, a look's own word) stays the block's: a click there selects the block.
+// around it that holds the texts of exactly one of those entries, and of no other entry of that collection
+// (its card); a block that only shows it among other entries' texts tells nothing. A short figure (no letter,
+// at most two digits: "15+", "8 nabídek") is found only inside a card of its entry. A text that belongs to
+// nothing (today's date, a look's own word) stays the block's: a click there selects the block.
 //
 // Pure functions of plain values and of anything shaped like a DOM node, tested on a small fake tree
 // (test/unit/builder-sources.spec.ts) and used by the overlay (app/builder/overlay.ts).
@@ -345,6 +347,16 @@ export interface CmsSourcePicture {
 const isMedia = (x: unknown): x is { id?: unknown; url: string } => isObject(x) && typeof x.url === 'string' && x.url.length > 0
 
 /**
+ * A short figure: a value with no letter and at most two digits ("15+", "8+", "3", "2–5"). A look writes such
+ * figures itself all the time (an age on a chip, a count, a rank, a step), and a page that loaded a few dozen
+ * entries holds most of them as some entry's value, so the text alone does not tell: an entry's or a global's
+ * short figure is found only inside a card of that entry, which its other texts found (`cmsSourceFind`).
+ */
+export function cmsShortFigure(value: string): boolean {
+  return !/\p{L}/u.test(value) && (value.match(/\p{N}/gu)?.length ?? 0) <= 2
+}
+
+/**
  * The page's records with the entries the content API put inside them through a relation (a lesson's
  * teacher, a fixture's team): each is an entry of its own collection, as if loaded on its own. An entry
  * loaded on its own keeps its values; one level deep.
@@ -404,7 +416,7 @@ export function cmsSourceFields(
             if (!norm) continue
             texts.push({ field, item: id, list: record.entity, kind: 'text', norm, text: /\n/.test(value) ? 'lines' : 'line', ...inside })
             const form = cmsFormKey(norm)
-            if (form) values.push({ entity: record.entity, id, at: path, kind: 'text', keys: [form] })
+            if (form) values.push({ entity: record.entity, id, at: path, kind: 'text', keys: [form], ...(cmsShortFigure(norm) ? { short: true } : {}) })
           }
           else if (f.kind === 'rich' && isCmsRichDoc(value)) {
             const norm = cmsRichPlain(value)
@@ -416,7 +428,9 @@ export function cmsSourceFields(
           }
           else if (f.kind === 'value') {
             const keys = cmsValueForms(value, f, langs)
-            if (keys.length) values.push({ entity: record.entity, id, at: path, kind: 'value', keys, ...(f.value === 'choice' ? { choice: true } : {}), ...(siblings ? { siblings } : {}) })
+            // A number as it is written plain ("15.00" from the database is 15).
+            const short = f.value === 'number' && keys.length > 0 && cmsShortFigure(String(Number(value)))
+            if (keys.length) values.push({ entity: record.entity, id, at: path, kind: 'value', keys, ...(f.value === 'choice' ? { choice: true } : {}), ...(siblings ? { siblings } : {}), ...(short ? { short: true } : {}) })
           }
           else if (f.kind === 'list' && Array.isArray(value) && depth < 3) {
             for (const item of value) {
@@ -540,6 +554,8 @@ export function cmsSourceFind<N extends CmsMatchNode>(
   const cands = new Map<N, Map<string, CmsSourcePart>>()
   /** Since 2g: texts of their own that no one entry made: asked later whether several entries around them did. */
   const loose: { el: N; text: string }[] = []
+  /** Short figures (`cmsShortFigure`), each with the entries it could be of: found only inside a card of one of them. */
+  const shortOf = new Map<N, Map<string, CmsSourcePart>>()
   const all = cmsMatchElements(roots, { texts: true, text })
   all.forEach((n, i) => order.set(n, i))
   const pieces = smallest(roots, text, visible, all)
@@ -557,27 +573,31 @@ export function cmsSourceFind<N extends CmsMatchNode>(
       continue
     }
     const of = new Map<string, CmsSourcePart>()
+    /** Short figures (`cmsShortFigure`): asked once the cards are known. */
+    const few = new Map<string, CmsSourcePart>()
     const allowed = (part: CmsSourcePart) => !options.allow || options.allow(part)
     for (const h of cmsMatchFieldsWith(texts, t)) {
       if (el.nodeType === 3 && h.kind !== 'text') continue
       const part: CmsSourcePart = { entity: h.list!, id: h.item!, field: h.field, kind: h.kind, ...(h.at ? { at: h.at } : {}) }
-      if (!of.has(unitKey(part)) && allowed(part)) of.set(unitKey(part), part)
+      const into = cmsShortFigure(h.norm) ? few : of
+      if (!into.has(unitKey(part)) && allowed(part)) into.set(unitKey(part), part)
     }
     // No value as it is stored: a value in another form (a number, a date, a choice's name), or several values
     // in a row. Only for a text of its own (nothing inside it has a text of its own): an element around
     // several texts is not one value with words around it.
-    if (!of.size && options.values && (el.nodeType === 3 || !elementChildren(el).some((c) => !!text(c as N)))) {
+    if (!of.size && !few.size && options.values && (el.nodeType === 3 || !elementChildren(el).some((c) => !!text(c as N)))) {
       for (const hit of cmsValueMatch(t, options.values)) {
         const one = hit.values.length === 1 ? hit.values[0]! : null
         const part: CmsSourcePart = {
           entity: hit.entity, id: hit.id, field: hit.values[0]!.at[0]!, kind: 'value', values: hit.values.map((v) => v.at),
           ...(one?.choice ? { choice: one.siblings ? { siblings: one.siblings } : {} } : {}),
         }
-        if (allowed(part)) of.set(unitKey(part), part)
+        if (allowed(part)) (hit.values.every((v) => v.short) ? few : of).set(unitKey(part), part)
       }
     }
     if (!of.size) {
-      if (options.values && (el.nodeType === 3 || !elementChildren(el).some((c) => !!text(c as N)))) loose.push({ el, text: t })
+      if (few.size) shortOf.set(el, few)
+      else if (options.values && (el.nodeType === 3 || !elementChildren(el).some((c) => !!text(c as N)))) loose.push({ el, text: t })
       continue
     }
     cands.set(el, of)
@@ -602,7 +622,16 @@ export function cmsSourceFind<N extends CmsMatchNode>(
     const settled: [N, CmsSourcePart][] = []
     for (const [el, of] of deferred) {
       let keys = new Set(of.keys())
+      const collections = new Set([...of.values()].map((p) => p.entity))
       for (let at = el.parentNode as N | null; at && keys.size > 1; at = at.parentNode as N | null) {
+        // An element with a text only another entry of the same collection made is no one entry's card: nothing
+        // here or further out tells (see the pass below).
+        if ((within.get(at) ?? []).some((other) => {
+          const theirs = cands.get(other)!
+          if (other === el || theirs.size !== 1) return false
+          const [key, part] = [...theirs][0]!
+          return !of.has(key) && collections.has(part.entity)
+        })) break
         let narrowed: Set<string> | null = null
         for (const other of within.get(at) ?? []) {
           if (other === el) continue
@@ -624,13 +653,22 @@ export function cmsSourceFind<N extends CmsMatchNode>(
     }
     for (const [el, part] of settled) parts.set(el, part)
   }
-  // Then, as since 2f: the entry whose parts (found without doubt) stand nearest around it.
+  // Then, as since 2f: the entry whose parts (found without doubt) stand nearest around it, inside its card: an
+  // element that holds a part of another entry of the same collection is no one entry's card, and nothing
+  // further out tells (6dance's age chip "15+", two groups' age, beside a count that is a third group's number).
   const sure = new Map([...parts].filter(([el]) => (cands.get(el)?.size ?? 1) === 1))
   for (const [el, of] of deferred) {
     if (parts.has(el) || disputed.has(el)) continue
+    const collections = new Set([...of.values()].map((p) => p.entity))
     for (let at = el.parentNode as N | null; at; at = at.parentNode as N | null) {
       const inside = new Set<string>()
-      for (const [p, part] of sure) if (of.has(unitKey(part)) && contains(at, p)) inside.add(unitKey(part))
+      let other = false
+      for (const [p, part] of sure) {
+        if (!contains(at, p)) continue
+        if (of.has(unitKey(part))) inside.add(unitKey(part))
+        else if (collections.has(part.entity)) other = true
+      }
+      if (other) break
       if (inside.size === 1) {
         parts.set(el, of.get([...inside][0]!)!)
         break
@@ -760,6 +798,21 @@ export function cmsSourceFind<N extends CmsMatchNode>(
       }
     }
     cards.push({ entity, id, els: pieces })
+  }
+  // A short figure counts only inside a card (the innermost around it) of an entry it could be of. One field of
+  // one entry shown twice in its card as a short figure (a rank beside a count of the same figure): neither.
+  if (shortOf.size) {
+    const found = { parts, cards, own }
+    const placed = new Map<string, N[]>()
+    for (const [el, few] of shortOf) {
+      const card = cmsSourceCardAt(found, el.nodeType === 3 ? el.parentNode as N : el)
+      const part = card ? few.get([...few.keys()].find((k) => partKey(few.get(k)!) === partKey(card)) ?? '') : undefined
+      if (!part) continue
+      parts.set(el, part)
+      const key = `${partKey(part)}\n${(part.values ?? [part.at ?? [part.field]]).map((x) => x.join('\u0000')).join('\u0001')}`
+      placed.set(key, [...(placed.get(key) ?? []), el])
+    }
+    for (const twice of placed.values()) if (twice.length > 1) for (const el of twice) parts.delete(el)
   }
   return { parts, cards, own }
 }
