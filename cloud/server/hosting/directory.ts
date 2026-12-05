@@ -15,7 +15,7 @@ import { HostingError } from './types'
 //  - `postgres`  the table `tenant_sites` in the cloud's own database (server/db/schema.ts).
 //                The process reads it with a role of its own that may read that one table,
 //                and only the rows of its own app, and looks at it again every second.
-//                The column `template` holds the APP's id (`templates`, `basic`); the model
+//                The column `template` holds the APP's id (`templates`); the model
 //                a site uses is inside its row.
 //
 // The driver works with rows in plain text. What is STORED has every secret encrypted with

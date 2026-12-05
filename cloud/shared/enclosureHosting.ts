@@ -33,7 +33,7 @@ export const enclosureDatabasePrefix = (value: unknown): string => sharedDatabas
 /** A site's database and database user (one name for both): `<prefix>_<the site's id>`. */
 export const enclosureDatabaseName = (siteId: string, prefix: string): string => sharedDatabaseNameFor(siteId, prefix)
 
-/** The templates this enclosure serves: those whose app is the enclosure's own (the one app; `basic` is another). */
+/** The templates this enclosure serves: those whose app is the enclosure's own (the one app). */
 export const enclosureServes = (template: TemplateDef | null | undefined, enclosure: string): boolean => !!template && template.ready && appOf(template)?.id === enclosure
 
 /** The ids of the ready templates the enclosure serves, in the gallery's order. */

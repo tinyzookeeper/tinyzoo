@@ -27,8 +27,6 @@ export const cs = {
   'home.inviteNote': 'Účty zatím zakládáme na pozvánku. Máte-li odkaz z pozvánky, otevřete ho.',
   'home.inviteCta': 'Přihlásit se',
   'home.note': 'Počet webů na účtu: nejvýš {max}.',
-  'home.demoName': 'Pekárna Na Růžku',
-  'home.demoSlug': 'pekarna-na-ruzku',
   'home.demoPhotographer': 'Johana Loudová',
   'home.demoPhotographerSlug': 'johana-loudova',
   'home.howTitle': 'Od šablony po úpravy',

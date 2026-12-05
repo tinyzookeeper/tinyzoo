@@ -10,7 +10,7 @@ import type { LookDef as KitLook, Looks } from '../../templates/kit/looks'
 import { looks as photographerLooks } from '../../templates/photographer/looks'
 import { repoRoot } from '../setup/database'
 
-// The templates a hosted website can start from: Basic, and twenty designed ones, of which
+// The templates a hosted website can start from: twenty designed ones, of which
 // some are built and the rest planned (designed and approved, not built yet).
 
 // The looks of every hosted template that is built, as the template itself lists them
@@ -18,8 +18,8 @@ import { repoRoot } from '../setup/database'
 const BUILT_IDS = [...readFileSync(join(repoRoot, 'cloud', 'scripts', 'lib.mjs'), 'utf8').matchAll(/^\s*hosted\('([a-z-]+)'/gm)].map((m) => m[1]!)
 const HOSTED_LOOKS: Record<string, Looks<KitLook>> = {}
 for (const id of BUILT_IDS) HOSTED_LOOKS[id] = (await import(/* @vite-ignore */ join(repoRoot, 'templates', id, 'looks.ts'))).looks
-// The templates a site can be made from today: Basic (the starter) and the hosted ones that are built.
-const READY = TEMPLATES.filter((t) => t.id === 'basic' || t.id in HOSTED_LOOKS).map((t) => t.id)
+// The templates a site can be made from today: the hosted ones that are built.
+const READY = TEMPLATES.filter((t) => t.id in HOSTED_LOOKS).map((t) => t.id)
 const DESIGNED = [
   'individual', 'wedding', 'realty', 'restaurant', 'sports-club', 'trades', 'studio', 'development', 'accommodation',
   'office', 'salon', 'event', 'medical', 'car-service', 'construction', 'shop', 'association', 'blog', 'software',
@@ -30,12 +30,12 @@ const both = (pair: Record<string, string>, what: string) => {
 }
 
 describe('the template registry', () => {
-  it('holds twenty-one templates: Basic and the twenty designed ones, built or planned', () => {
-    expect(TEMPLATES).toHaveLength(21)
-    expect(TEMPLATES.map((t) => t.id).sort()).toEqual(['basic', 'photographer', ...DESIGNED].sort())
+  it('holds twenty templates, built or planned', () => {
+    expect(TEMPLATES).toHaveLength(20)
+    expect(TEMPLATES.map((t) => t.id).sort()).toEqual(['photographer', ...DESIGNED].sort())
     // What is not built yet is planned.
     expect(TEMPLATES.filter((t) => !t.ready).map((t) => t.id).sort()).toEqual(DESIGNED.filter((id) => !READY.includes(id)).sort())
-    expect(new Set(TEMPLATES.map((t) => t.id)).size).toBe(21)
+    expect(new Set(TEMPLATES.map((t) => t.id)).size).toBe(20)
   })
 
   it('marks as ready exactly the templates that are built, the same ones the scripts build', async () => {
@@ -94,13 +94,13 @@ describe('the template registry', () => {
 
   it('shows a customer only what is ready, and the planned ones only when asked', () => {
     expect(visibleTemplates(false).map((t) => t.id)).toEqual(READY)
-    expect(visibleTemplates(true)).toHaveLength(21)
+    expect(visibleTemplates(true)).toHaveLength(20)
     expect(fieldsOf(visibleTemplates(false))).toEqual(FIELD_IDS.filter((f) => TEMPLATES.some((t) => t.ready && t.field === f)))
-    expect(fieldsOf(visibleTemplates(false)).slice(0, 2)).toEqual(['general', 'personal'])
+    expect(fieldsOf(visibleTemplates(false))[0]).toBe('personal')
   })
 
   it('finds a template by its id', () => {
-    expect(templateById('basic')?.ready).toBe(true)
+    expect(templateById('photographer')?.ready).toBe(true)
     expect(templateById('restaurant')?.ready).toBe(READY.includes('restaurant'))
     expect(templateById('nope')).toBeNull()
     expect(templateById(null)).toBeNull()
@@ -141,7 +141,6 @@ describe('the looks of a template', () => {
         }
       }
     }
-    expect(pictureOf('basic', null, 'card')).toBe('/templates/basic/basic-card.webp')
     expect(pictureOf('photographer', 'negativ', 'tall')).toBe('/templates/photographer/negativ-tall.webp')
   })
 
@@ -160,8 +159,7 @@ describe('the looks of a template', () => {
         for (const font of w.fonts) expect(existsSync(file(font.src)), font.src).toBe(true)
       }
     }
-    // A template with one unnamed design is found without a look; a planned one has no measure.
-    expect(wordmarkOf('basic', null)?.family).toBe('Inter')
+    // A planned template has no measure.
     expect(wordmarkOf('photographer', 'atelier')?.anchor).toBe('center')
     // (a planned template has no measure: its pictures come from its design)
     for (const t of TEMPLATES.filter((t) => !t.ready)) expect(wordmarkOf(t.id, t.looks[0]?.id), t.id).toBeNull()
@@ -194,7 +192,6 @@ describe('the looks of a template', () => {
 
   it('offer a choice only when there is more than one', () => {
     expect(hasLookChoice(templateById('photographer'))).toBe(true)
-    expect(hasLookChoice(templateById('basic'))).toBe(false)
     expect(hasLookChoice(null)).toBe(false)
   })
 
@@ -203,7 +200,6 @@ describe('the looks of a template', () => {
     expect(lookOf(photographer, 'negativ')?.id).toBe('negativ')
     expect(lookOf(photographer, 'nope')?.id).toBe('atelier')
     expect(lookOf(photographer, null)?.id).toBe('atelier')
-    expect(lookOf(templateById('basic'), 'atelier')).toBeNull()
     expect(lookOf(null, 'atelier')).toBeNull()
   })
 
@@ -268,9 +264,8 @@ describe('which app serves a template', () => {
       else expect(t.app, t.id).toBeNull()
       expect(appOf(t)?.id ?? null, t.id).toBe(t.app)
     }
-    expect(templateById('basic')!.app).toBe('basic')
     expect(templateById('photographer')!.app).toBe('templates')
-    expect(templatesOfApp('basic').map((t) => t.id)).toEqual(['basic'])
+    expect(APPS.map((a) => a.id)).toEqual(['templates'])
   })
 
   it('serves with the one app the ready hosted templates, the designs and the models of templates/app, in the same order', async () => {
@@ -280,8 +275,8 @@ describe('which app serves a template', () => {
     expect(designs).toEqual(ids)
     expect(models).toEqual(ids)
     expect(lib.BUILT_TEMPLATES.filter((t) => t.app === 'templates').map((t) => t.id)).toEqual(ids)
-    expect(lib.BUILT_TEMPLATES.filter((t) => t.app === 'basic').map((t) => t.id)).toEqual(['basic'])
-    expect(ids).not.toContain('basic')
+    expect(lib.BUILT_TEMPLATES.map((t) => t.app)).toEqual(ids.map(() => 'templates'))
+    expect(lib.APPS.map((a) => a.id)).toEqual(['templates'])
   })
 
   it('gives the pages of every template of the one app both blocks of a site\'s own types', async () => {
@@ -303,9 +298,8 @@ describe('which app serves a template', () => {
     }
   })
 
-  it('names a content model for a template of an app that carries several, and none for the Basic website', () => {
+  it('names a content model for a template of an app that carries several, and none for a planned one', () => {
     for (const t of templatesOfApp('templates')) expect(modelOf(t), t.id).toBe(t.id)
-    expect(modelOf(templateById('basic'))).toBeNull()
     expect(modelOf(null)).toBeNull()
     expect(modelOf(TEMPLATES.find((t) => !t.ready))).toBeNull()
   })

@@ -45,7 +45,8 @@ const BEFORE = {
 } as const
 
 const templatesApp = appById('templates')!
-const basicApp = appById('basic')!
+// An app with one content model of its own: none is run today, the rule stays.
+const oneModelApp = { ...templatesApp, models: false }
 
 describe('the plan\'s limits for a site\'s own content types', () => {
   it('Basic has tinyzoo\'s defaults: 12 types, 30 fields each', () => {
@@ -99,11 +100,10 @@ describe('the environment a driver starts an app with', () => {
     for (const app of APPS) expect(customTypesEnv(app, false), app.id).toEqual({})
   })
 
-  it('switches it on for the one app only: the Basic website\'s app is started without it', () => {
+  it('switches it on for an app that carries several models only', () => {
     expect(templatesApp.models).toBe(true)
     expect(customTypesEnv(templatesApp, true)).toEqual({ NUXT_CMS_CUSTOM_TYPES: 'on' })
-    expect(basicApp.models).toBe(false)
-    expect(customTypesEnv(basicApp, true)).toEqual({})
+    expect(customTypesEnv(oneModelApp, true)).toEqual({})
   })
 })
 
@@ -114,9 +114,9 @@ describe('CLOUD_BUILDER', () => {
     for (const off of [undefined, null, '', 'off', 'true', '1', 'ON', 'yes']) expect(builderSetting(off), String(off)).toBe(false)
   })
 
-  it('gives the one app NUXT_CMS_BUILDER=on, and nothing with the setting off or for the Basic app', () => {
+  it('gives the one app NUXT_CMS_BUILDER=on, and nothing with the setting off or for an app with one model', () => {
     for (const app of APPS) expect(builderEnv(app, false), app.id).toEqual({})
     expect(builderEnv(templatesApp, true)).toEqual({ NUXT_CMS_BUILDER: 'on' })
-    expect(builderEnv(basicApp, true)).toEqual({})
+    expect(builderEnv(oneModelApp, true)).toEqual({})
   })
 })

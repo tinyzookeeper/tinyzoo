@@ -206,7 +206,7 @@ export const customTypesSetting = (value: unknown): boolean => String(value ?? '
 /**
  * What an app's process gets in its environment for the sites' own content types. Only the one
  * app (an app that carries several models): its designs have the blocks that show such types.
- * The Basic website's app does not, and is started without the switch.
+ * An app with one model of its own is started without the switch.
  */
 export function customTypesEnv(app: { models: boolean }, on: boolean): Record<string, string> {
   return on && app.models ? { NUXT_CMS_CUSTOM_TYPES: 'on' } : {}

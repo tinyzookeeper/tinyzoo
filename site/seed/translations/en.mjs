@@ -237,13 +237,13 @@ export default (h) => {
           },
         ],
         metaTitle: 'A website from a template · tinyzoo',
-        metaDescription: 'Choose from 21 templates, name your website and edit it right on the page. The hosted tinyzoo is now in an invite-only pilot.',
+        metaDescription: 'Choose from 20 templates, name your website and edit it right on the page. The hosted tinyzoo is now in an invite-only pilot.',
       },
     },
     news: {
       'web-ze-sablony': {
         title: 'A website from a template, in an invite-only pilot', slug: 'website-from-a-template',
-        perex: 'Choose from 21 templates, name your website and start editing a few minutes later. The hosted tinyzoo starts as an invite-only pilot.',
+        perex: 'Choose from 20 templates, name your website and start editing a few minutes later. The hosted tinyzoo starts as an invite-only pilot.',
         body: doc(p('The templates cover cafés, salons, trades, medical practices, photographers, clubs, weddings, property and more. Each comes with sample content, and most have two or three looks. You can switch the look and colours any time in the settings, and your content stays as it is.'),
             p('Your website gets an address like your-name.tinyzoo.site. You open its admin area with your tinyzoo account, with no second password, and the same account looks after your other websites.'),
             p('Ask for an invitation on the ', a('Templates', '/en/templates#invitation'), ' page.')),

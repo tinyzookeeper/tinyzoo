@@ -92,7 +92,6 @@ describe('enclosure ids, keys and builds', () => {
   it('an enclosure is not one of the cloud\'s own apps, and its id is an app id', () => {
     expect(assertEnclosureId('clients')).toBe('clients')
     expect(() => assertEnclosureId('templates')).toThrow(/cloud's own apps/)
-    expect(() => assertEnclosureId('basic')).toThrow(/cloud's own apps/)
     expect(() => assertEnclosureId('Clients')).toThrow()
     expect(() => assertEnclosureId('../x')).toThrow()
   })

@@ -1,12 +1,12 @@
 // Sign-in with the tinyzoo account for real, locally, in a real browser: the cloud app as the
 // issuer and real tinyzoo sites as its clients (docs/multi-tenant-plan.md, 2.15).
 //
-//   pnpm --filter tinyzoo-cloud e2e:signin     # needs both apps built: pnpm --filter tinyzoo-cloud templates:build
+//   pnpm --filter tinyzoo-cloud e2e:signin     # needs the one app and the starter built: pnpm --filter tinyzoo-cloud templates:build && pnpm --filter tinyzoo-starter build
 //
 // It starts a cloud app of its own with the shared driver (database tz_cloud_signin_e2e, data
 // under .data/signin-e2e, ports 4540–4559 for the one app's process, site databases and users
 // tzsi_e2e_…, the app on 3285 or the next free port, its own build folder), and two single-site
-// processes of the built Basic website (the starter: what a person who runs a tinyzoo website
+// processes of the built starter (packages/cms/starter: what a person who runs a tinyzoo website
 // themselves starts from; ports 4560 and 4561, databases tzsi_e2e_own_a and _b) for the websites
 // somebody runs themselves. It removes everything it made at the end (--keep leaves it; --headed
 // shows the browser). With CLOUD_RUN_TAG and CLOUD_PORT_SHIFT (a second checkout beside the
@@ -29,7 +29,7 @@ import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import pg from 'pg'
 import { chromium, firefox, webkit } from 'playwright'
-import { alive, appEntries, arg, cloudDir, dbUrl, freePortFrom, log, portFree, runDb, runPort, runSitePrefix, sleep, startCloud, waitFor, withPg } from './lib.mjs'
+import { alive, appEntries, arg, cloudDir, dbUrl, freePortFrom, log, portFree, runDb, runPort, runSitePrefix, sleep, startCloud, starterEntry, waitFor, withPg } from './lib.mjs'
 
 const run = promisify(execFile)
 const keep = arg('keep', false) === true
@@ -58,11 +58,13 @@ if (!/^[a-z][a-z0-9_]*_e2e(_[a-z0-9]+)?$/.test(DB)) { console.error(`E2E_SIGNIN_
 if (!/^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(PREFIX)) { console.error(`E2E_SIGNIN_SITE_PREFIX is not a usable prefix: ${PREFIX}`); process.exit(2) }
 if (!Number.isInteger(PORTS.from) || !Number.isInteger(PORTS.to) || PORTS.to < PORTS.from) { console.error('E2E_SIGNIN_SITE_PORTS must be "from-to"'); process.exit(2) }
 if (!Number.isInteger(ownFrom) || !Number.isInteger(ownTo) || ownTo < ownFrom + 1) { console.error('E2E_SIGNIN_OWN_PORTS must be "from-to" with at least two ports'); process.exit(2) }
-for (const id of ['templates', 'basic']) {
-  if (!existsSync(appEntries[id])) {
-    console.error(`The app "${id}" is not built (${appEntries[id]}).\nRun: pnpm --filter tinyzoo-cloud templates:build`)
-    process.exit(2)
-  }
+if (!existsSync(appEntries.templates)) {
+  console.error(`The one app is not built (${appEntries.templates}).\nRun: pnpm --filter tinyzoo-cloud templates:build`)
+  process.exit(2)
+}
+if (!existsSync(starterEntry)) {
+  console.error(`The starter is not built (${starterEntry}).\nRun: pnpm --filter tinyzoo-starter build`)
+  process.exit(2)
 }
 
 /** `go`: a failure is counted and the run goes on. */
@@ -322,7 +324,7 @@ async function makeSites(person, wanted) {
 }
 const clientIdOf = (siteId) => rowOf(siteId).config.auth.account.clientId
 
-// ── a website somebody runs themselves: the built Basic website as an ordinary single-site process ──
+// ── a website somebody runs themselves: the built starter as an ordinary single-site process ──
 
 /** Start one; `publicUrl` is what the site is TOLD its address is (it may be typed in any form). */
 async function startOwnSite({ key, port, publicUrl, envLines }) {
@@ -335,7 +337,7 @@ async function startOwnSite({ key, port, publicUrl, envLines }) {
   const setupToken = randomBytes(18).toString('base64url')
   // The three lines the cloud's "Connect a website you already run" page gave, as they are.
   const account = Object.fromEntries(envLines.split('\n').map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]))
-  const child = spawn(process.execPath, [appEntries.basic, `--site-dir=${dir}`], {
+  const child = spawn(process.execPath, [starterEntry, `--site-dir=${dir}`], {
     cwd: dir, detached: true, stdio: ['ignore', out, out],
     env: {
       PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
@@ -601,7 +603,7 @@ async function main() {
     startOwnSite({ key: 'a', port: ownFrom, publicUrl: addresses.a, envLines: lines.a }),
     startOwnSite({ key: 'b', port: ownFrom + 1, publicUrl: `HTTP://BETA-${stamp}.Localhost:${ownFrom + 1}/`, envLines: lines.b }),
   ])
-  check('two single-site processes of the built Basic website run, each with its own database and those three lines', (await ownProcesses()).length === 2 && (await alfa.db('select count(*)::int as n from cms_users'))[0].n === 0 && (await beta.db('select count(*)::int as n from cms_users'))[0].n === 0)
+  check('two single-site processes of the built starter run, each with its own database and those three lines', (await ownProcesses()).length === 2 && (await alfa.db('select count(*)::int as n from cms_users'))[0].n === 0 && (await beta.db('select count(*)::int as n from cms_users'))[0].n === 0)
   // Each website has an administrator of its own, with a password (the first account, made with the setup code).
   const local = { email: `spravce-${stamp}@example.com`, password: 'heslo-mistniho-spravce-1' }
   const roles = { a: 'admin', b: 'editor' }
@@ -615,7 +617,7 @@ async function main() {
   }
   check('the person is invited as an administrator on one and as an editor on the other', alfa.invite.user.role === 'admin' && beta.invite.user.role === 'editor' && alfa.invite.emailed === true)
   const mail = await waitFor(() => beta.mail().find((m) => m.to === klara.email), { timeout: 10_000, what: 'the invitation e-mail' })
-  check('the invitation e-mail (as the site sends it) carries the link and says that the tinyzoo account of that address works too', mail.text.includes(beta.invite.inviteUrl) && /tinyzoo (účet s touto e-mailovou adresou|account uses this email address)/.test(mail.text), mail.text.slice(0, 400))
+  check('the invitation e-mail (as the site sends it) carries the link and says that the tinyzoo account of that address works too', mail.text.includes(beta.invite.inviteUrl) && /(účet tinyzoo se stejnou e-mailovou adresou|tinyzoo account uses this e-mail address)/.test(mail.text), mail.text.slice(0, 400))
   check('links in site B\'s e-mails use its public address as it was set', beta.invite.inviteUrl.startsWith(`HTTP://BETA-${stamp}.Localhost:${ownFrom + 1}/admin/invite/`), beta.invite.inviteUrl)
 
   await openCloud(klara.page, '/sites')

@@ -1,8 +1,7 @@
-// The templates a website can start from. Some really exist: `basic`, built from
-// packages/cms/starter, and the hosted ones (`hosted(…)` below and Photographer), which are
-// designs of one Nuxt app (templates/app) and keep their own folder (templates/<id>) for their
-// demo content and tinyzoo's command line. An APP is what is built and run: it serves a set of
-// templates (`APPS`, `appOf`, `templatesOfApp`). The rest are planned: their designs are finished and approved, so the gallery shows each as it will
+// The templates a website can start from. Some really exist: the hosted ones (`hosted(…)` below
+// and Photographer), which are designs of one Nuxt app (templates/app) and keep their own folder
+// (templates/<id>) for their demo content and tinyzoo's command line. An APP is what is built
+// and run: it serves a set of templates (`APPS`, `appOf`, `templatesOfApp`). The rest are planned: their designs are finished and approved, so the gallery shows each as it will
 // look, but only with NUXT_PUBLIC_SHOW_PLANNED=true, marked as not available and not
 // selectable. A customer never sees them without the flag, and the server refuses to make a
 // site from one (`ready: false`) whatever the flag says.
@@ -22,12 +21,11 @@ import PICTURES from './template-pictures.json'
 export type Locale = 'cs' | 'en'
 export type L = Record<Locale, string>
 
-export const FIELD_IDS = ['general', 'personal', 'services', 'hospitality', 'community', 'property', 'business'] as const
+export const FIELD_IDS = ['personal', 'services', 'hospitality', 'community', 'property', 'business'] as const
 export type FieldId = typeof FIELD_IDS[number]
 
 /** The fields of the gallery's filter, in order. */
 export const FIELDS: Record<FieldId, L> = {
-  general: { cs: 'Univerzální', en: 'General' },
   personal: { cs: 'Osobní a tvůrčí', en: 'Personal and creative' },
   services: { cs: 'Služby a řemesla', en: 'Services and trades' },
   hospitality: { cs: 'Jídlo a ubytování', en: 'Food and accommodation' },
@@ -47,7 +45,7 @@ export interface LookDef {
   colors?: string
 }
 
-export type AppId = 'templates' | 'basic'
+export type AppId = 'templates'
 
 /** A Nuxt app that is built and run for websites. One app serves a set of templates. */
 export interface AppDef {
@@ -61,8 +59,6 @@ export interface AppDef {
 export const APPS: AppDef[] = [
   // The one app: every hosted template is a design of it, and each site's row names its template as its content model.
   { id: 'templates', sourceDir: 'templates/app', models: true },
-  // The Basic website: its own app with its own model (a row without a model uses it).
-  { id: 'basic', sourceDir: 'packages/cms/starter', models: false },
 ]
 
 export interface TemplateDef {
@@ -83,7 +79,7 @@ export interface TemplateDef {
   seed: boolean
   /** The animal that stands for it (the being-made scene, an empty place). */
   animal: string
-  /** Its looks, the default first. Empty for a template with one design and no name for it (Basic). */
+  /** Its looks, the default first. Empty for a template with one design and no name for it. */
   looks: LookDef[]
 }
 
@@ -95,27 +91,6 @@ const hosted = (id: string, field: FieldId, animal: string, name: L, description
   ({ id, ready: true, field, name, description, features, app: 'templates', sourceDir: `templates/${id}`, seed: true, animal, looks })
 
 export const TEMPLATES: TemplateDef[] = [
-  {
-    id: 'basic',
-    ready: true,
-    field: 'general',
-    name: { cs: 'Základní web', en: 'Basic website' },
-    description: {
-      cs: 'Web s úvodní stránkou, dalšími stránkami, aktualitami a kontaktem.',
-      en: 'A website with a home page, extra pages, news and contact details.',
-    },
-    features: [
-      { cs: 'Stránky skládané z bloků', en: 'Pages built from blocks' },
-      { cs: 'Aktuality', en: 'News' },
-      { cs: 'Kontakt a otevírací doba', en: 'Contact and opening hours' },
-      { cs: 'Česky a anglicky', en: 'Czech and English' },
-    ],
-    app: 'basic',
-    sourceDir: 'packages/cms/starter',
-    seed: true,
-    animal: 'elephant',
-    looks: [],
-  },
   hosted('individual', 'personal', 'fox',
     { cs: 'Živnostník a konzultant', en: 'Freelancer and consultant' },
     { cs: 'Představte se a ukažte své služby, ceny a práci pro klienty.', en: 'Introduce yourself and show your services, prices and client work.' },

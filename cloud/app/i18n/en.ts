@@ -27,8 +27,6 @@ export const en: Dictionary = {
   'home.inviteNote': 'Accounts are by invitation for now. If you have an invitation link, open it.',
   'home.inviteCta': 'Sign in',
   'home.note': 'Up to {max} websites per account.',
-  'home.demoName': 'Corner Bakery',
-  'home.demoSlug': 'corner-bakery',
   'home.demoPhotographer': 'Johana Loudová',
   'home.demoPhotographerSlug': 'johana-loudova',
   'home.howTitle': 'How it works',

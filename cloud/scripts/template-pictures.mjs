@@ -24,10 +24,7 @@
 //                              e-mail shows it (mail apps do not all show WebP)
 // It also measures where and how the site writes its name (the wordmark: place, size, colour,
 // typeface) and copies the typeface's files to public/templates/fonts/, so the typed name can be
-// set in it. Every site is a process of its app in multi-tenant mode (the hosted templates' ones
-// of the one app).
-//
-// A template without looks (Basic) has one set of pictures, named after the template.
+// set in it. Every site is a process of the one app in multi-tenant mode.
 //
 //   pnpm --filter tinyzoo-cloud pictures --email    # only the e-mail pictures, from the built templates' cards
 import { execFileSync } from 'node:child_process'
@@ -205,8 +202,8 @@ const measure = (page, selector) => page.evaluate((selector) => {
 
 async function fromRealSites() {
   const { chromium } = await import('playwright')
-  // The apps that serve the templates photographed (the one app for the hosted ones, the Basic website's own), and with --only
-  // only those: the one app may be built with some designs only (`templates:build photographer`).
+  // The app that serves the templates photographed, and with --only only those: the one app
+  // may be built with some designs only (`templates:build photographer`).
   const wanted = BUILT_TEMPLATES.map((t) => t.id).filter((id) => !only || only.includes(id))
   for (const entry of new Set(wanted.map((id) => templateEntries[id]))) {
     if (existsSync(entry)) continue

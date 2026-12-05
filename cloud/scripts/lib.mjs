@@ -16,12 +16,11 @@ export const cloudDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const repoRoot = resolve(cloudDir, '..')
 /**
  * The apps that are built and run (shared/templates.ts `APPS`): the one app that holds the
- * designs of every hosted template (each site's row names its template as its content model),
- * and the Basic website's own. `templates:build` builds these, not one app per template.
+ * designs of every hosted template (each site's row names its template as its content model).
+ * `templates:build` builds it, not one app per template.
  */
 export const APPS = [
   { id: 'templates', pkg: 'tinyzoo-template-app', dir: 'templates/app', models: true },
-  { id: 'basic', pkg: 'tinyzoo-starter', dir: 'packages/cms/starter', models: false },
 ]
 
 // A hosted template (templates/<id>): its own folder holds its demo content and its looks; it is
@@ -38,7 +37,6 @@ const hosted = (id, demoName, { wordmark = '[data-wordmark]', hide = null } = {}
  * template's own folder, not the app's). A template's looks are read from its own looks.ts (`looksOf`).
  */
 export const BUILT_TEMPLATES = [
-  { id: 'basic', app: 'basic', pkg: 'tinyzoo-starter', dir: 'packages/cms/starter', demoName: 'Pekárna Na Růžku', wordmark: 'header .site-header > a > span', hide: null },
   hosted('individual', 'Magda Šubrtová'),
   hosted('photographer', 'Johana Loudová'),
   // The names open the page, large: the wizard writes the typed ones there; the header's monogram is left out.
@@ -65,8 +63,8 @@ export const BUILT_TEMPLATES = [
 export const appEntries = Object.fromEntries(APPS.map((a) => [a.id, join(repoRoot, a.dir, '.output/server/index.mjs')]))
 /** The built server of each ready template: the one of the app that serves it. */
 export const templateEntries = Object.fromEntries(BUILT_TEMPLATES.map((t) => [t.id, appEntries[t.app]]))
-/** The Basic website's server. */
-export const templateEntry = templateEntries.basic
+/** The starter's built server (packages/cms/starter, what create-tinyzoo copies): a website somebody runs themselves. Built with `pnpm --filter tinyzoo-starter build`. */
+export const starterEntry = join(repoRoot, 'packages/cms/starter/.output/server/index.mjs')
 
 /**
  * The designs the one app was built with (`.output/tinyzoo-designs.json`, which
