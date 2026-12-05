@@ -1190,7 +1190,7 @@ export function seo(opts?: {
 // ── re-exported from other packages (18) ───────────────────────────
 alias, and, asc, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, not, notInArray, or, sql
 
-// ── internal (288): exported, not part of the frozen API, may change in any minor ──
+// ── internal (295): exported, not part of the frozen API, may change in any minor ──
 const BINDING_ENTRIES_MAX
 const BINDING_LIMIT_DEFAULT
 const BINDING_LIMIT_MAX
@@ -1293,7 +1293,9 @@ interface ModelType
 interface MovedPath
 const ORDER_FIX
 interface OpenApiOptions
+const PRIORITY_SORT
 interface PluginPlan
+interface PriorityPage
 interface RefShape
 interface RichTextUpgrade
 const SEARCH_MAX_QUERY
@@ -1377,8 +1379,10 @@ function fieldEditable
 function fieldReadable
 function fieldRefTakes
 function fillPathTemplate
+function findMenuGlobal
 function foldSearchText
 function generateSetupCode
+function hasPriorityOrder
 function heightOf
 function highlightRanges
 function holdsLinks
@@ -1409,6 +1413,8 @@ function matchEntry
 function matchRoute
 function mediaIdsInBlocks
 function mediaIdsInFields
+function menuLinkPath
+function menuPaths
 function menuSources
 function mergeModelFileAdditions
 function modelEntities
@@ -1444,6 +1450,7 @@ function pluginRouteAccess
 const pluginStepId
 function pluginUpgradeSteps
 function prefixedTemplates
+function priorityOrder
 function propOf
 function resetCmsDeprecations
 function resolveAdminLogo

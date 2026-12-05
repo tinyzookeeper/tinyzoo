@@ -8,6 +8,7 @@ import type { LocalesDef } from './locales'
 import { checkAdminMenu, isAdminMenu, type CmsAdminMenuDef } from './menu'
 import { checkRoles, isRolesExport, rolesDefOf, type CmsAccessUser, type CmsRolesDef } from './roles'
 import { pathTemplateProblem, pathTemplateKeys, prefixedTemplates, type PathTemplate } from './paths'
+import { hasPriorityOrder } from './page-order'
 import { TREE_DEFAULT_MAX_DEPTH, TREE_MAX_DEPTH_LIMIT, type TreeConfig } from './tree'
 import type { CmsAdminField } from './admin'
 import type { AnyFieldDescriptor, FieldDescriptor } from './descriptor'
@@ -301,6 +302,13 @@ export interface CmsEntity {
    * @internal
    */
   preset?: string
+  /**
+   * Set by `definePages`: the website's pages, whose list opens in the priority order
+   * (home page, the menu's order, then A–Z; see src/page-order.ts).
+   *
+   * @internal
+   */
+  sitePages?: boolean
   /**
    * Set by a plugin's helpers (`defineForm`): the plugin this entity cannot work without.
    *
@@ -883,6 +891,8 @@ function entityGraph(e: CmsEntity, locales: LocalesDef | null) {
     listColumns: e.admin?.list?.columns ?? Object.keys(e.fields).slice(0, 4),
     searchable: e.admin?.list?.searchable ?? [],
     orderField: e.admin?.list?.orderField ?? null,
+    // The website's pages open in the priority order (home page, the menu's order, then A–Z).
+    priorityOrder: hasPriorityOrder(e),
     // Entries under each other (a page tree): which fields hold the parent and the position.
     tree: e.tree ?? null,
     tabs: e.admin?.tabs ?? null,

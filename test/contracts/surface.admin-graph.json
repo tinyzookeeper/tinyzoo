@@ -39,6 +39,7 @@
       "name"
     ],
     "orderField": "order",
+    "priorityOrder": false,
     "tree": null,
     "tabs": null,
     "sections": null,
@@ -192,6 +193,7 @@
       "place"
     ],
     "orderField": null,
+    "priorityOrder": false,
     "tree": null,
     "tabs": [
       {
@@ -1419,6 +1421,7 @@
     ],
     "searchable": [],
     "orderField": null,
+    "priorityOrder": false,
     "tree": null,
     "tabs": null,
     "sections": null,
@@ -1731,6 +1734,7 @@
     ],
     "searchable": [],
     "orderField": "position",
+    "priorityOrder": false,
     "tree": {
       "parent": "parent",
       "order": "position",
@@ -2605,6 +2609,7 @@
     ],
     "searchable": [],
     "orderField": null,
+    "priorityOrder": false,
     "tree": null,
     "tabs": null,
     "sections": null,
@@ -2721,6 +2726,7 @@
     ],
     "searchable": [],
     "orderField": null,
+    "priorityOrder": false,
     "tree": null,
     "tabs": null,
     "sections": [
@@ -2897,6 +2903,7 @@
     ],
     "searchable": [],
     "orderField": null,
+    "priorityOrder": false,
     "tree": null,
     "tabs": null,
     "sections": null,

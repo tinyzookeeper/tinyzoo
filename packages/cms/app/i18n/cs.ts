@@ -212,6 +212,8 @@ export default {
     pageOf: 'Strana {page} z {pages}',
     openItem: 'Otevřít {name}',
     sortBy: 'Seřadit podle: {column}',
+    defaultOrder: 'Výchozí pořadí',
+    defaultOrderHint: 'Nejdřív úvodní stránka, pak stránky v pořadí z menu webu, pak ostatní podle abecedy.',
     deleteTitle: 'Smazat „{name}“?',
     deleteBody: 'Položka bude odstraněna natrvalo — tuto akci nelze vrátit.',
     deleted: 'Smazáno',

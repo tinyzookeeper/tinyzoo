@@ -212,6 +212,8 @@ export default {
     pageOf: 'Seite {page} von {pages}',
     openItem: '{name} öffnen',
     sortBy: 'Nach {column} sortieren',
+    defaultOrder: 'Standardreihenfolge',
+    defaultOrderHint: 'Zuerst die Startseite, dann die Seiten wie im Menü der Website, dann von A bis Z.',
     deleteTitle: '„{name}“ löschen?',
     deleteBody: 'Der Eintrag wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.',
     deleted: 'Gelöscht',
