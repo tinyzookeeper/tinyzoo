@@ -561,8 +561,9 @@ describe('tinyzoo links:convert', () => {
     expect(text).toMatch(/\/rozpracovana — the entry is not published/)
     expect(text).toMatch(/\/uvod — this is an entry’s address in another language/)
 
-    // What visitors get did not change, in either language (the draft's typed address is still served as typed).
-    expect({ cs: urls(await menu()), en: urls(await menu('?locale=en')) }).toEqual(served)
+    // What visitors get did not change, in either language (the draft's typed address is still served as typed), except
+    // that the page named home in English now links to /en, the address the website shows it at (/en/pages/home led there).
+    expect({ cs: urls(await menu()), en: urls(await menu('?locale=en')) }).toEqual({ ...served, en: ['/en', '/uvod'] })
   })
 
   it('leaves an address two entries share', async () => {

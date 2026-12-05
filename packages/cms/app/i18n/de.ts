@@ -348,6 +348,7 @@ export default {
     galleryLater: 'Nach hinten verschieben',
     galleryCount: { one: '{count} Datei', other: '{count} Dateien' },
     slugPlaceholder: 'kleinbuchstaben-mit-bindestrichen',
+    homeAddress: 'Das ist die Startseite der Website, ihre Adresse ist {path}.',
     loadingEditor: 'Editor wird geladen…',
     toolbar: {
       bold: 'Fett', italic: 'Kursiv', strike: 'Durchgestrichen', h2: 'Überschrift', h3: 'Unterüberschrift',

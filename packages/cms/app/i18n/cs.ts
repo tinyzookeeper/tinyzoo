@@ -348,6 +348,7 @@ export default {
     galleryLater: 'Posunout později',
     galleryCount: { one: '{count} soubor', few: '{count} soubory', other: '{count} souborů' },
     slugPlaceholder: 'mala-pismena-a-pomlcky',
+    homeAddress: 'Toto je úvodní stránka webu, její adresa je {path}.',
     loadingEditor: 'Načítání editoru…',
     toolbar: {
       bold: 'Tučně', italic: 'Kurzíva', strike: 'Přeškrtnuté', h2: 'Nadpis', h3: 'Podnadpis',

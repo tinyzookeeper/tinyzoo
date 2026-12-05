@@ -1190,7 +1190,7 @@ export function seo(opts?: {
 // ── re-exported from other packages (18) ───────────────────────────
 alias, and, asc, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, not, notInArray, or, sql
 
-// ── internal (288): exported, not part of the frozen API, may change in any minor ──
+// ── internal (292): exported, not part of the frozen API, may change in any minor ──
 const BINDING_ENTRIES_MAX
 const BINDING_LIMIT_DEFAULT
 const BINDING_LIMIT_MAX
@@ -1248,6 +1248,7 @@ interface EmbeddedShape
 const FIELD_REF_FORMAT
 const FORM_FIELD_TYPES
 interface FilterParam
+const HOME_SLUG
 type JournalEntry
 interface Junction
 interface LinkFieldLike
@@ -1382,6 +1383,8 @@ function generateSetupCode
 function heightOf
 function highlightRanges
 function holdsLinks
+function homeAddresses
+function homeSlugKey
 function indexTree
 function inspectMigrations
 const isCardBinding
@@ -1390,6 +1393,7 @@ const isCmsPlugin
 function isConnectionError
 const isCustomFieldKind
 const isFieldRef
+function isHomeEntry
 const isLinkRef
 function isSafeLink
 function isSearchableField

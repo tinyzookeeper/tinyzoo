@@ -113,7 +113,7 @@ describe('tinyzoo seed', () => {
     // …the menu holds references to its pages, which the content API turns into their addresses (a page under a page included).
     expect(nav.main.map((l: any) => l.url)).toEqual(['/uvod', '/uvod/tym', '/blog'])
     expect(nav.footer[0]).toMatchObject({ url: '/kontakt', newTab: true })
-    expect((await visitor.get('/api/content/_global/navigation?locale=en')).body.item.main.map((l: any) => l.url)).toEqual(['/en/pages/home', '/en/pages/home/team', '/en/blog'])
+    expect((await visitor.get('/api/content/_global/navigation?locale=en')).body.item.main.map((l: any) => l.url)).toEqual(['/en', '/en/pages/home/team', '/en/blog'])
     const stored = (await sql('select main from navigation'))[0].main as { url: string }[]
     const ids = Object.fromEntries((await sql('select id, slug from page')).map((r) => [r.slug, r.id]))
     expect(stored.map((l) => l.url)).toEqual([`cms:page/${ids.uvod}`, `cms:page/${ids.tym}`, '/blog'])

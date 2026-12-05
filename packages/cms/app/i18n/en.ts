@@ -349,6 +349,7 @@ export default {
     galleryLater: 'Move later',
     galleryCount: { one: '{count} file', other: '{count} files' },
     slugPlaceholder: 'lowercase-with-dashes',
+    homeAddress: 'This is the home page of the website, its address is {path}.',
     loadingEditor: 'Loading editor…',
     toolbar: {
       bold: 'Bold', italic: 'Italic', strike: 'Strikethrough', h2: 'Heading', h3: 'Subheading',

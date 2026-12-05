@@ -28,7 +28,7 @@ import { and, asc, eq, gt, inArray, or } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import pg from 'pg'
 import { databaseUrl } from './db'
-import { buildRegistry, linkFieldsOf, linkRef, mapRowLinks, propOf, type CmsEntity, type CmsRegistry } from '../src/index'
+import { buildRegistry, homeAddresses, linkFieldsOf, linkRef, mapRowLinks, propOf, type CmsEntity, type CmsRegistry } from '../src/index'
 import { entryAddresses, addressKeys, isLinkable } from '../server/utils/cmsLinkAddress'
 import { publishedCond } from '../server/utils/cmsPublished'
 
@@ -97,6 +97,9 @@ export async function addressIndex(db: any, reg: CmsRegistry, batch = 500): Prom
     if (!isLinkable(e)) continue
     const cols: Record<string, any> = { id: e.table.id }
     for (const k of addressKeys(e)) cols[k] = (e.table as any)[k]
+    // The home page is at '/' (or '/en'), but a link written as '/home' ('/en/home') means it too.
+    const aliases = new Map<string, string[]>()
+    for (const [written, real] of Object.entries(homeAddresses(e.content!.path, reg.locales) ?? {})) aliases.set(real, [...(aliases.get(real) ?? []), written])
     for (let after: string | null = null; ;) {
       const rows: any[] = await db.select(cols).from(e.table).where(after ? gt(e.table.id, after) : undefined).orderBy(asc(e.table.id)).limit(batch)
       if (!rows.length) break
@@ -108,10 +111,12 @@ export async function addressIndex(db: any, reg: CmsRegistry, batch = 500): Prom
           : null
         for (const [id, address] of await entryAddresses(db, reg, e, rows, locale)) {
           if (!address) continue
-          const key = normalizeAddress(address)
-          const hits = index.get(key) ?? []
-          hits.push({ ref: linkRef(e.name, id), locale, live: !live || live.has(id) })
-          index.set(key, hits)
+          for (const at of [address, ...(aliases.get(address) ?? [])]) {
+            const key = normalizeAddress(at)
+            const hits = index.get(key) ?? []
+            hits.push({ ref: linkRef(e.name, id), locale, live: !live || live.has(id) })
+            index.set(key, hits)
+          }
         }
       }
       after = rows[rows.length - 1].id
