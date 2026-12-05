@@ -30,5 +30,11 @@ export default [
     kind: 'changed',
     when: (d) => typeof d.before === 'string' && /^\/(.*\/)?home$/.test(d.before) && typeof d.after === 'string' && /^\/([a-z]{2,3}(-[A-Za-z0-9]{2,8})?)?$/.test(d.after),
     why: 'The release after 1.21.0 (changeset home-page-address, Upgrade): the home page (slug `home`) is at `/`, in another language at its prefix (`/en`), no longer at `/home` (`/en/home`): in `path`, `paths` and the breadcrumbs.',
+  },  {
+    // The same in the sitemap: a site whose home page has another language listed it at /en/home.
+    path: 'sitemap.**',
+    kind: 'changed',
+    when: (d) => typeof d.before === 'string' && /^\/(.*\/)?home$/.test(d.before) && typeof d.after === 'string' && /^\/([a-z]{2,3}(-[A-Za-z0-9]{2,8})?)?$/.test(d.after),
+    why: 'The release after 1.21.0 (changeset home-page-address, Upgrade): the sitemap lists the home page in another language at its prefix (`/en`), no longer at `/en/home`.',
   },
 ]

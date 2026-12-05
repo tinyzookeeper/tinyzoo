@@ -6,4 +6,4 @@ The home page's address is `/` everywhere, no longer `/home`. The home page is t
 
 ### Upgrade
 
-Nothing to do. The content API now gives the home page's address as `/` (`/en` in English) where it gave `/home` (`/en/home`): in `path`, `paths` and the first breadcrumb. A website that builds its home link from these values gets the right address without the `/home` redirect.
+Nothing to do. The content API now gives the home page's address as `/` (`/en` in English) where it gave `/home` (`/en/home`): in `path`, `paths` and the first breadcrumb, and the sitemap lists the home page in another language at `/en`, no longer at `/en/home`. A website that builds its home link from these values gets the right address without the `/home` redirect.
