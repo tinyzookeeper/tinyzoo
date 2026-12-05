@@ -28,8 +28,7 @@ const de = (have: string | undefined, what: string) => {
 }
 
 mkdirSync(pictures, { recursive: true })
-// The Basic website runs in an app of its own, not in the hosted pilot's shared app: left out.
-const ready = TEMPLATES.filter((t) => t.ready && t.id !== 'basic')
+const ready = TEMPLATES.filter((t) => t.ready)
 const templates = ready.map((t) => {
   const look = t.looks[0]?.id ?? t.id
   const src = join(cloud, 'public/templates', t.id, `${look}-card.webp`)

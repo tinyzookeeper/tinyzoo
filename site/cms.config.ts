@@ -384,7 +384,7 @@ export const Invitation = defineForm('invitation', {
     about: f.text({ required: true, multiline: true, max: 2000 }).label({ cs: 'Pro koho bude web a co na něm má být', en: 'Who the website is for, and what it should have', de: 'Für wen die Website ist und was sie enthalten soll' }),
     currentSite: f.text({ max: 300 }).optional().label({ cs: 'Současný web, máte-li ho', en: 'Your current website, if you have one', de: 'Ihre bisherige Website, falls vorhanden' }),
   },
-  submitLabel: { cs: 'Chci pozvánku', en: 'Request an invitation', de: 'Einladung anfragen' },
+  submitLabel: { cs: 'Chci pozvánku', en: 'Request an invitation', de: 'Einladung anfordern' },
   successMessage: { cs: 'Díky, vaši žádost máme. Ozveme se vám e-mailem.', en: 'Thank you, we have your request. We will get back to you by email.', de: 'Vielen Dank, wir haben Ihre Anfrage. Wir melden uns per E-Mail bei Ihnen.' },
 })
 export const FormSettings = defineFormSettings()

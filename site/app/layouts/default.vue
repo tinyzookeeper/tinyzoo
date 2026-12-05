@@ -115,7 +115,7 @@ onBeforeUnmount(() => clearTimeout(logoTimer))
               </li>
             </ul>
           </details>
-          <NuxtLink :to="to(t('demoPath'))" class="site-cta btn btn-dark !min-h-10 !px-4 text-sm">{{ t('tryAdmin') }}</NuxtLink>
+          <NuxtLink :to="to(t('invitePath'))" class="site-cta btn btn-dark !min-h-10 !px-4 text-sm">{{ t('inviteCta') }}</NuxtLink>
           <button
             type="button" class="site-menu-button" :aria-expanded="menuOpen" aria-controls="site-nav"
             @click="menuOpen = !menuOpen"

@@ -102,23 +102,32 @@ await page('Úvod', 'home', [
     id: id(), type: 'hero', eyebrow: null,
     // Další možnosti: „Váš web. Úpravy v klidu.“ / „Místo, kde se staráte o svůj web.“ / „Pište, skládejte, zveřejňujte.“
     heading: 'Ať se vám web dobře upravuje.',
-    text: 'Web postavíme společně s vámi. K němu dostanete tinyzoo: českou administraci, kde píšete články, skládáte stránky a zveřejňujete obsah.\nChceme, aby to byla příjemná, klidná práce. Zkuste si ukázku a řekněte nám, jak se vám v ní pracuje.',
-    primaryLabel: 'Vyzkoušet administraci', primaryUrl: '/demo',
-    secondaryLabel: 'Napsat nám postřehy', secondaryUrl: '/zpetna-vazba',
+    text: 'Vyberte si šablonu a za pár minut máte vlastní web s administrací. Texty i fotky měníte přímo na stránce – tak, jak je uvidí návštěvníci.\nPotřebujete web na míru? Postavíme ho s vámi a tinyzoo k němu dostanete také.',
+    primaryLabel: 'Vybrat šablonu', primaryUrl: '/sablony',
+    secondaryLabel: 'Vyzkoušet administraci', secondaryUrl: '/demo',
     video: video.link, image: null,
   },
   {
     id: id(), type: 'features', eyebrow: null,
     heading: 'Všechno potřebné máte po ruce.',
-    text: 'Napište novinku, upravte stránku nebo si přečtěte zprávu z webu. Administrace je česky a funguje i na telefonu.',
+    text: 'Upravte stránku, napište novinku nebo se podívejte, kdo váš web čte. Administrace je česky, anglicky i německy a dobře se v ní pracuje i na telefonu.',
     items: [
+      item({ title: 'Úpravy přímo na stránce', text: 'Klikněte na nadpis, ceník nebo otevírací dobu a pište rovnou na stránce. Části přesunete, zkopírujete nebo smažete na místě a krok zpět je vždy po ruce.', animal: 'elephant' }),
+      item({ title: 'Vlastní typy obsahu', text: 'Kurzy, pobočky nebo reference si v administraci založíte sami. Vyberete pole, která potřebujete, a obsah hned ukážete na stránce.', animal: 'turtle' }),
+      item({ title: 'Kdo web čte', text: 'Návštěvnost uvidíte přímo v administraci, bez cookies a bez dalšího nástroje. Přehled v pár větách ukáže lidi i to, kolik stránek otevřeli asistenti AI.', animal: 'owl' }),
       item({ title: 'Texty, obrázky a odkazy', text: 'Pište s nadpisy i seznamy. K obrázku doplňte popis a určete, co má zůstat vidět při ořezu. Odkaz najdete podle názvu stránky.', animal: 'bunny' }),
-      item({ title: 'Stránka podle vašich potřeb', text: 'Vyberte hotové části stránky: třeba karty, otázky a odpovědi nebo video. Pořadí změníte přetažením. Vedle hned vidíte náhled, i pro telefon.', animal: 'elephant' }),
+      item({ title: 'Stránka podle vašich potřeb', text: 'Vyberte hotové části stránky – třeba karty, otázky a odpovědi nebo video. Náhled vidíte vedle, i v zobrazení pro telefon.', animal: 'bird' }),
       item({ title: 'Společně v jednom článku', text: 'Pište ve stejném článku s kolegou. Vidíte, kde druhý právě píše, a vaše změny se navzájem nepřepíšou.', animal: 'octopus' }),
-      item({ title: 'Ještě kontrola před zveřejněním', text: 'Chybí povinný údaj nebo popis obrázku? Administrace vás upozorní a nechá vás ho rovnou doplnit.', animal: 'bird' }),
       item({ title: 'Zveřejníte, až budete připraveni', text: 'Článek můžete zveřejnit hned nebo vybrat den a čas. Historie verzí vám dovolí vrátit se ke starší podobě.', animal: 'frog' }),
-      item({ title: 'Zprávy z webu pohromadě', text: 'Zprávy z formulářů najdete v administraci. Upozornění přijde e-mailem. Zprávy si také stáhnete jako tabulku pro Excel.', animal: 'fox' }),
+      item({ title: 'Zprávy z webu pohromadě', text: 'Formuláře mají ochranu proti spamu a zprávy zůstávají v administraci. Upozornění přijde e-mailem s vaším logem a barvami a na zprávu odpovíte jedním kliknutím.', animal: 'fox' }),
+      item({ title: 'Váš asistent AI pomůže', text: 'Připojte k webu Claude, ChatGPT nebo jiného asistenta – třeba na přípravu novinky nebo kontrolu textů. Přihlásí se vaším účtem a smí jen to, co mu dovolíte.', animal: 'whale' }),
     ],
+  },
+  {
+    id: id(), type: 'templates', eyebrow: 'Šablony',
+    heading: 'Web ze šablony, s administrací od prvního dne.',
+    text: 'Pro kavárnu, kadeřnictví, řemeslníka, ordinaci, fotografa i sportovní klub. Každá šablona má ukázkový obsah, který přepíšete svým, a většina i dva nebo tři vzhledy na výběr.',
+    buttonLabel: 'Chci pozvánku', buttonUrl: '/sablony#pozvanka',
   },
   {
     id: id(), type: 'showcase', eyebrow: null,
@@ -133,7 +142,7 @@ await page('Úvod', 'home', [
   },
   {
     id: id(), type: 'steps', eyebrow: null,
-    heading: 'Od společného zadání k vašemu článku.',
+    heading: 'Web na míru: od společného zadání k vašemu článku.',
     items: [
       item({ title: 'Společně připravíme web', text: 'Projdeme si, co má váš web umět a jaký obsah na něm budete měnit. Podle toho ho pro vás postavíme.' }),
       item({ title: 'Dostanete svou administraci', text: 'V tinyzoo najdete stránky, články i knihovnu obrázků. Tady se budete o obsah svého webu starat.' }),
@@ -143,8 +152,8 @@ await page('Úvod', 'home', [
   },
   {
     id: id(), type: 'cta', heading: 'Zkuste si upravit vlastní článek.',
-    text: 'V ukázkové administraci můžete zkoušet bez obav. Každou noc ji obnovujeme. Vaše postřehy nám pomohou vybrat, co zlepšit dál.',
-    primaryLabel: 'Otevřít ukázku', primaryUrl: '/demo', secondaryLabel: 'Podělit se o zkušenost', secondaryUrl: '/zpetna-vazba', animal: 'fox',
+    text: 'V ukázkové administraci můžete zkoušet bez obav – každou noc ji obnovujeme. Chcete rovnou vlastní web ze šablony? Řekněte si o pozvánku.',
+    primaryLabel: 'Otevřít ukázku', primaryUrl: '/demo', secondaryLabel: 'Chci pozvánku', secondaryUrl: '/sablony#pozvanka', animal: 'fox',
   },
   {
     id: id(), type: 'faq', heading: 'Než se pustíte do úprav',
@@ -153,14 +162,16 @@ await page('Úvod', 'home', [
       item({ question: 'Potřebuji nejdřív školení?', answer: 'Ukázku si můžete otevřít a zkusit první článek rovnou. Na stránce s ukázkou najdete pár konkrétních úkolů. Pokud se někde ztratíte, napište nám.' }),
       item({ question: 'Můžu při zkoušení něco pokazit?', answer: 'Ukázková administrace je tu na zkoušení. Každou noc ji vrátíme do výchozího stavu, takže nic nemůžete trvale pokazit. Ani vaše úpravy v ní nezůstanou. Na vlastním webu si rozepsaný obsah můžete nejdřív prohlédnout v náhledu.' }),
       item({ question: 'Co když stejný článek upravujeme dva?', answer: 'Můžete v něm psát současně. Každý vidí, kde právě píše druhý, a změny se navzájem nepřepíšou.' }),
-      item({ question: 'Můžu se vrátit ke starší verzi?', answer: 'Ano. V historii verzí se můžete vrátit k dřívější podobě obsahu.' }),
+      item({ question: 'Můžu se vrátit ke starší verzi?', answer: 'Ano. V historii verzí se kdykoli vrátíte k dřívější podobě obsahu. Při úpravách přímo na stránce máte navíc krok zpět a vpřed.' }),
       item({ question: 'Jak rychle najdu starší článek?', answer: 'Stiskněte ⌘K (ve Windows Ctrl+K) nebo klikněte na Hledat a napište kterékoli slovo z článku. Vyhledávání najde i koncepty a poradí si s překlepem.' }),
-      item({ question: 'Funguje administrace na telefonu?', answer: 'Ano, obsah můžete upravovat i na telefonu. Náhled stránky navíc přepnete na zobrazení pro telefon, abyste viděli, jak bude vypadat návštěvníkům. Do budoucna plánujeme i samostatnou mobilní aplikaci.' }),
-      item({ question: 'Je tinyzoo hotové? Můžu ho už zkusit?', answer: 'Ano. Verze 1.0 vyšla v listopadu 2026 a ukázka je otevřená všem. Každou noc se obnovuje. tinyzoo má přes 1 600 automatických testů a všechny běžné úkoly editora jsme v něm podrobně prošli. O další vývoj i opravy se staráme sami.' }),
-      item({ question: 'Co když potřebuji něco navíc?', answer: 'Řekněte nám, co potřebujete na webu dělat. Katalog hotových doplňků nemáme. Další možnosti připravujeme pro konkrétní web.' }),
+      item({ question: 'Funguje administrace na telefonu?', answer: 'Ano. Texty a stránky upravíte i přímo na telefonu – náhled otevřete jedním klepnutím vedle tlačítka Uložit a změny na něm rovnou uložíte.' }),
+      item({ question: 'Je tinyzoo hotové? Můžu ho už zkusit?', answer: 'Ano. Ukázka je otevřená všem a každou noc se obnovuje. tinyzoo už spravuje weby našich klientů a má přes 4 000 automatických testů. Web ze šablony si můžete vyzkoušet v pilotu, do kterého zveme postupně.' }),
+      item({ question: 'Co když potřebuji něco navíc?', answer: 'Hodně si přidáte sami – vlastní typy obsahu, jako jsou kurzy, ceníky nebo reference, založíte přímo v administraci a ukážete je na stránce. Co šablona neumí, s vámi probereme a postavíme na míru.' }),
+      item({ question: 'Jak se dostanu k webu ze šablony?', answer: 'Na stránce Šablony vyplňte krátký formulář. Pozvánky posíláme postupně e-mailem. S pozvánkou si vyberete šablonu, pojmenujete web a dostanete adresu jako vase-jmeno.tinyzoo.site.' }),
+      item({ question: 'Potřebuji kvůli návštěvnosti lištu s cookies?', answer: 'Ne. Návštěvnost ve výchozím nastavení počítáme bez cookies, takže jen kvůli ní lištu nepotřebujete. Pokud web lištu s cookies používá, statistiky se volbě návštěvníka přizpůsobí.' }),
     ],
   },
-], { metaDescription: 'tinyzoo je česká administrace pro váš web. Pište články, skládejte stránky a prohlížejte si náhled. Zkuste ukázku a napište nám své postřehy.' })
+], { metaDescription: 'tinyzoo je administrace pro váš web. Upravujte texty přímo na stránce, pište novinky a sledujte návštěvnost. Vyberte si šablonu, nebo vám web postavíme.' })
 
 await page('Plány', 'plany', [
   {
@@ -174,7 +185,7 @@ await page('Plány', 'plany', [
     text: 'Zkuste si ukázku tinyzoo nebo nám napište, co při úpravách webu potřebujete. Vaše zkušenost nám pomůže vybrat další kroky.',
     primaryLabel: 'Vyzkoušet ukázku', primaryUrl: '/demo', secondaryLabel: 'Napsat nám', secondaryUrl: '/zpetna-vazba', animal: 'fox',
   },
-], { metaDescription: 'Zjistěte, co už tinyzoo umí a co verze 1.0 znamená pro váš web. Podívejte se, co chystáme pro verzi 1.1 a co přijde později.' })
+], { metaDescription: 'Co tinyzoo umí, na čem právě pracujeme a co přijde dál.' })
 
 // The plans the roadmap block lists (the Plan collection), in all three languages.
 await seedPlans(req)
@@ -189,6 +200,8 @@ await page('Vyzkoušejte administraci', 'demo', [{
     item({ text: 'Připravte článek a naplánujte jeho zveřejnění na zítřejší ráno.' }),
     item({ text: 'Otevřete stejný článek ve dvou oknech. Pište střídavě v obou a sledujte, kde se změny objevují.' }),
     item({ text: 'Najděte zprávy z webového formuláře a stáhněte si je jako tabulku pro Excel.' }),
+    item({ text: 'Otevřete úvodní stránku a klikněte do nadpisu přímo v náhledu. Přepište ho, přesuňte jednu část níž a vraťte to krokem zpět.' }),
+    item({ text: 'Podívejte se na Návštěvnost a přepněte mezi jednoduchým a podrobným přehledem.' }),
   ],
 }], { metaDescription: 'Vyzkoušejte českou administraci tinyzoo. Napište novinku, upravte stránku a prohlédněte si náhled. Ukázku každou noc obnovujeme.' })
 
@@ -257,10 +270,10 @@ await page('Pro vývojáře', 'pro-vyvojare', [
   {
     id: id(), type: 'faq', heading: 'Otázky vývojářů',
     items: [
-      item({ question: 'Co už je součástí tinyzoo?', answer: 'Stránky z bloků, seznamy uvnitř bloků a formuláře. Dále menu s podpoložkami, přesměrování, SEO pole a překlady. Knihovna médií připravuje obrázky v potřebných velikostech na vyžádání. Při úpravách je k dispozici živý náhled, společné psaní v reálném čase, plánování zveřejnění a historie verzí. Návštěvníci webu i editoři mohou obsah prohledávat a vyhledávání si poradí i s překlepy.' }),
-      item({ question: 'Co když potřebujeme něco navíc?', answer: 'Další možnosti píšeme jako vlastní moduly v kódu. Řekněte nám, co váš web potřebuje. Společně projdeme, jak ho rozšířit.' }),
-      item({ question: 'Jak se dostaneme k obsahu?', answer: 'Obsah je uložený v běžných tabulkách Postgresu. K dispozici je také obsahové API popsané v OpenAPI. Ve Vue šablonách pracujete s typy z generovaného klientského souboru.' }),
-      item({ question: 'Kdo se stará o údržbu?', answer: 'Vývoj i opravy zajišťujeme sami. Napříč weby aktualizujeme jeden balíček. tinyzoo je mladé. Přes 1 600 automatických testů a podrobná zkouška všech běžných úkolů editora nám pomáhají ověřovat jeho fungování. Zkušenosti z dalšího používání budeme sbírat postupně.' }),
+      item({ question: 'Co už je součástí tinyzoo?', answer: 'Stránky z bloků, seznamy uvnitř bloků a formuláře s ochranou proti spamu. Dále menu s podpoložkami, přesměrování, SEO pole, sitemapu, lištu s cookies a překlady. Knihovna médií připraví menší velikosti obrázků hned po nahrání. Při úpravách je k dispozici úprava přímo v náhledu, společné psaní v reálném čase, plánování zveřejnění a historie verzí. Návštěvníci webu i editoři mohou obsah prohledávat a vyhledávání si poradí i s překlepy. Obsah běžícího webu stáhnete příkazem tinyzoo pull, nový web naplníte přes tinyzoo push a celý web zazálohujete příkazem tinyzoo backup. Každá stránka má kopii v Markdownu pro nástroje AI a web má llms.txt.' }),
+      item({ question: 'Co když potřebujeme něco navíc?', answer: 'Jednodušší seznamy si klient založí sám jako vlastní typy obsahu a příkaz tinyzoo model je uloží i do kódu. Větší funkce píšeme jako moduly. Řekněte nám, co váš web potřebuje.' }),
+      item({ question: 'Jak se dostaneme k obsahu?', answer: 'Obsah je uložený v běžných tabulkách Postgresu. K dispozici je také obsahové API popsané v OpenAPI. Ve Vue šablonách pracujete s typy z generovaného klientského souboru. Každý web má i server MCP – asistent AI se k němu přihlásí přes OAuth s právy člověka, který ho připojil.' }),
+      item({ question: 'Kdo se stará o údržbu?', answer: 'Vývoj i opravy zajišťujeme sami. Napříč weby aktualizujeme jeden balíček a všechny weby hlídá Keeper – každou minutu ověří, že běží, a ukáže jejich verzi tinyzoo. tinyzoo má přes 4 000 automatických testů a už spravuje weby našich klientů.' }),
     ],
   },
   {
@@ -269,6 +282,72 @@ await page('Pro vývojáře', 'pro-vyvojare', [
     primaryLabel: 'Vyzkoušet administraci', primaryUrl: '/demo', secondaryLabel: 'Napsat nám postřehy', secondaryUrl: '/zpetna-vazba', animal: 'frog',
   },
 ], { metaDescription: 'tinyzoo pro weby v Nuxtu: model obsahu v TypeScriptu, česká administrace a typy až do Vue šablon. Poznejte model obsahu a práci s API.' })
+
+// ── the Templates page (the hosted pilot): gallery, invitation form ──
+// The Salon template's first screen (cloud/public/templates/salon/zrcadlo-top.webp, copied here:
+// the image that resets the demo ships only scripts/ and seed/).
+const salonImage = await upload('sablona-salon.webp', 'image/webp')
+await req('PATCH', `/api/cms/_media/${salonImage.id}`, { alt: 'Šablona Salon a kadeřnictví: úvodní stránka webu', altLocales: { en: 'The Hair and beauty salon template: the website’s home page', de: 'Die Vorlage Friseur- und Kosmetiksalon: die Startseite der Website' } })
+await page('Šablony', 'sablony', [
+  {
+    id: id(), type: 'hero', eyebrow: 'Pilot na pozvánky',
+    heading: 'Vlastní web ze šablony. Upravený přímo na stránce.',
+    text: 'Vyberete šablonu a vzhled, web pojmenujete a za pár minut běží na vlastní adrese. Ukázkové texty a fotky pak přepíšete svými – tak, jak je uvidí návštěvníci.',
+    primaryLabel: 'Chci pozvánku', primaryUrl: '#pozvanka',
+    secondaryLabel: 'Vyzkoušet administraci', secondaryUrl: '/demo',
+    video: null, image: salonImage.id,
+  },
+  {
+    id: id(), type: 'steps', eyebrow: 'Jak to funguje',
+    heading: 'Tři kroky k vlastnímu webu.',
+    items: [
+      item({ title: 'Vyberte šablonu', text: 'Projděte šablony podle oboru a vyberte vzhled, který vám sedí. Barvy i vzhled kdykoli změníte v nastavení a obsah vám zůstane.', command: null }),
+      item({ title: 'Pojmenujte web', text: 'Z názvu vám navrhneme adresu, třeba kavarna-u-mostu.tinyzoo.site. Můžete ji upravit podle sebe.', command: null }),
+      item({ title: 'Upravujte', text: 'Web má hned ukázkový obsah. Otevřete administraci svým účtem tinyzoo bez druhého hesla a přepište ho svým.', command: null }),
+    ],
+  },
+  {
+    id: id(), type: 'templates', eyebrow: 'Šablony',
+    heading: 'Vyberte si, s čím začnete.',
+    text: 'Každá šablona má vlastní stránky, seznamy a ukázkový obsah pro svůj obor – od kaváren a salonů po řemeslníky, fotografy a spolky. Většina má dva nebo tři vzhledy.',
+    buttonLabel: 'Chci pozvánku', buttonUrl: '#pozvanka',
+  },
+  {
+    id: id(), type: 'features', eyebrow: 'Co dostanete',
+    heading: 'Web, o který se postaráte sami.', text: null,
+    items: [
+      item({ title: 'Úpravy přímo na stránce', text: 'Klikněte na nadpis, cenu nebo otevírací dobu a pište. Části stránky přidáte, přesunete nebo smažete na místě, i na telefonu.', animal: 'elephant' }),
+      item({ title: 'Obsah podle vás', text: 'Chybí vám v šabloně třeba ceník kurzů nebo reference? Založte si vlastní typ obsahu, navrhněte kartu v náhledu a ukažte ji na stránce.', animal: 'turtle' }),
+      item({ title: 'Váš vzhled, barvy i e-maily', text: 'Vzhled i barvy přepnete v nastavení webu a obsah zůstane. E-maily z webu – včetně zpráv z formulářů a pozvánek – nesou vaše logo a barvy.', animal: 'bunny' }),
+      item({ title: 'Formuláře bez spamu', text: 'Zprávy a poptávky od návštěvníků mají ochranu proti spamu, ukládají se v administraci a upozornění přijde e-mailem s tlačítkem pro přímou odpověď.', animal: 'fox' }),
+      item({ title: 'Návštěvnost bez cookies', text: 'Kolik lidí web čte a odkud přišli, uvidíte přímo v administraci. Návštěvy se počítají i bez cookies a bez dalšího nástroje.', animal: 'owl' }),
+      item({ title: 'Čitelné pro vyhledávače i asistenty AI', text: 'Web má automatickou mapu stránek a textovou podobu každé stránky pro asistenty AI. V nastavení určíte, kterým robotům web otevřete.', animal: 'bird' }),
+    ],
+  },
+  {
+    id: id(), type: 'faq', heading: 'Otázky k pilotu', text: null,
+    items: [
+      item({ question: 'Proč na pozvánku?', answer: 'Hostované tinyzoo začíná v menším. Chceme každému, koho pozveme, pomoct s prvními kroky.' }),
+      item({ question: 'Mám už účet. Kde se přihlásím?', answer: 'Na account.tinyzoo.dev. Tam najdete své weby a z každého otevřete administraci bez dalšího hesla.' }),
+      item({ question: 'Potřebuji programátora?', answer: 'Ne. Šablonu vyberete, pojmenujete a upravujete sami. Když budete chtít web na míru, postavíme ho s vámi.' }),
+      item({ question: 'Můžu si to nejdřív vyzkoušet?', answer: 'Ano. Administrace je otevřená v ukázce, bez pozvánky a bez registrace.' }),
+      item({ question: 'Můžu do administrace přizvat kolegy?', answer: 'Ano. Pozvete je e-mailem a u každého vyberete roli podle toho, co smí upravovat a zveřejňovat.' }),
+      item({ question: 'Jak je to se zálohami?', answer: 'Obsah má historii verzí, takže se kdykoli vrátíte ke starší podobě stránky. Databázi hostovaného webu navíc pravidelně zálohujeme.' }),
+      item({ question: 'Mám web jinde. Přenesete ho?', answer: 'Napište to do formuláře i s adresou webu. Ozveme se e-mailem a domluvíme se.' }),
+    ],
+  },
+  {
+    id: id(), type: 'invitation', eyebrow: 'Pilot na pozvánky',
+    heading: 'Řekněte si o pozvánku.',
+    text: 'Napište nám pár slov o svém webu. Žádost nám přijde e-mailem a pozvánky posíláme postupně.',
+    points: [
+      item({ text: 'Web na adrese vase-jmeno.tinyzoo.site' }),
+      item({ text: 'Šablona s ukázkovým obsahem pro váš obor' }),
+      item({ text: 'Administrace česky, anglicky i německy' }),
+      item({ text: 'Jeden účet pro všechny vaše weby' }),
+    ],
+  },
+], { metaTitle: 'Web ze šablony · tinyzoo', metaDescription: 'Vyberte si z 21 šablon, pojmenujte web a upravujte ho přímo na stránce. Hostované tinyzoo teď běží v pilotu na pozvánky.' })
 
 // ── what's new ──
 const days = (n) => new Date(Date.now() - n * 86400000).toISOString()
@@ -309,6 +388,34 @@ await update('Role na míru a pole, která smí měnit jen někdo', 'role-na-mi
     picture(shots.cs.invite, 'Pozvánka kolegy: seznam rolí, u každé jedna věta o tom, co smí'),
     p('V části Tým najdete přehled Co která role může?. V pozvánce i při změně role je u každé role jedna věta o tom, co smí.'),
     p('Co která role smí a co dělat u pole se zámkem, popisuje kapitola ', a('Role a oprávnění', '/dokumentace/pro-editory/role-a-opravneni'), ' v příručce pro editory.')))
+// The six posts of the website's new texts: the newest on top of the website, so N1 is called last and
+// gets the latest time (a strictly rising millisecond stamp, so they sort after the 0.6 posts above).
+let stampAt = Date.now()
+const stamp = () => new Date((stampAt = Math.max(Date.now(), stampAt + 1))).toISOString()
+await update('Připojte k webu svého asistenta AI', 'pripojte-asistenta', 'feature', 0,
+  'Claude, ChatGPT, Cursor nebo VS Code se k webu přihlásí vaším účtem. Žádný token nemusíte kopírovat.',
+  doc(p('Na stránce Účet najdete sekci „Připojit AI asistenta“ s adresou webu a postupem pro každý program. Při přihlášení vyberete, co asistent smí, a nikdy nesmí víc než vy. Spojení najdete v Přístupových tokenech a jedním kliknutím ho zrušíte.')), { publishedAt: stamp() })
+await update('Kdo další čte váš web: vyhledávače a asistenti AI', 'kdo-dalsi-cte-web', 'feature', 0,
+  'Návštěvnost nově ukazuje i roboty. A v nastavení určíte, kterým z nich web otevřete.',
+  doc(p('Na stránce Návštěvnost přibyla karta „Kdo další čte váš web?“. Spočítá stránky, které otevřeli asistenti AI pro člověka, který se jich ptal, vyhledávače a další roboty. Ukládá jen jméno robota a den.'),
+      p('V Nastavení › Vyhledávače a AI vyberete: Všichni, Všichni kromě trénování AI, nebo Žádná AI. Vyhledávačů se volba netýká. Každá stránka má navíc kopii v Markdownu, kterou nástroje AI přečtou snadno a přesně.')), { publishedAt: stamp() })
+await update('Kurzy, pobočky, reference: vlastní typy obsahu', 'vlastni-typy-obsahu', 'feature', 0,
+  'Administrátor webu si v nastavení založí nový typ obsahu, vybere jeho pole a ukáže ho na stránce.',
+  doc(p('V Nastavení › Typy obsahu přidáte třeba „Kurzy“ s poli pro název, termín, cenu a fotku. Kurzy pak mají vlastní seznam, formulář, koncepty i zveřejňování jako všechno ostatní. Na stránku je dostanete blokem a vzhled karty navrhnete přímo v náhledu. Pokud typ používá vlastní stránky, každý záznam se sám přidá do vyhledávání i mapy webu.'),
+      p('Odebraný typ obsahu se schová i s obsahem a jde kdykoli vrátit. Natrvalo ho smaže jen administrátor.')), { publishedAt: stamp() })
+await update('Stránku upravíte přímo na stránce', 'upravy-na-strance', 'feature', 0,
+  'Klikněte v náhledu na nadpis, cenu nebo otevírací dobu a pište. Části stránky přesunete, zkopírujete nebo smažete tam, kde jsou.',
+  doc(p('Náhled vedle formuláře už není jen na dívání. Kliknutím vyberete část stránky a formulář ukáže jen ji. Text přepíšete rovnou na stránce – včetně cen, otevírací doby nebo oznámení z jiných částí administrace. Novou část přidáte mezi dvě stávající a všechny úpravy uložíte jedním tlačítkem. Krok zpět a vpřed je vždy po ruce.'),
+      p('Na telefonu otevřete náhled klepnutím na tlačítko vedle Uložit. Náhled vyplní obrazovku a nastavení vybrané části se vysune zespodu. Jedním klepnutím část vyberete, dvojím začnete psát a změny uložíte rovnou z lišty náhledu.')), { publishedAt: stamp() })
+await update('E-maily s logem a barvami vašeho webu', 'emaily-s-vasim-logem', 'feature', 0,
+  'Zprávy z formulářů, pozvánky do týmu i obnova hesla nově nesou logo a barvy vašeho webu. V češtině, angličtině i němčině.',
+  doc(p('Každý e-mail, který váš web pošle, odpovídá vzhledu vašeho webu. Nahoře je vaše logo (nebo název webu), tlačítka i rámečky jsou ve vaší barvě a v patičce stojí název a adresa webu. E-maily se dobře čtou na telefonu i v tmavém režimu.'),
+      p('U zpráv z kontaktního formuláře je v předmětu vždy název webu, takže ve schránce hned poznáte, odkud poptávka přišla. Samotná zpráva má vlastní rámeček a pod ní jsou dvě tlačítka – jedním rovnou odpovíte návštěvníkovi, druhým zprávu otevřete v administraci.')), { publishedAt: stamp() })
+await update('Web ze šablony, v pilotu na pozvánky', 'web-ze-sablony', 'feature', 0,
+  'Vyberte si z 21 šablon, pojmenujte web a za pár minut ho upravujete. Hostované tinyzoo začíná pilotem na pozvánky.',
+  doc(p('Šablony jsou připravené pro kavárny, salony, řemeslníky, ordinace, fotografy, kluby, svatby, reality a další obory. Každá má ukázkový obsah a většina dva nebo tři vzhledy. Vzhled i barvy kdykoli přepnete v nastavení a obsah vám zůstane.'),
+      p('Web dostane adresu jako vase-jmeno.tinyzoo.site. Do administrace se dostanete svým účtem tinyzoo bez dalšího hesla a stejným účtem spravujete i další weby.'),
+      p('O pozvánku si řeknete na stránce ', a('Šablony', '/sablony#pozvanka'), '.')), { publishedAt: stamp() })
 await update('Karty a otázky na jedné stránce', 'seznamy-v-blocich', 'feature', 1,
   'Do stránky nově poskládáte karty nebo otázky a odpovědi. Jejich pořadí změníte přetažením.',
   doc(p('Stránku můžete sestavit z hotových částí, třeba z karet nebo otázek a odpovědí. Doplňte vlastní texty a seřaďte části přetažením.'),
@@ -360,19 +467,19 @@ for (const [slug, v, caption] of [
 // ── menus and settings ──
 const link = (label, url, sub = false) => ({ id: id(), type: 'link', label, url, newTab: false, sub })
 await req('PUT', '/api/cms/_singleton/navigation', {
-  main: [link('Plány', '/plany'), link('Novinky', '/novinky'), link('Pro vývojáře', '/pro-vyvojare'), link('Napište nám', '/zpetna-vazba')],
-  footer: [link('Úvod', '/'), link('Plány', '/plany'), link('Vyzkoušet administraci', '/demo'), link('Novinky', '/novinky'), link('Pro vývojáře', '/pro-vyvojare'), link('Napište nám', '/zpetna-vazba'), link('Design systém', '/design-system'), link('Upravit tento web', '/admin')],
+  main: [link('Šablony', '/sablony'), link('Plány', '/plany'), link('Novinky', '/novinky'), link('Pro vývojáře', '/pro-vyvojare'), link('Napište nám', '/zpetna-vazba')],
+  footer: [link('Úvod', '/'), link('Šablony', '/sablony'), link('Plány', '/plany'), link('Vyzkoušet administraci', '/demo'), link('Novinky', '/novinky'), link('Pro vývojáře', '/pro-vyvojare'), link('Napište nám', '/zpetna-vazba'), link('Design systém', '/design-system'), link('Upravit tento web', '/admin')],
 })
 await req('PUT', '/api/cms/_singleton/siteSettings', {
   siteName: 'tinyzoo', ogImage: img.desk.id, tagline: 'Ať se vám web dobře upravuje.',
-  footerNote: 'Vyšla verze 1.0. Zkuste ukázku a napište nám, jak se vám pracovalo.',
-  metaDescription: 'tinyzoo je česká administrace pro váš web. Pište články, skládejte stránky a prohlížejte si náhled. Zkuste ukázku a podělte se o svou zkušenost.',
+  footerNote: 'Web ze šablony teď spouštíme v pilotu na pozvánky. Administraci si vyzkoušíte hned v ukázce.',
+  metaDescription: 'tinyzoo je administrace pro váš web. Upravujte texty přímo na stránce, pište novinky a sledujte návštěvnost. Vyberte si šablonu, nebo vám web postavíme.',
 })
 
 // ── translations: English and German (seed/translations/<lang>.mjs) ──
 // Each file exports a function that gets the same helpers and media as above and
 // returns its texts, keyed by the Czech address of the page or update it translates.
-const helpers = { id, item, p, a, h2, ul, doc, link, picture, video, img, code: { configCode, pageCode } }
+const helpers = { salonImage: salonImage.id, id, item, p, a, h2, ul, doc, link, picture, video, img, code: { configCode, pageCode } }
 for (const lang of ['en', 'de']) {
   const file = join(dirname(fileURLToPath(import.meta.url)), `../seed/translations/${lang}.mjs`)
   if (!existsSync(file)) { console.log(`· no ${lang} translation yet`); continue }
