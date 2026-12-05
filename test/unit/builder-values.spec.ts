@@ -381,10 +381,13 @@ describe('finding values in a block: what is a coincidence', () => {
     expect(got.cards.map((c) => c.id)).toEqual(['s1'])
   })
 
-  it('never takes a word for a global\'s own choice, and takes its number', () => {
+  it('never takes a word for a global\'s own choice, and takes its short number only inside its card', () => {
+    // "14" alone is a figure a look writes itself (a count, a step): nothing else of the global stands around it.
     const block = e('section', [e('h3', [t('Čekárna')]), e('p', [t('14. ročník')])])
-    const got = find(block)
-    expect([...got.parts.values()].map((p) => p.values![0]!.join('.'))).toEqual(['edition'])
+    expect(find(block).parts.size).toBe(0)
+    // Beside a row of its hours, it is a part of the global's card.
+    const card = e('section', [e('div', [e('p', [t('14. ročník')]), e('p', [e('b', [t('Pátek')]), e('span', [t('11–24')])])]), e('h3', [t('Čekárna')])])
+    expect([...find(card).parts.values()].map((p) => (p.values?.[0] ?? p.at)!.join('.'))).toEqual(['hours.h4.day', 'hours.h4.open', 'edition'])
   })
 
   it('does not take an element around several texts for one value with words around it', () => {
