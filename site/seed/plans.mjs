@@ -19,31 +19,25 @@
 export const PLANS = [
   // ── now ──
   {
-    stage: 'now', animal: 'bunny', was: ['Co znamená tinyzoo 1.0'],
-    cs: { title: 'Co znamená verze 1', text: 'Po aktualizaci v rámci verze 1 bude váš web dál fungovat bez úprav. Příručku pro editory i dokumentaci pro vývojáře najdete na tomto webu.' },
-    en: { title: 'What version 1 means', text: 'Your website keeps working after updates within version 1, with no rework needed. You’ll find the guide for editors and the developer documentation on this site.' },
-    de: { title: 'Was Version 1 bedeutet', text: 'Bei Updates innerhalb der Version 1 läuft Ihre Website ohne Anpassungen weiter. Das Handbuch für Redakteure und die Dokumentation für Entwickler finden Sie auf dieser Website.' },
+    stage: 'now', animal: 'bunny',
+    cs: { title: 'Hostované tinyzoo v pilotu', text: 'Vyberete šablonu, pojmenujete web a za pár minut ho upravujete. Zatím zveme postupně.' },
+    en: { title: 'The hosted tinyzoo, in pilot', text: 'Choose a template, name your website and start editing a few minutes later. For now, we invite people gradually.' },
+    de: { title: 'Das gehostete tinyzoo im Pilotprojekt', text: 'Vorlage wählen, Website benennen und wenige Minuten später bearbeiten. Vorerst laden wir schrittweise ein.' },
   },
-  // ── next (1.5) ──
+  // ── next ──
   {
-    stage: 'next', version: '1.5', animal: 'bird',
+    stage: 'next', animal: 'bird',
     cs: { title: 'Překlady ke kontrole', text: 'Překladatel předá hotový překlad ke kontrole. Editor dostane upozornění v administraci a na přání i e-mailem.' },
     en: { title: 'Translations for review', text: 'Translators mark finished translations for review. Editors get a notification in the admin area and can choose to get it by email too.' },
     de: { title: 'Übersetzungen zur Prüfung', text: 'Übersetzer geben fertige Übersetzungen zur Prüfung weiter. Redakteure erhalten eine Benachrichtigung in der Verwaltung und auf Wunsch auch per E-Mail.' },
   },
   {
-    stage: 'next', version: '1.5', animal: 'fox',
+    stage: 'next', animal: 'fox',
     cs: { title: 'Nastavení vzhledu administrace', text: 'Na nové stránce „Vzhled“ nastaví administrátor barvu i loga bez pomoci vývojáře.' },
     en: { title: 'Customise the admin area', text: 'The new ‘Look’ page lets administrators set the colour and logos without a developer.' },
     de: { title: 'Die Verwaltung selbst gestalten', text: 'Auf der neuen Seite „Aussehen“ legen Administratoren Farbe und Logos ohne Hilfe eines Entwicklers fest.' },
   },
   // ── later ──
-  {
-    stage: 'later', animal: 'elephant',
-    cs: { title: 'Správa více webů', text: 'Přihlásíte se jednou a všechny své weby budete spravovat z jedné administrace.' },
-    en: { title: 'Manage multiple websites', text: 'Sign in once and manage all your websites from the same admin area.' },
-    de: { title: 'Mehrere Websites verwalten', text: 'Sie melden sich einmal an und betreuen alle Ihre Websites in derselben Verwaltung.' },
-  },
   {
     stage: 'later', animal: 'frog',
     cs: { title: 'Nahrávání obsahu z tabulek', text: 'Seznam produktů, akcí nebo kontaktů nahrajete rovnou z tabulky, třeba z Excelu.' },
@@ -68,13 +62,73 @@ export const PLANS = [
     en: { title: 'Bring your content to tinyzoo', text: 'Move text and images from your existing website to tinyzoo without copying them by hand.' },
     de: { title: 'Website-Inhalte übernehmen', text: 'Übertragen Sie Texte und Bilder Ihrer bisherigen Website in tinyzoo, ohne sie von Hand zu kopieren.' },
   },
-  {
-    stage: 'later', animal: 'fox',
-    cs: { title: 'Web z hotových šablon', text: 'Verze tinyzoo, kterou provozujeme za vás. Stránky si v ní poskládáte z hotových šablon bez pomoci vývojáře.' },
-    en: { title: 'Build a website from templates', text: 'A version of tinyzoo that we run for you. You build your pages from ready-made templates, without a developer.' },
-    de: { title: 'Ihre Website aus Vorlagen', text: 'Eine Version von tinyzoo, die wir für Sie betreiben. Mit fertigen Vorlagen erstellen Sie Ihre Seiten ohne Hilfe eines Entwicklers.' },
-  },
   // ── done, newest first ──
+  {
+    stage: 'done', version: '1.21', animal: 'koala',
+    cs: { title: 'E-maily s vaším logem a barvami', text: 'Všechny e-maily z webu – zprávy z formulářů, pozvánky i obnova hesla – nesou vaše logo a barvy, v češtině, angličtině i němčině.' },
+    en: { title: 'Emails with your logo and colours', text: 'Every email your website sends – form messages, invitations and password resets – carries your logo and colours, in Czech, English and German.' },
+    de: { title: 'E-Mails mit Ihrem Logo und Ihren Farben', text: 'Alle E-Mails Ihrer Website – Formularnachrichten, Einladungen und Passwort-E-Mails – tragen Ihr Logo und Ihre Farben, auf Deutsch, Englisch und Tschechisch.' },
+  },
+  {
+    stage: 'done', version: '1.20', animal: 'elephant',
+    cs: { title: 'Úpravy přímo na stránce', text: 'Na stránce kliknete do nadpisu, ceníku nebo otevírací doby a píšete rovnou tam. Části přesunete, zkopírujete nebo smažete na místě, s krokem zpět i na telefonu.' },
+    en: { title: 'Edit right on the page', text: 'Click a heading, price list or opening hours and type straight on the page. Move, copy or delete parts where they are, with undo, on your phone too.' },
+    de: { title: 'Direkt auf der Seite bearbeiten', text: 'Auf eine Überschrift, Preisliste oder Öffnungszeiten klicken und direkt schreiben. Teile an Ort und Stelle verschieben, kopieren oder löschen, mit Rückgängig, auch auf dem Smartphone.' },
+  },
+  {
+    stage: 'done', version: '1.17', animal: 'whale',
+    cs: { title: 'Asistent AI s vaším přihlášením', text: 'Claude, ChatGPT a další asistenty připojíte k webu bez kopírování tokenů. Přihlásí se vaším účtem a nesmí víc než vy.' },
+    en: { title: 'An AI assistant with your sign-in', text: 'Connect Claude, ChatGPT and other assistants without copying tokens. They sign in with your account and can never do more than you.' },
+    de: { title: 'Ein KI-Assistent mit Ihrer Anmeldung', text: 'Claude, ChatGPT und andere Assistenten ohne Kopieren von Tokens verbinden. Sie melden sich mit Ihrem Konto an und dürfen nie mehr als Sie.' },
+  },
+  {
+    stage: 'done', version: '1.17', animal: 'owl',
+    cs: { title: 'Kdo další čte váš web', text: 'Návštěvnost ukazuje i vyhledávače a asistenty AI, kteří stránku otevřeli pro člověka. Každá stránka má textovou kopii a v nastavení určíte, komu web otevřete.' },
+    en: { title: 'Who else reads your website', text: 'Visitor numbers also show search engines and AI assistants that opened a page for a person. Every page has a text copy, and in the settings you choose who may read it.' },
+    de: { title: 'Wer Ihre Website noch liest', text: 'Die Besucherzahlen zeigen auch Suchmaschinen und KI-Assistenten, die eine Seite für einen Menschen geöffnet haben. Jede Seite hat eine Textkopie, und in den Einstellungen legen Sie fest, wer lesen darf.' },
+  },
+  {
+    stage: 'done', version: '1.17', animal: 'octopus',
+    cs: { title: 'Obsah webu u vývojáře na počítači', text: 'Vývojář si jedním příkazem stáhne obsah běžícího webu i s obrázky na svůj počítač a prázdný nový web jedním příkazem naplní.' },
+    en: { title: 'Website content on the developer’s computer', text: 'With one command a developer copies a live website’s content and pictures locally, and with another fills a fresh website going live.' },
+    de: { title: 'Website-Inhalte auf dem Rechner der Entwickler', text: 'Mit einem Befehl holen Entwickler die Inhalte einer laufenden Website samt Bildern auf ihren Rechner und füllen mit einem weiteren eine neue Website.' },
+  },
+  {
+    stage: 'done', version: '1.15', animal: 'turtle',
+    cs: { title: 'Vlastní typy obsahu', text: 'Kurzy, pobočky nebo reference založíte v administraci sami a blokem je ukážete na stránce.' },
+    en: { title: 'Your own content types', text: 'Set up courses, branches or testimonials yourself in the admin area and show them on a page with a block.' },
+    de: { title: 'Eigene Inhaltstypen', text: 'Kurse, Filialen oder Referenzen legen Sie selbst in der Verwaltung an und zeigen sie mit einem Block auf einer Seite.' },
+  },
+  {
+    stage: 'done', version: '1.12', animal: 'elephant', was: ['Správa více webů'],
+    cs: { title: 'Jeden účet pro všechny weby', text: 'Přihlásíte se jednou a mezi svými weby přepínáte přímo v administraci.' },
+    en: { title: 'One account for all your websites', text: 'Sign in once and switch between your websites right in the admin area.' },
+    de: { title: 'Ein Konto für alle Websites', text: 'Einmal anmelden und direkt in der Verwaltung zwischen Ihren Websites wechseln.' },
+  },
+  {
+    stage: 'done', version: '1.11', animal: 'penguin',
+    cs: { title: 'Návštěvnost podle souhlasu s cookies', text: 'Kdo cookies povolí, toho poznáme i při další návštěvě. Ostatní počítáme bez cookies.' },
+    en: { title: 'Visitor numbers that follow cookie consent', text: 'Visitors who allow cookies are recognised on their next visit. Everyone else is counted without cookies.' },
+    de: { title: 'Besucherzahlen nach Cookie-Zustimmung', text: 'Wer Cookies erlaubt, wird beim nächsten Besuch wiedererkannt. Alle anderen zählen wir ohne Cookies.' },
+  },
+  {
+    stage: 'done', version: '1.10', animal: 'bird',
+    cs: { title: 'Obrázky bez čekání', text: 'Menší velikosti obrázků vzniknou hned po nahrání. Stránka plná fotek se načte rychle.' },
+    en: { title: 'Pictures without the wait', text: 'Smaller sizes of a picture are made right after upload. A page full of photos loads quickly.' },
+    de: { title: 'Bilder ohne Warten', text: 'Kleinere Bildgrößen entstehen gleich nach dem Hochladen. Eine Seite voller Fotos lädt schnell.' },
+  },
+  {
+    stage: 'done', version: '1.8', animal: 'hedgehog',
+    cs: { title: 'Kratší menu administrace', text: 'Menu má jeden sloupec a přehledné pořadí. Zprávy z webu jsou hned vedle úvodu.' },
+    en: { title: 'A shorter admin menu', text: 'The menu has one column and a clear order. Website messages sit right next to Home.' },
+    de: { title: 'Ein kürzeres Menü', text: 'Das Menü hat eine Spalte und eine klare Reihenfolge. Nachrichten von der Website stehen gleich neben der Startseite.' },
+  },
+  {
+    stage: 'done', version: '1.7', animal: 'frog',
+    cs: { title: 'Návštěvnost srozumitelně', text: 'Jednoduchý přehled řekne v pár větách, jak se webu daří. Podrobný ukáže všechna čísla.' },
+    en: { title: 'Visitor numbers in plain words', text: 'The simple view says in a few sentences how your website is doing. The detailed view shows every number.' },
+    de: { title: 'Besucherzahlen verständlich', text: 'Die einfache Ansicht sagt in wenigen Sätzen, wie es Ihrer Website geht. Die ausführliche zeigt alle Zahlen.' },
+  },
   {
     stage: 'done', version: '1.4', animal: 'owl',
     cs: { title: 'Návštěvnost od prvního dne', text: 'Každý nový web počítá návštěvy hned od spuštění, bez cookies. Vypnout počítání jde jen v nastavení a až po potvrzení.' },
@@ -105,6 +159,12 @@ export const PLANS = [
     cs: { title: 'Keeper: přehled všech webů', text: 'Nový nástroj z rodiny tinyzoo hlídá všechny naše weby. Každou minutu ověří, že běží, a když některý spadne, pošle e-mail. Ukáže také verzi tinyzoo, návštěvnost a platnost certifikátu.' },
     en: { title: 'Keeper: every website in one overview', text: 'A new tool from the tinyzoo family watches all our websites. It checks every minute that they are up and sends an email when one goes down. It also shows each website’s tinyzoo version, visits and certificate expiry.' },
     de: { title: 'Keeper: alle Websites im Blick', text: 'Ein neues Werkzeug aus der tinyzoo-Familie behält alle unsere Websites im Blick. Es prüft jede Minute, ob sie erreichbar sind, und schickt eine E-Mail, wenn eine ausfällt. Außerdem zeigt es für jede Website die tinyzoo-Version, die Besuche und die Gültigkeit des Zertifikats.' },
+  },
+  {
+    stage: 'done', version: '1.0', animal: 'bunny', was: ['Co znamená tinyzoo 1.0'],
+    cs: { title: 'Co znamená verze 1', text: 'Po aktualizaci v rámci verze 1 bude váš web dál fungovat bez úprav. Příručku pro editory i dokumentaci pro vývojáře najdete na tomto webu.' },
+    en: { title: 'What version 1 means', text: 'Your website keeps working after updates within version 1, with no rework needed. You’ll find the guide for editors and the developer documentation on this site.' },
+    de: { title: 'Was Version 1 bedeutet', text: 'Bei Updates innerhalb der Version 1 läuft Ihre Website ohne Anpassungen weiter. Das Handbuch für Redakteure und die Dokumentation für Entwickler finden Sie auf dieser Website.' },
   },
   {
     stage: 'done', version: '0.7', animal: 'koala',
