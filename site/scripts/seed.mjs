@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { seedPlans } from '../seed/plans.mjs'
+import news from '../seed/news.mjs'
 
 const base = (process.env.SEED_URL ?? 'http://localhost:3000').replace(/\/+$/, '')
 const email = process.env.SEED_EMAIL ?? 'admin@example.com'
@@ -72,20 +73,15 @@ for (const lang of ['en', 'de']) {
 }
 // Illustrations (generated for tinyzoo, no client data): covers, pictures in text, sharing.
 const img = {}
-for (const i of ['blocks', 'forms', 'links', 'testing', 'collab', 'preview', 'schedule', 'desk', 'search', 'roles', 'languages', 'create']) img[i] = await upload(`${i}.jpg`, 'image/jpeg')
-// Screenshots of the admin for the 0.6 posts, one set per language (<name>.<lang>.jpg, Czech without
-// the suffix; a language without its own file shows the Czech one). translateEmpty exists in Czech only.
-const shotFiles = { rolesOverview: 'roles-overview', invite: 'invite-roles', translating: 'translating', translateEmpty: 'translate-empty', terminal: 'create-terminal' }
+for (const i of ['blocks', 'forms', 'links', 'testing', 'collab', 'preview', 'schedule', 'desk', 'search', 'roles', 'languages', 'create', 'assistant', 'robots', 'custom-types', 'on-page', 'emails', 'templates']) img[i] = await upload(`${i}.jpg`, 'image/jpeg')
+// Screenshots of the admin in the news posts, one per language where it differs (<name>.<lang>.jpg,
+// Czech without the suffix; a language without its own file shows the Czech one). Uploaded once each.
 const shotCache = new Map()
-const shotUpload = async (file) => { if (!shotCache.has(file)) shotCache.set(file, await upload(file, 'image/jpeg')); return shotCache.get(file) }
-const shots = { cs: {}, en: {}, de: {} }
-for (const [key, name] of Object.entries(shotFiles)) {
-  shots.cs[key] = await shotUpload(`${name}.jpg`)
-  // The terminal is in English (the command line is), so every language shows the same file.
-  for (const lang of ['en', 'de']) {
-    if (existsSync(join(MEDIA, `${name}.${lang}.jpg`))) shots[lang][key] = await shotUpload(`${name}.${lang}.jpg`)
-    else if (key === 'terminal') shots[lang][key] = shots.cs[key]
-  }
+const shot = async (name, lang) => {
+  const file = lang !== 'cs' && existsSync(join(MEDIA, `${name}.${lang}.jpg`)) ? `${name}.${lang}.jpg` : `${name}.jpg`
+  if (!existsSync(join(MEDIA, file))) return null
+  if (!shotCache.has(file)) shotCache.set(file, await upload(file, 'image/jpeg'))
+  return shotCache.get(file)
 }
 const picture = (m, alt) => ({ type: 'image', attrs: { src: m.url, mediaId: m.id, alt } })
 
@@ -350,119 +346,72 @@ await page('Šablony', 'sablony', [
 ], { metaTitle: 'Web ze šablony · tinyzoo', metaDescription: 'Vyberte si z 20 šablon, pojmenujte web a upravujte ho přímo na stránce. Hostované tinyzoo teď běží v pilotu na pozvánky.' })
 
 // ── what's new ──
+// The texts are in seed/news.mjs (cs, en, de). Here: when each post came out, its kind and cover.
 const days = (n) => new Date(Date.now() - n * 86400000).toISOString()
-const covers = { 'role-na-miru': 'roles', 'jazyky-zvlast': 'languages', 'pnpm-create-tinyzoo': 'create', 'seznamy-v-blocich': 'blocks', 'formulare': 'forms', 'odkazy-vyberem-stranky': 'links', 'opravy-z-testu': 'testing', 'spolecne-psani': 'collab', 'nahled-vedle-editoru': 'preview', 'planovani': 'schedule', 'vyhledavani': 'search' }
-const update = async (title, slug, kind, ago, perex, body, extra = {}) => {
-  const res = await req('POST', '/api/cms/news', {
-    // The cover in `covers` wins; one in `extra` is only for entries without their own picture.
-    title, slug, kind, status: 'published', publishedAt: days(ago), perex, body, ...extra, cover: img[covers[slug]]?.id ?? extra.cover ?? null,
-  })
+const covers = {
+  'role-na-miru': 'roles', 'jazyky-zvlast': 'languages', 'pnpm-create-tinyzoo': 'create', 'seznamy-v-blocich': 'blocks', 'formulare': 'forms', 'odkazy-vyberem-stranky': 'links', 'opravy-z-testu': 'testing', 'spolecne-psani': 'collab', 'nahled-vedle-editoru': 'preview', 'planovani': 'schedule', 'vyhledavani': 'search',
+  'pripojte-asistenta': 'assistant', 'kdo-dalsi-cte-web': 'robots', 'vlastni-typy-obsahu': 'custom-types', 'upravy-na-strance': 'on-page', 'emaily-s-vasim-logem': 'emails', 'web-ze-sablony': 'templates', 'pilot-na-klientskem-webu': 'desk',
+}
+const clips = { 'role-na-miru': 'roles', 'jazyky-zvlast': 'translate' }
+// A body in seed/news.mjs's short Markdown → the editor's document, with the pictures of that language.
+const nb = (lang, s) => lang !== 'cs' ? s
+  : s.replace(/(^|[\s(„–])([ksvzouaiKSVZOUAI]) /g, '$1$2 ').replace(/(^|[\s(„–])([ksvzouaiKSVZOUAI]) /g, '$1$2 ')
+const inline = (lang, s) => {
+  const out = []; let last = 0
+  for (const m of s.matchAll(/\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*/g)) {
+    if (m.index > last) out.push({ type: 'text', text: nb(lang, s.slice(last, m.index)) })
+    out.push(m[1] ? { type: 'text', text: nb(lang, m[1]), marks: [{ type: 'link', attrs: { href: m[2] } }] } : { type: 'text', text: nb(lang, m[3]), marks: [{ type: 'bold' }] })
+    last = m.index + m[0].length
+  }
+  if (last < s.length) out.push({ type: 'text', text: nb(lang, s.slice(last)) })
+  return out
+}
+const newsDoc = async (lang, md) => {
+  const content = []
+  for (const b of md.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean)) {
+    const m = b.match(/^\[\[SHOT (\S+) \| (.+)\]\]$/)
+    if (m) {
+      const media = await shot(m[1], lang)
+      // No file for it (yet): leave it out with its lead-in sentence, the paragraph ending in a colon.
+      if (!media) { if (content.at(-1)?.type === 'paragraph' && content.at(-1).content.map((c) => c.text).join('').trim().endsWith(':')) content.pop(); continue }
+      content.push(picture(media, m[2]))
+    } else if (b.startsWith('## ')) content.push({ type: 'heading', attrs: { level: 2 }, content: inline(lang, b.slice(3)) })
+    else if (b.startsWith('- ')) content.push({ type: 'bulletList', content: b.split('\n').map((li) => ({ type: 'listItem', content: [{ type: 'paragraph', content: inline(lang, li.replace(/^- /, '')) }] })) })
+    else content.push({ type: 'paragraph', content: inline(lang, b.replace(/\n/g, ' ')) })
+  }
+  return doc(...content)
+}
+const newsFields = async (slug, lang) => {
+  const t = news[slug][lang]
+  const fields = { title: nb(lang, t.title), slug: t.slug, perex: nb(lang, t.perex), body: await newsDoc(lang, t.body) }
+  if (clips[slug] && t.caption) fields.clip = { video: videoIn[lang][clips[slug]], caption: nb(lang, t.caption) }
+  return fields
+}
+const update = async (slug, kind, ago, extra = {}) => {
+  const res = await req('POST', '/api/cms/news', { ...(await newsFields(slug, 'cs')), kind, status: 'published', publishedAt: days(ago), ...extra, cover: img[covers[slug]]?.id ?? null })
   created.news[slug] = (res.row ?? res).id
+  for (const lang of ['en', 'de']) await req('PATCH', `/api/cms/news/${created.news[slug]}?locale=${lang}`, await newsFields(slug, lang))
 }
 // 0.6, called in this order so that the roles come first on the website (the same day, the newest last).
-await update('Nový web jedním příkazem: pnpm create tinyzoo', 'pnpm-create-tinyzoo', 'feature', 0,
-  'Příkaz se zeptá na jazyky, části webu a ukázkový obsah. Za pár minut máte web se správou obsahu, který rovnou spustíte.',
-  doc(p('Vyberete jazyky webu (první je výchozí), části, které web potřebuje (aktuality, kontaktní formulář, přesměrování, vyhledávání), a jestli chcete ukázkový obsah. Co nechcete, v projektu vůbec nebude.'),
-    p('Takhle vypadá spuštění příkazu:'),
-    picture(shots.cs.terminal, 'Terminál s příkazem pnpm create tinyzoo: otázky na složku, jazyky, části webu, ukázkový obsah a instalaci, pak vytvořený projekt a příkazy, kterými ho spustíte'),
-    p('Každá otázka má i přepínač, takže příkaz spustíte i bez ptaní: pnpm create tinyzoo muj-web --languages cs,en --presets news,search --no-demo --yes.'),
-    p('Nový projekt má také soubor AGENTS.md. Je to krátký návod pro asistenta, se kterým programujete: kde je model obsahu, jak se mění a na co nesahat.'),
-    p('Krok za krokem to popisuje ', a('návod Getting started', '/en/docs/developers/getting-started'), ' v dokumentaci (je v angličtině).')), { cover: img.desk.id })
-await update('Každý jazyk se zveřejňuje zvlášť, s originálem po ruce', 'jazyky-zvlast', 'feature', 0,
-  'Anglickou verzi článku v klidu dopíšete a zveřejníte, až bude hotová. Při překládání máte český text pořád na očích.',
-  doc(p('Každý jazyk má svůj stav: koncept, naplánováno, nebo na webu. Překlad jde na web vždy spolu s českou verzí, takže se tam nedostane nic z nehotového českého textu. Vývojář to zapne tam, kde to dává smysl, třeba u článků.'),
-    p('V nepřeloženém poli je šedě český text. Přesně ten by návštěvník viděl, dokud pole nepřeložíte. Delší text si zobrazíte vedle originálu a překládáte odstavec po odstavci.'),
-    p('Takhle vypadá nepřeložené pole s českým textem:'),
-    picture(shots.cs.translateEmpty, 'Anglická verze článku s ještě nepřeloženými poli, ve kterých je šedě český text'),
-    p('A takhle se překládá vedle originálu:'),
-    picture(shots.cs.translating, 'Překlad článku do angličtiny: vlevo český originál, vpravo anglický text, který se právě píše'),
-    p('V seznamu článků poznáte stav každého jazyka podle malé značky. Na telefonu přepnete jazyk klepnutím na jeho název nahoře.'),
-    p('Jak překládat a zveřejnit jazyk, popisuje kapitola ', a('Překlady', '/dokumentace/pro-editory/preklady'), ' v příručce pro editory.')))
-await update('Role na míru a pole, která smí měnit jen někdo', 'role-na-miru', 'feature', 0,
-  'Vedle administrátora, editora a autora může mít web vlastní role, třeba překladatele. U jednotlivých polí určíte, kdo je smí měnit.',
-  doc(p('Vývojář webu nastaví role podle toho, kdo ve firmě co dělá. Překladatel třeba upravuje jen články a nic nezveřejňuje. Správce autorů se stará o jejich profily a do knihovny médií nevidí.'),
-    p('Pole, které smí měnit jen někdo, má šedé pozadí a zámek. Pod ním je napsáno, kdo ho změní, takže víte, za kým jít.'),
-    p('Přehled rolí najdete v části Tým:'),
-    picture(shots.cs.rolesOverview, 'Okno Co která role může? v části Tým: tabulka rolí s tím, co každá upravuje, co jen čte, zda zveřejňuje a ke kterým souborům má přístup'),
-    p('A takhle vypadá pozvánka, u které je každá role popsaná jednou větou:'),
-    picture(shots.cs.invite, 'Pozvánka kolegy: seznam rolí, u každé jedna věta o tom, co smí'),
-    p('V části Tým najdete přehled Co která role může?. V pozvánce i při změně role je u každé role jedna věta o tom, co smí.'),
-    p('Co která role smí a co dělat u pole se zámkem, popisuje kapitola ', a('Role a oprávnění', '/dokumentace/pro-editory/role-a-opravneni'), ' v příručce pro editory.')))
-// The six posts of the website's new texts: the newest on top of the website, so N1 is called last and
+await update('pnpm-create-tinyzoo', 'feature', 0)
+await update('jazyky-zvlast', 'feature', 0)
+await update('role-na-miru', 'feature', 0)
+// The six posts of the website's new texts: the newest on top of the website, so the last one called
 // gets the latest time (a strictly rising millisecond stamp, so they sort after the 0.6 posts above).
 let stampAt = Date.now()
 const stamp = () => new Date((stampAt = Math.max(Date.now(), stampAt + 1))).toISOString()
-await update('Připojte k webu svého asistenta AI', 'pripojte-asistenta', 'feature', 0,
-  'Claude, ChatGPT, Cursor nebo VS Code se k webu přihlásí vaším účtem. Žádný token nemusíte kopírovat.',
-  doc(p('Na stránce Účet najdete sekci „Připojit AI asistenta“ s adresou webu a postupem pro každý program. Při přihlášení vyberete, co asistent smí, a nikdy nesmí víc než vy. Spojení najdete v Přístupových tokenech a jedním kliknutím ho zrušíte.')), { publishedAt: stamp() })
-await update('Kdo další čte váš web: vyhledávače a asistenti AI', 'kdo-dalsi-cte-web', 'feature', 0,
-  'Návštěvnost nově ukazuje i roboty. A v nastavení určíte, kterým z nich web otevřete.',
-  doc(p('Na stránce Návštěvnost přibyla karta „Kdo další čte váš web?“. Spočítá stránky, které otevřeli asistenti AI pro člověka, který se jich ptal, vyhledávače a další roboty. Ukládá jen jméno robota a den.'),
-      p('V Nastavení › Vyhledávače a AI vyberete: Všichni, Všichni kromě trénování AI, nebo Žádná AI. Vyhledávačů se volba netýká. Každá stránka má navíc kopii v Markdownu, kterou nástroje AI přečtou snadno a přesně.')), { publishedAt: stamp() })
-await update('Kurzy, pobočky, reference: vlastní typy obsahu', 'vlastni-typy-obsahu', 'feature', 0,
-  'Administrátor webu si v nastavení založí nový typ obsahu, vybere jeho pole a ukáže ho na stránce.',
-  doc(p('V Nastavení › Typy obsahu přidáte třeba „Kurzy“ s poli pro název, termín, cenu a fotku. Kurzy pak mají vlastní seznam, formulář, koncepty i zveřejňování jako všechno ostatní. Na stránku je dostanete blokem a vzhled karty navrhnete přímo v náhledu. Pokud typ používá vlastní stránky, každý záznam se sám přidá do vyhledávání i mapy webu.'),
-      p('Odebraný typ obsahu se schová i s obsahem a jde kdykoli vrátit. Natrvalo ho smaže jen administrátor.')), { publishedAt: stamp() })
-await update('Stránku upravíte přímo na stránce', 'upravy-na-strance', 'feature', 0,
-  'Klikněte v náhledu na nadpis, cenu nebo otevírací dobu a pište. Části stránky přesunete, zkopírujete nebo smažete tam, kde jsou.',
-  doc(p('Náhled vedle formuláře už není jen na dívání. Kliknutím vyberete část stránky a formulář ukáže jen ji. Text přepíšete rovnou na stránce – včetně cen, otevírací doby nebo oznámení z jiných částí administrace. Novou část přidáte mezi dvě stávající a všechny úpravy uložíte jedním tlačítkem. Krok zpět a vpřed je vždy po ruce.'),
-      p('Na telefonu otevřete náhled klepnutím na tlačítko vedle Uložit. Náhled vyplní obrazovku a nastavení vybrané části se vysune zespodu. Jedním klepnutím část vyberete, dvojím začnete psát a změny uložíte rovnou z lišty náhledu.')), { publishedAt: stamp() })
-await update('E-maily s logem a barvami vašeho webu', 'emaily-s-vasim-logem', 'feature', 0,
-  'Zprávy z formulářů, pozvánky do týmu i obnova hesla nově nesou logo a barvy vašeho webu. V češtině, angličtině i němčině.',
-  doc(p('Každý e-mail, který váš web pošle, odpovídá vzhledu vašeho webu. Nahoře je vaše logo (nebo název webu), tlačítka i rámečky jsou ve vaší barvě a v patičce stojí název a adresa webu. E-maily se dobře čtou na telefonu i v tmavém režimu.'),
-      p('U zpráv z kontaktního formuláře je v předmětu vždy název webu, takže ve schránce hned poznáte, odkud poptávka přišla. Samotná zpráva má vlastní rámeček a pod ní jsou dvě tlačítka – jedním rovnou odpovíte návštěvníkovi, druhým zprávu otevřete v administraci.')), { publishedAt: stamp() })
-await update('Web ze šablony, v pilotu na pozvánky', 'web-ze-sablony', 'feature', 0,
-  'Vyberte si z 20 šablon, pojmenujte web a za pár minut ho upravujete. Hostované tinyzoo začíná pilotem na pozvánky.',
-  doc(p('Šablony jsou připravené pro kavárny, salony, řemeslníky, ordinace, fotografy, kluby, svatby, reality a další obory. Každá má ukázkový obsah a většina dva nebo tři vzhledy. Vzhled i barvy kdykoli přepnete v nastavení a obsah vám zůstane.'),
-      p('Web dostane adresu jako vase-jmeno.tinyzoo.site. Do administrace se dostanete svým účtem tinyzoo bez dalšího hesla a stejným účtem spravujete i další weby.'),
-      p('O pozvánku si řeknete na stránce ', a('Šablony', '/sablony#pozvanka'), '.')), { publishedAt: stamp() })
-await update('Karty a otázky na jedné stránce', 'seznamy-v-blocich', 'feature', 1,
-  'Do stránky nově poskládáte karty nebo otázky a odpovědi. Jejich pořadí změníte přetažením.',
-  doc(p('Stránku můžete sestavit z hotových částí, třeba z karet nebo otázek a odpovědí. Doplňte vlastní texty a seřaďte části přetažením.'),
-    p('I tento web jsme poskládali stejným způsobem.')))
-await update('Vyhledávání na webu i v administraci', 'vyhledavani', 'feature', 1,
-  'Návštěvníci najdou obsah vašeho webu podle kteréhokoli slova. V administraci najdete jakýkoli záznam přes ⌘K.',
-  doc(p('Vyhledávání prochází nadpisy, texty i obsah bloků. Nezáleží na diakritice ani na velikosti písmen a poradí si i s překlepem, takže „zimni pripava“ najde „Zimní příprava“.'),
-    p('V administraci otevřete hledání tlačítkem v postranním panelu nebo zkratkou ⌘K (Ctrl+K). Najdete v něm i koncepty a texty v ostatních jazycích.')))
-await update('Zprávy z formulářů v administraci', 'formulare', 'feature', 2,
-  'Nové zprávy z webu najdete pohromadě. Na každou vás upozorní e-mail.',
-  doc(p('Zprávy z webových formulářů se ukládají do administrace. Na novou zprávu vás upozorní e-mail. Pro další práci si je stáhnete jako tabulku pro Excel.'),
-    p('Součástí formulářů je ochrana proti spamu.')))
-await update('Odkaz vložíte podle názvu stránky', 'odkazy-vyberem-stranky', 'feature', 3,
-  'Při psaní vyhledáte cílovou stránku podle názvu. Adresu už nemusíte kopírovat.',
-  doc(p('Označte slova, ze kterých chcete udělat odkaz. Vyhledejte stránku podle názvu a vyberte ji. Můžete zůstat u rozepsaného textu.')))
-await update('Opravili jsme chyby ze zkoušky administrace', 'opravy-z-testu', 'fix', 4,
-  'Před pilotem jsme podrobně prošli všechny běžné úkoly editora. Všechny nalezené chyby jsme opravili.',
-  doc(p('Při zkoušce se našly dvě závažné a přibližně dvacet menších chyb. Všechny jsme opravili. tinyzoo má také přes 350 automatických testů.'),
-    p('Klienti administraci při své práci zatím nepoužívali. Jejich zkušenosti chceme získat v pilotu na prvním klientském webu.')))
-
-await update('V jednom článku můžete psát společně', 'spolecne-psani', 'feature', 6,
-  'Pište s kolegou ve stejnou chvíli. Oba uvidíte, kde druhý právě píše.',
-  doc(p('Článek nově může upravovat několik lidí najednou. Vidíte, kde ostatní píšou, a vaše změny se navzájem nepřepíšou.'),
-    picture(img.desk, 'Pracovní stůl s notebookem při psaní článku'),
-    p('Můžete tak společně doplňovat text nebo ho s kolegou procházet a opravovat.')))
-await update('Při úpravách vidíte náhled stránky', 'nahled-vedle-editoru', 'improvement', 8,
-  'Vedle úprav máte živý náhled. Přepnete ho i na zobrazení pro telefon.',
-  doc(p('Když skládáte stránku, hned vedle vidíte, jak bude vypadat. Náhled můžete přepnout na telefon.'),
-    p('Prohlédnete si i rozepsaný obsah, který ještě není na webu.')))
-await update('Vyberte den a čas zveřejnění', 'planovani', 'feature', 10,
-  'Novinku připravíte předem. Na webu se objeví ve chvíli, kterou zvolíte.',
-  doc(p('Při plánování zveřejnění vyberte den a čas. Článek můžete připravit třeba dnes a nechat ho vyjít v pondělí ráno.'),
-    p('Pokud se potřebujete vrátit ke starší podobě textu, najdete ji v historii verzí.')))
+for (const slug of ['pripojte-asistenta', 'kdo-dalsi-cte-web', 'vlastni-typy-obsahu', 'upravy-na-strance', 'emaily-s-vasim-logem', 'web-ze-sablony']) await update(slug, 'feature', 0, { publishedAt: stamp() })
+await update('seznamy-v-blocich', 'feature', 1)
+await update('vyhledavani', 'feature', 1)
+await update('formulare', 'feature', 2)
+await update('odkazy-vyberem-stranky', 'feature', 3)
+await update('opravy-z-testu', 'fix', 4)
+await update('spolecne-psani', 'feature', 6)
+await update('nahled-vedle-editoru', 'improvement', 8)
+await update('planovani', 'feature', 10)
 // One planned for later and one draft: the admin shows every state of an entry.
-await update('Připravujeme první pilot', 'pilot-na-klientskem-webu', 'feature', -3,
-  'Chystáme zkoušku na prvním klientském webu. Zajímá nás, jak se lidem upravuje skutečný obsah.',
-  doc(p('V pilotu si tinyzoo vyzkoušejí skuteční editoři při péči o svůj web. Jejich postřehy nám ukážou, co ještě potřebuje upravit.')), { cover: img.desk.id })
-await update('Postřehy pro další úpravy', 'co-chystame-dal', 'improvement', 0,
-  'Připravujeme si místo pro zkušenosti z ukázky a prvního pilotu.',
-  doc(p('Chceme zachytit, co lidem při úpravách pomáhá a kde potřebují lepší vysvětlení. Tento text je zatím rozepsaný.')), { status: 'draft', publishedAt: null })
-
-// The 0.6 posts' clips. The clip is a localized group, so Czech is set here and English and German
-// with their translations below (each recorded in that language's admin).
-for (const [slug, v, caption] of [
-  ['role-na-miru', 'roles', 'Co která role může a pozvánka s popisem rolí'],
-  ['jazyky-zvlast', 'translate', 'Překlad článku s českým originálem vedle'],
-]) await req('PATCH', `/api/cms/news/${created.news[slug]}`, { clip: { video: video[v], caption } })
+await update('pilot-na-klientskem-webu', 'feature', -3)
+await update('co-chystame-dal', 'improvement', 0, { status: 'draft', publishedAt: null })
 
 // ── menus and settings ──
 const link = (label, url, sub = false) => ({ id: id(), type: 'link', label, url, newTab: false, sub })
@@ -483,14 +432,10 @@ const helpers = { salonImage: salonImage.id, id, item, p, a, h2, ul, doc, link, 
 for (const lang of ['en', 'de']) {
   const file = join(dirname(fileURLToPath(import.meta.url)), `../seed/translations/${lang}.mjs`)
   if (!existsSync(file)) { console.log(`· no ${lang} translation yet`); continue }
-  const tr = (await import(pathToFileURL(file).href)).default({ ...helpers, video: videoIn[lang], shots: shots[lang] })
+  const tr = (await import(pathToFileURL(file).href)).default({ ...helpers, video: videoIn[lang] })
   for (const [key, fields] of Object.entries(tr.pages ?? {})) {
     if (!created.page[key]) throw new Error(`${lang}: no page with the address ${key}`)
     await req('PATCH', `/api/cms/page/${created.page[key]}?locale=${lang}`, fields)
-  }
-  for (const [key, fields] of Object.entries(tr.news ?? {})) {
-    if (!created.news[key]) throw new Error(`${lang}: no update with the address ${key}`)
-    await req('PATCH', `/api/cms/news/${created.news[key]}?locale=${lang}`, fields)
   }
   if (tr.navigation) await req('PUT', `/api/cms/_singleton/navigation?locale=${lang}`, tr.navigation)
   if (tr.settings) await req('PUT', `/api/cms/_singleton/siteSettings?locale=${lang}`, tr.settings)
