@@ -213,8 +213,8 @@ describe('the plans', () => {
 describe('the reader of the directory table', () => {
   it('is named by the prefix and the app', () => {
     expect(sharedReaderRole('templates')).toBe('tzs_reader_templates')
-    expect(sharedReaderRole('basic', 'tzmt_e2e')).toBe('tzmt_e2e_reader_basic')
-    expect(sharedReaderRole('templates')).not.toBe(sharedReaderRole('basic'))
+    expect(sharedReaderRole('clients', 'tzmt_e2e')).toBe('tzmt_e2e_reader_clients')
+    expect(sharedReaderRole('templates')).not.toBe(sharedReaderRole('clients'))
     expect(() => sharedReaderRole('../x')).toThrow()
     expect(() => sharedReaderRole('a'.repeat(40), 'a2345678901234567890')).toThrow()
   })

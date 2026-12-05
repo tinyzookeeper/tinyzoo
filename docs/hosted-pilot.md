@@ -63,7 +63,7 @@ deployed; whoever runs production follows the steps.
    key from seeing the others' folders; not built, as the app holds every row's key anyway.
 3. **The demo photographs come from GitHub at the deployed commit** while the account image is built:
    no bucket and no link that expires. The deploy depends on GitHub answering at build time.
-4. **Only the 20 templates of the one app are offered**; the Basic website (another app) is not.
+4. **Only the 20 templates of the one app are offered** (the Basic website was removed from the cloud on 2026-12-05).
 5. **A site's other mail** (an editor's invitation or password reset inside a site) goes out from the
    forms address too: the shared app has one mail setting for all its sites.
 6. **`NUXT_SITE_INDEXABLE=false` on the shared app during the pilot**: no terms yet, so the sites stay out

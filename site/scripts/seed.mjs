@@ -347,7 +347,7 @@ await page('Šablony', 'sablony', [
       item({ text: 'Jeden účet pro všechny vaše weby' }),
     ],
   },
-], { metaTitle: 'Web ze šablony · tinyzoo', metaDescription: 'Vyberte si z 21 šablon, pojmenujte web a upravujte ho přímo na stránce. Hostované tinyzoo teď běží v pilotu na pozvánky.' })
+], { metaTitle: 'Web ze šablony · tinyzoo', metaDescription: 'Vyberte si z 20 šablon, pojmenujte web a upravujte ho přímo na stránce. Hostované tinyzoo teď běží v pilotu na pozvánky.' })
 
 // ── what's new ──
 const days = (n) => new Date(Date.now() - n * 86400000).toISOString()
@@ -412,7 +412,7 @@ await update('E-maily s logem a barvami vašeho webu', 'emaily-s-vasim-logem', '
   doc(p('Každý e-mail, který váš web pošle, odpovídá vzhledu vašeho webu. Nahoře je vaše logo (nebo název webu), tlačítka i rámečky jsou ve vaší barvě a v patičce stojí název a adresa webu. E-maily se dobře čtou na telefonu i v tmavém režimu.'),
       p('U zpráv z kontaktního formuláře je v předmětu vždy název webu, takže ve schránce hned poznáte, odkud poptávka přišla. Samotná zpráva má vlastní rámeček a pod ní jsou dvě tlačítka – jedním rovnou odpovíte návštěvníkovi, druhým zprávu otevřete v administraci.')), { publishedAt: stamp() })
 await update('Web ze šablony, v pilotu na pozvánky', 'web-ze-sablony', 'feature', 0,
-  'Vyberte si z 21 šablon, pojmenujte web a za pár minut ho upravujete. Hostované tinyzoo začíná pilotem na pozvánky.',
+  'Vyberte si z 20 šablon, pojmenujte web a za pár minut ho upravujete. Hostované tinyzoo začíná pilotem na pozvánky.',
   doc(p('Šablony jsou připravené pro kavárny, salony, řemeslníky, ordinace, fotografy, kluby, svatby, reality a další obory. Každá má ukázkový obsah a většina dva nebo tři vzhledy. Vzhled i barvy kdykoli přepnete v nastavení a obsah vám zůstane.'),
       p('Web dostane adresu jako vase-jmeno.tinyzoo.site. Do administrace se dostanete svým účtem tinyzoo bez dalšího hesla a stejným účtem spravujete i další weby.'),
       p('O pozvánku si řeknete na stránce ', a('Šablony', '/sablony#pozvanka'), '.')), { publishedAt: stamp() })

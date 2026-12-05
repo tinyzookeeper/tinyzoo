@@ -1,8 +1,8 @@
 // The shared hosting driver for real, locally: websites of two different templates (Photographer
-// and Wedding) served by ONE process of the one app, a Basic website served by the process of its
-// own app, each site with a database and a database user of its own.
+// and Wedding) served by ONE process of the one app, each site with a database and a database
+// user of its own.
 //
-//   pnpm --filter tinyzoo-cloud e2e:shared     # needs both apps built: pnpm --filter tinyzoo-cloud templates:build
+//   pnpm --filter tinyzoo-cloud e2e:shared     # needs the app built: pnpm --filter tinyzoo-cloud templates:build
 //
 // It starts a cloud app of its own with NUXT_HOSTING_DRIVER=shared (database tz_cloud_mt_e2e,
 // data under .data/mt-e2e, app ports 4500–4519, site databases and users tzmt_e2e_…, the
@@ -17,9 +17,8 @@
 //
 // Everything goes through the sign-up app's real API and the sites' own addresses; no browser.
 // What it proves: sites of two templates come from one process (the one app's, same port and
-// pid), and a Basic website from another (the Basic app's); each site has its own database and
-// database user, refused everywhere else, migrated with the migrations of its own template's
-// model; each shows its own name, design, look and content, and a collection or a route of one
+// pid); each site has its own database and database user, refused everywhere else, migrated
+// with the migrations of its own template's model; each shows its own name, design, look and content, and a collection or a route of one
 // template does not exist on a site of the other; a session, a file and an entry of one site do
 // not exist on another; a Photographer site without an own colour carries its preset exactly,
 // with one its owner saved it carries `data-own` and the palette `looks.resolve` gives (and the
@@ -61,10 +60,9 @@ const dataDir = join(cloudDir, '.data', process.env.E2E_SHARED_DATA || runDb('mt
 if (!/^[a-z][a-z0-9_]*_e2e(_[a-z0-9]+)?$/.test(DB)) { console.error(`E2E_SHARED_DB must be a database of this script's own, named …_e2e (it is dropped): ${DB}`); process.exit(2) }
 if (!/^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(PREFIX)) { console.error(`E2E_SHARED_SITE_PREFIX is not a usable prefix: ${PREFIX}`); process.exit(2) }
 if (!Number.isInteger(PORTS.from) || !Number.isInteger(PORTS.to) || PORTS.to < PORTS.from) { console.error('E2E_SHARED_SITE_PORTS must be "from-to"'); process.exit(2) }
-// One folder per app (`<data>/<app id>/`): the one app's holds the Photographer and Wedding sites, the Basic app's the Basic site.
+// One folder per app (`<data>/<app id>/`): the one app's holds the Photographer and Wedding sites.
 const appDir = (id) => join(dataDir, id)
 const templateDir = appDir('templates')
-const basicDir = appDir('basic')
 const preview = join(cloudDir, '.preview')
 const logFile = join(preview, 'e2e-shared-cloud.log')
 const stamp = Date.now().toString(36).slice(-5)
@@ -79,11 +77,9 @@ function check(name, ok, detail = '', { go = false } = {}) {
   if (!ok && !go) throw new Error(`failed: ${name}${detail ? ` (${detail})` : ''}`)
 }
 
-for (const id of ['templates', 'basic']) {
-  if (!existsSync(appEntries[id])) {
-    console.error(`The app "${id}" is not built (${appEntries[id]}).\nRun: pnpm --filter tinyzoo-cloud templates:build`)
-    process.exit(2)
-  }
+if (!existsSync(appEntries.templates)) {
+  console.error(`The app "templates" is not built (${appEntries.templates}).\nRun: pnpm --filter tinyzoo-cloud templates:build`)
+  process.exit(2)
 }
 
 // ── a small client that keeps its cookies (the cloud's API, a site's admin API) ──
@@ -169,9 +165,8 @@ async function appProcesses() {
     .filter((m) => m[3].split(/\s+/).some((word) => word.startsWith(marker)))
     .map((m) => ({ pid: Number(m[1]), rssBytes: Number(m[2]) * 1024, app: m[3].split(marker)[1].split(/\s/)[0], command: m[3] }))
 }
-/** The one app's processes (the Photographer and Wedding sites) and the Basic app's. */
+/** The one app's processes (the Photographer and Wedding sites). */
 const templateProcesses = async () => (await appProcesses()).filter((p) => p.app === 'templates')
-const basicProcesses = async () => (await appProcesses()).filter((p) => p.app === 'basic')
 
 /** Stop them: only pids whose command line names a folder under this run's data folder, asked first, then insisted on. `which` picks the apps. */
 async function stopAppProcesses(which = () => true) {
@@ -263,8 +258,8 @@ async function main() {
   if (!readFileSync(logFile, 'utf8').includes(`Local:    http://localhost:${port}/`)) throw new Error(`the cloud app did not start on port ${port} (it was taken a moment before): ${logFile}`)
   log(`cloud app up at ${cloud.url} (shared driver)`)
 
-  // ── one account; two Photographer sites, a Wedding site and a Basic site made at the same moment ──
-  log('0 · one account; two Photographer sites, a Wedding site and a Basic site at the same moment')
+  // ── one account; two Photographer sites and a Wedding site made at the same moment ──
+  log('0 · one account; two Photographer sites and a Wedding site at the same moment')
   const api = new Http(cloud.url)
   const owner = { name: 'Johana Loudová', email: `johana-${stamp}@example.com`, password: 'dlouhe-heslo-johany-1' }
   check('an account is made', (await api.post('/api/auth/signup', owner)).status === 201)
@@ -272,30 +267,29 @@ async function main() {
     { name: 'Ateliér Světlo', slug: `mt-svetlo-${stamp}`, template: 'photographer', look: 'negativ' },
     { name: 'Foto Zápisník', slug: `mt-zapisnik-${stamp}`, template: 'photographer', look: 'zapisnik' },
     { name: 'Kristýna a Matěj', slug: `mt-svatba-${stamp}`, template: 'wedding', look: 'vecer' },
-    { name: 'Pekárna U Mostu', slug: `mt-pekarna-${stamp}`, template: 'basic' },
   ]
   const t0 = Date.now()
   const made = await Promise.all(wanted.map((w) => api.post('/api/sites', w)))
-  check('all four sites are accepted', made.every((r) => r.status === 201), made.map((r) => `${r.status} ${r.text.slice(0, 200)}`).join(' | '))
+  check('all three sites are accepted', made.every((r) => r.status === 201), made.map((r) => `${r.status} ${r.text.slice(0, 200)}`).join(' | '))
   const ids = made.map((r) => r.body.site.id)
   const sites = await waitFor(async () => {
     const now = await Promise.all(ids.map(async (id) => (await api.get(`/api/sites/${id}?runtime=1`)).body))
     const failed = now.find((s) => s?.site.status === 'failed')
     if (failed) throw new Error(`a site failed: ${JSON.stringify(failed.site.steps)} ${failed.site.errorDetail ?? ''}`)
     return now.every((s) => s?.site.status === 'ready') ? now : null
-  }, { timeout: 300_000, every: 500, what: 'all four sites to be ready' })
-  const [one, two, wed, bas] = sites.map((s) => s.site)
+  }, { timeout: 300_000, every: 500, what: 'all three sites to be ready' })
+  const [one, two, wed] = sites.map((s) => s.site)
   const tookMs = (site) => Object.fromEntries(site.steps.map((s) => [s.id, Date.parse(s.finishedAt) - Date.parse(s.startedAt)]))
-  measures.creation = [one, two, wed, bas].map((s) => ({ site: s.slug, serverMs: Date.parse(s.readyAt) - Date.parse(s.createdAt), steps: tookMs(s) }))
-  check('all four sites are ready', true)
+  measures.creation = [one, two, wed].map((s) => ({ site: s.slug, serverMs: Date.parse(s.readyAt) - Date.parse(s.createdAt), steps: tookMs(s) }))
+  check('all three sites are ready', true)
   for (const c of measures.creation) log(`    ${c.site} made in ${c.serverMs} ms (${JSON.stringify(c.steps)}); all ready ${Date.now() - t0} ms after they were asked for`)
   check('each has the look chosen for it', one.look === 'negativ' && two.look === 'zapisnik' && wed.look === 'vecer', `${one.look} ${two.look} ${wed.look}`)
 
   // ── 1 · one process per app ──
-  log('1 · the Photographer and Wedding sites are served by one process, the Basic site by another')
+  log('1 · the Photographer and Wedding sites are served by one process')
   const [u1, u2, uw] = [new URL(one.publicUrl), new URL(two.publicUrl), new URL(wed.publicUrl)]
   const sitePort = Number(u1.port)
-  check('each address is <slug>.localhost on its app\'s port', u1.hostname === `${one.slug}.localhost` && u2.hostname === `${two.slug}.localhost` && uw.hostname === `${wed.slug}.localhost` && new URL(bas.publicUrl).hostname === `${bas.slug}.localhost`, `${one.publicUrl} ${two.publicUrl} ${wed.publicUrl} ${bas.publicUrl}`)
+  check('each address is <slug>.localhost on its app\'s port', u1.hostname === `${one.slug}.localhost` && u2.hostname === `${two.slug}.localhost` && uw.hostname === `${wed.slug}.localhost`, `${one.publicUrl} ${two.publicUrl} ${wed.publicUrl}`)
   check('the three sites of two templates share one port, from the shared range', u1.port === u2.port && u1.port === uw.port && sitePort >= PORTS.from && sitePort <= PORTS.to, `${u1.port} ${u2.port} ${uw.port}`)
   const listening = await listeners(sitePort)
   const app = appFile()
@@ -309,37 +303,26 @@ async function main() {
   check('the site directory and app.json are readable by their owner only', mode(join(templateDir, 'sites.json')) === '600' && mode(join(templateDir, 'app.json')) === '600', `${mode(join(templateDir, 'sites.json'))} ${mode(join(templateDir, 'app.json'))}`)
   check('the data folder of the one app is <data>/templates, with a folder per site', existsSync(join(templateDir, 'sites', one.id)) && existsSync(join(templateDir, 'sites', two.id)) && existsSync(join(templateDir, 'sites', wed.id)) && !existsSync(join(dataDir, 'photographer')) && !existsSync(join(dataDir, 'wedding')), readdirSync(dataDir).join(' '))
 
-  // The Basic website is another app: another process, port, folder and marker.
-  const basicApp = appFile(basicDir)
-  const basicPort = Number(new URL(bas.publicUrl).port)
-  const basicProcs = await basicProcesses()
-  check('the Basic site is served by another process: another port and another pid, its own marker', basicProcs.length === 1 && basicProcs[0].pid === basicApp.pid && basicApp.pid !== pid && basicApp.port === basicPort && basicPort !== sitePort && basicPort >= PORTS.from && basicPort <= PORTS.to && (await listeners(basicPort)).join() === String(basicApp.pid), `basic ${basicApp.pid}:${basicApp.port}; templates ${pid}:${sitePort}; ${JSON.stringify(basicProcs.map((p) => p.pid))}`)
-  check('that process runs the Basic app\'s build, from the folder <data>/basic', basicProcs[0].command.includes(appEntries.basic) && basicProcs[0].command.includes(`--app-dir=${resolve(basicDir)}`) && existsSync(join(basicDir, 'sites', bas.id)) && existsSync(join(basicDir, 'sites.json')), basicProcs[0].command)
-  check('in all there are two app processes of this run', (await appProcesses()).length === 2)
-  check('the Basic site answers from its own process, with its name, and is ready', (await ready(bas.publicUrl))?.migrations === 'done' && (await page(bas.publicUrl)).text.includes('Pekárna U Mostu'))
-  check('a site of the other app is unknown to it: the Photographer site\'s host on the Basic port gets 404, and the Basic site\'s host on the one app\'s port too',
-    (await page(`http://${one.slug}.localhost:${basicPort}`)).status === 404 && (await page(`http://${bas.slug}.localhost:${sitePort}`)).status === 404)
-  check('the Basic app\'s directory holds the Basic site\'s row, and nothing else', JSON.stringify(directory(basicDir).map((r) => r.id)) === JSON.stringify([bas.id]), JSON.stringify(directory(basicDir).map((r) => r.id)))
+  check('in all there is one app process of this run', (await appProcesses()).length === 1)
 
   // ── 2 · a database and a database user per site ──
   log('2 · each site has its own database and its own database user')
   const rows = directory()
   const row1 = rows.find((r) => r.id === one.id), row2 = rows.find((r) => r.id === two.id), rowW = rows.find((r) => r.id === wed.id)
-  const rowB = directory(basicDir).find((r) => r.id === bas.id)
   check('the one app\'s directory holds a row for each of its three sites, and nothing else', rows.length === 3 && !!row1 && !!row2 && !!rowW, JSON.stringify(rows.map((r) => r.id)))
-  check('the rows of the kit\'s sites carry their template as `model`; the Basic site\'s row has none', row1.model === 'photographer' && row2.model === 'photographer' && rowW.model === 'wedding' && !!rowB && !('model' in rowB), JSON.stringify([row1.model, row2.model, rowW.model, rowB?.model]))
-  const [d1, d2, dW, dB] = [row1, row2, rowW, rowB].map((r) => new URL(r.databaseUrl))
-  const [db1, db2, dbW, dbB] = [d1, d2, dW, dB].map((u) => u.pathname.slice(1))
-  const urls = [row1.databaseUrl, row2.databaseUrl, rowW.databaseUrl, rowB.databaseUrl]
-  const dbs = [db1, db2, dbW, dbB]
-  check('the four database addresses differ in database, user and password', new Set(dbs).size === 4 && new Set([d1, d2, dW, dB].map((u) => u.username)).size === 4 && new Set([d1, d2, dW, dB].map((u) => u.password)).size === 4)
+  check('the rows of the kit\'s sites carry their template as `model`', row1.model === 'photographer' && row2.model === 'photographer' && rowW.model === 'wedding', JSON.stringify([row1.model, row2.model, rowW.model]))
+  const [d1, d2, dW] = [row1, row2, rowW].map((r) => new URL(r.databaseUrl))
+  const [db1, db2, dbW] = [d1, d2, dW].map((u) => u.pathname.slice(1))
+  const urls = [row1.databaseUrl, row2.databaseUrl, rowW.databaseUrl]
+  const dbs = [db1, db2, dbW]
+  check('the three database addresses differ in database, user and password', new Set(dbs).size === 3 && new Set([d1, d2, dW].map((u) => u.username)).size === 3 && new Set([d1, d2, dW].map((u) => u.password)).size === 3)
   const nameOf = (id) => `${PREFIX}_${id.replace(/-/g, '_')}`
-  check('database and user are named by the site\'s id, never by its address', db1 === nameOf(one.id) && d1.username === db1 && db2 === nameOf(two.id) && d2.username === db2 && dbW === nameOf(wed.id) && dW.username === dbW && dbB === nameOf(bas.id) && dB.username === dbB && !dbs.some((n) => ['svetlo', 'zapisnik', 'svatba', 'pekarna'].some((w) => n.includes(w))), dbs.join(' '))
+  check('database and user are named by the site\'s id, never by its address', db1 === nameOf(one.id) && d1.username === db1 && db2 === nameOf(two.id) && d2.username === db2 && dbW === nameOf(wed.id) && dW.username === dbW && !dbs.some((n) => ['svetlo', 'zapisnik', 'svatba'].some((w) => n.includes(w))), dbs.join(' '))
   const facts = await withPg(async (c) => (await c.query(
     `select d.datname as name, r.rolname as owner, r.rolsuper, r.rolcreatedb, r.rolcreaterole, r.rolcanlogin, has_database_privilege('public', d.datname, 'connect') as open
        from pg_database d join pg_roles r on r.oid = d.datdba where d.datname = any($1) order by 1`, [dbs])).rows)
   check('each database is owned by its site\'s user, a plain login, and closed to everybody else',
-    facts.length === 4 && facts.every((f) => f.owner === f.name && f.rolcanlogin && !f.rolsuper && !f.rolcreatedb && !f.rolcreaterole && f.open === false), JSON.stringify(facts))
+    facts.length === 3 && facts.every((f) => f.owner === f.name && f.rolcanlogin && !f.rolsuper && !f.rolcreatedb && !f.rolcreaterole && f.open === false), JSON.stringify(facts))
   const whos = await Promise.all(urls.map((u) => query(u, 'select current_user as u, current_database() as d, (select count(*)::int from cms_users) as people')))
   check('each user can read its own database', whos.every((w, i) => w[0].u === dbs[i] && w[0].d === dbs[i] && w[0].people >= 2), JSON.stringify(whos))
   const tablesOf = async (url) => (await query(url, 'select tablename as name, tableowner = current_user as mine from pg_tables where schemaname = \'public\' order by 1'))
@@ -362,21 +345,19 @@ async function main() {
   check('a Wedding site\'s database has the tables of Wedding\'s model, and none of Photographer\'s', onlyW.every((t) => namesW.includes(t)) && !onlyP.some((t) => namesW.includes(t)) && [...modelW.tables].every((t) => namesW.includes(t)), JSON.stringify(namesW))
   const names2 = (await tablesOf(row2.databaseUrl)).map((t) => t.name)
   check('the second Photographer site has the same tables as the first (the same model)', JSON.stringify(names2) === JSON.stringify(names1))
-  const namesB = (await tablesOf(rowB.databaseUrl)).map((t) => t.name)
-  check('the Basic site\'s database has neither Photographer\'s nor Wedding\'s own tables', namesB.length > 10 && !onlyP.some((t) => namesB.includes(t)) && !onlyW.some((t) => namesB.includes(t)), namesB.join(' '))
   const applied = async (url) => (await query(url, 'select hash from drizzle.__drizzle_migrations order by id')).map((r) => r.hash)
   const [mig1, mig2, migW] = [await applied(row1.databaseUrl), await applied(row2.databaseUrl), await applied(rowW.databaseUrl)]
   check('each database was migrated with its own model\'s migrations: Photographer\'s hashes on both Photographer sites, Wedding\'s on the Wedding site', JSON.stringify(mig1) === JSON.stringify(modelP.hashes) && JSON.stringify(mig2) === JSON.stringify(modelP.hashes) && JSON.stringify(migW) === JSON.stringify(modelW.hashes) && JSON.stringify(mig1) !== JSON.stringify(migW), JSON.stringify([mig1, mig2, migW].map((m) => m.map((h) => h.slice(0, 8)))))
 
   const crossed = []
   for (const [i, url] of urls.entries()) for (const [j, name] of dbs.entries()) if (i !== j) crossed.push(await refusal(onDatabase(url, name)))
-  check('each of the four users is refused on each of the other three sites\' databases (12 pairs)', crossed.length === 12 && crossed.every((code) => code === '42501'), crossed.join(' '))
+  check('each of the three users is refused on each of the other two sites\' databases (6 pairs)', crossed.length === 6 && crossed.every((code) => code === '42501'), crossed.join(' '))
   const onCloud = await Promise.all(urls.map((u) => refusal(onDatabase(u, DB))))
   check('each user is refused on the cloud\'s own database', onCloud.every((code) => code === '42501'), onCloud.join(' '))
   const reach = [await refusal(row1.databaseUrl, `create database ${PREFIX}_x`), await refusal(row1.databaseUrl, `create role ${PREFIX}_x`)]
   check('a site\'s user can make neither a database nor a user', reach.every((code) => code === '42501'), reach.join(' '))
-  const secrets = [row1, row2, rowW, rowB].flatMap((r) => [new URL(r.databaseUrl).password, r.secret, r.config.auth.setupToken, r.config.status.token])
-  check('the directories hold every secret of the four sites', secrets.length === 16 && new Set(secrets).size === 16 && secrets.every((x) => typeof x === 'string' && x.length >= 24))
+  const secrets = [row1, row2, rowW].flatMap((r) => [new URL(r.databaseUrl).password, r.secret, r.config.auth.setupToken, r.config.status.token])
+  check('the directory holds every secret of the three sites', secrets.length === 12 && new Set(secrets).size === 12 && secrets.every((x) => typeof x === 'string' && x.length >= 24))
   const kept = (await query(dbUrl(DB), 'select driver_state::text as state from sites')).map((r) => r.state).join(' ')
   check('the cloud keeps the database password encrypted, not in plain text', kept.includes('"databasePassword": "v1.') && !secrets.some((x) => kept.includes(x)))
   const sent = JSON.stringify(sites) + JSON.stringify((await api.get('/api/sites')).body)
@@ -407,8 +388,6 @@ async function main() {
   check('and each look\'s file is served, as CSS', lookFiles.every((r) => r.status === 200 && String(r.headers.get('content-type')).includes('text/css')), lookFiles.map((r) => `${r.status} ${r.headers.get('content-type')}`).join(' '))
   const [set1, set2, setW] = await Promise.all([one, two, wed].map(async (s) => (await new Http(s.publicUrl).get('/api/content/_global/siteSettings')).body?.item))
   check('each site\'s settings hold its own name and look', set1?.siteName === 'Ateliér Světlo' && set1.look === 'negativ' && set2?.siteName === 'Foto Zápisník' && set2.look === 'zapisnik' && setW?.siteName === 'Kristýna a Matěj' && setW.look === 'vecer', JSON.stringify([set1?.siteName, set1?.look, set2?.siteName, set2?.look, setW?.siteName, setW?.look]))
-  const homeB = await page(bas.publicUrl)
-  check('the Basic site draws its own page: its name, and no design of the one app on it', homeB.status === 200 && homeB.text.includes('Pekárna U Mostu') && !/data-design="/.test(htmlTag(homeB.text)), `${homeB.status} ${htmlTag(homeB.text)}`)
 
   // The owner goes into each admin through the invitation the cloud keeps for them.
   const enter = async (site, password) => {
@@ -455,10 +434,9 @@ async function main() {
   const onWedding = await reserve(wed)
   check('on the Wedding site the route answers (not 404): the gift is reserved', onWedding.status === 200 && onWedding.body?.reserved === true && (await query(rowW.databaseUrl, 'select reserved from gift where id = $1', [gift.id]))[0].reserved === true, `${onWedding.status} ${onWedding.text.slice(0, 120)}`)
   check('the same request with an id that is no gift is 404 there (the route is found, the gift is not)', (await anon(wed).post('/api/gift/00000000-0000-4000-8000-000000000000/reserve', {})).status === 404)
-  check('and the Basic site has no such route either', (await anon(bas).post(`/api/gift/${gift.id}/reserve`, {})).status === 404)
 
   // ── 3c · a site's own content type (only with CLOUD_CUSTOM_TYPES=on) ──
-  if (CUSTOM_TYPES) await customTypes({ one, wed, row1, rowW, rowB, admin1, adminW, home: homeW, pid, basicPid: basicApp.pid, htmlTag, looksOn })
+  if (CUSTOM_TYPES) await customTypes({ one, wed, row1, rowW, admin1, adminW, home: homeW, pid, htmlTag, looksOn })
 
   // ── 3d · the owner's own colour (Site settings, `ownColor`) ──
   // A site without one is drawn exactly as its preset says; with one, <html> carries `data-own` and the palette
@@ -558,9 +536,8 @@ async function main() {
   for (const s of [one, two]) for (const path of ['/', '/galerie', '/cenik', '/kontakt']) await page(s.publicUrl, path)
   await page(wed.publicUrl, '/')
   const withThree = (await templateProcesses())[0]
-  measures.memory = { withThreeSitesMB: Math.round(withThree.rssBytes / 1048576), basicProcessMB: Math.round((await basicProcesses())[0].rssBytes / 1048576) }
+  measures.memory = { withThreeSitesMB: Math.round(withThree.rssBytes / 1048576) }
   const rowsBefore = directory()
-  const basicRowBefore = JSON.stringify(directory(basicDir))
 
   // ── 7 · delete site 1 through the cloud ──
   log('7 · deleting site 1 through the cloud')
@@ -584,8 +561,7 @@ async function main() {
   check('site 2\'s session still works, and its database is there', (await admin2.get('/api/cms/_auth/me')).status === 200 && (await siteDatabases()).includes(db2) && (await siteRoles()).includes(db2))
   const stillW = await page(wed.publicUrl)
   check('the Wedding site keeps answering too, with its content, its session and its reserved gift', (await ready(wed.publicUrl))?.migrations === 'done' && stillW.status === 200 && stillW.text.includes('Kristýna') && htmlTag(stillW.text).includes('data-design="wedding"') && (await adminW.get('/api/cms/_auth/me')).status === 200 && (await contentStatus(wed, 'gift')) === 200 && (await query(rowW.databaseUrl, 'select reserved from gift where id = $1', [gift.id]))[0].reserved === true, `${stillW.status}`)
-  check('the other sites\' databases and users are all there, and only the deleted site\'s are gone', JSON.stringify([...await siteDatabases()].sort()) === JSON.stringify([db2, dbW, dbB].sort()) && JSON.stringify([...await siteRoles()].sort()) === JSON.stringify([db2, dbW, dbB].sort()))
-  check('the Basic site is untouched: its row, its process and its page', JSON.stringify(directory(basicDir)) === basicRowBefore && (await page(bas.publicUrl)).text.includes('Pekárna U Mostu') && (await basicProcesses()).map((p) => p.pid).join() === String(basicApp.pid))
+  check('the other sites\' databases and users are all there, and only the deleted site\'s are gone', JSON.stringify([...await siteDatabases()].sort()) === JSON.stringify([db2, dbW].sort()) && JSON.stringify([...await siteRoles()].sort()) === JSON.stringify([db2, dbW].sort()))
   const after = await templateProcesses()
   check('the process is the same one as before', after.length === 1 && after[0].pid === pid && (await listeners(sitePort)).join() === String(pid), `${after.map((p) => p.pid).join(',')} was ${pid}`)
   check('the address of the deleted site is free again', (await api.get(`/api/slug?slug=${one.slug}`)).body?.ok === true)
@@ -593,8 +569,8 @@ async function main() {
   // ── 8 · memory ──
   log('8 · memory of the one process')
   measures.memory.withOneSiteMB = Math.round(after[0].rssBytes / 1048576)
-  log(`    RSS of the one app's process with three sites: ${measures.memory.withThreeSitesMB} MB; after site 1 was deleted: ${measures.memory.withOneSiteMB} MB (pid ${pid}); the Basic app's process with one site: ${measures.memory.basicProcessMB} MB`)
-  check('the memory was measured', measures.memory.withThreeSitesMB > 0 && measures.memory.basicProcessMB > 0)
+  log(`    RSS of the one app's process with three sites: ${measures.memory.withThreeSitesMB} MB; after site 1 was deleted: ${measures.memory.withOneSiteMB} MB (pid ${pid})`)
+  check('the memory was measured', measures.memory.withThreeSitesMB > 0 && measures.memory.withOneSiteMB > 0)
 
   // ── 7, looked at again: the deleted site's folder ──
   // Not asked the moment the removal ends: what the app's process still had in work for
@@ -607,8 +583,8 @@ async function main() {
     `the driver removed it and the cloud marked the site removed; ${Math.round((Date.now() - removedAt) / 1000)} s later the folder is there again with ${back.length} file(s), written by the app's process, which went on with a picture of the site after the site left the directory: ${back.slice(0, 3).map((f) => f.slice(folder1.length + 1)).join(', ')}${said ? `; its log: ${said.slice(0, 200)}` : ''}`, { go: true })
 
   // ── 9 · the one app's process is gone ──
-  log('9 · the one app\'s process stops (as after a reboot): the cloud starts it again; the Basic app\'s keeps running')
-  check('the script stops the one app\'s process by its marker, and only that one', (await stopTemplateProcesses()).map((p) => p.pid).join() === String(pid) && !(await alive(pid)) && (await ready(two.publicUrl)) === null && (await ready(wed.publicUrl)) === null && (await ready(bas.publicUrl))?.migrations === 'done' && (await basicProcesses()).map((p) => p.pid).join() === String(basicApp.pid))
+  log('9 · the one app\'s process stops (as after a reboot): the cloud starts it again')
+  check('the script stops the one app\'s process by its marker, and only that one', (await stopTemplateProcesses()).map((p) => p.pid).join() === String(pid) && !(await alive(pid)) && (await ready(two.publicUrl)) === null && (await ready(wed.publicUrl)) === null)
   const again = await api.post(`/api/sites/${two.id}/invite`)
   check('the cloud reaches the site again', again.status === 200, `${again.status} ${again.text.slice(0, 200)}`)
   const restarted = await templateProcesses()
@@ -667,7 +643,6 @@ async function main() {
   log('11 · the site directory is lost: the cloud writes every row of the app again, of both templates, from what it keeps')
   const before = directory()
   const pidNow = appFile().pid
-  const basicDirectoryBefore = JSON.stringify(directory(basicDir))
   rmSync(join(templateDir, 'sites.json'))
   // Asking for a fresh invitation makes the cloud see to that one site first (ensureRunning).
   const asked = await api.post(`/api/sites/${two.id}/invite`)
@@ -675,11 +650,6 @@ async function main() {
   check('the directory is back with the rows of all three sites of the app, of both templates, as they were, readable by its owner only', before.length === 3 && byId(directory()) === byId(before) && directory().map((r) => r.model).sort().join() === 'photographer,photographer,wedding' && mode(join(templateDir, 'sites.json')) === '600', directory().map((r) => `${r.id}:${r.model}`).join())
   const both = await Promise.all([two, retried, wed].map((s) => page(s.publicUrl)))
   check('all three sites answer from the same process, each in its own design', both.every((r) => r.status === 200) && both[0].text.includes('Foto Zápisník') && both[1].text.includes('Třetí web') && both[2].text.includes('Kristýna') && htmlTag(both[2].text).includes('data-design="wedding"') && htmlTag(both[0].text).includes('data-design="photographer"') && (await templateProcesses()).map((p) => p.pid).join() === String(pidNow), both.map((r) => r.status).join(' '))
-  check('the Basic app\'s directory was not touched, and the Basic site still answers from its own process', JSON.stringify(directory(basicDir)) === basicDirectoryBefore && (await page(bas.publicUrl)).text.includes('Pekárna U Mostu') && (await basicProcesses()).map((p) => p.pid).join() === String(basicApp.pid))
-  // The Basic app's own directory lost: its one row comes back, written again for the Basic app only.
-  rmSync(join(basicDir, 'sites.json'))
-  const askedBasic = await api.post(`/api/sites/${bas.id}/invite`)
-  check('the Basic app\'s directory is lost: the cloud writes its one row again, and nothing of the one app is in it', askedBasic.status === 200 && JSON.stringify(directory(basicDir).map((r) => r.id)) === JSON.stringify([bas.id]) && !('model' in directory(basicDir)[0]) && byId(directory()) === byId(before), `${askedBasic.status} ${askedBasic.text.slice(0, 200)}`)
 }
 
 /**
@@ -687,12 +657,12 @@ async function main() {
  * own through its admin API, fills it, and shows it on the home page with the Entries block. The
  * Wedding site, served by the same process, has nothing of it: no route, no table, the same page.
  */
-async function customTypes({ one, wed, row1, rowW, rowB, admin1, adminW, home, pid, basicPid, htmlTag, looksOn }) {
+async function customTypes({ one, wed, row1, rowW, admin1, adminW, home, pid, htmlTag, looksOn }) {
   const anon = (site) => new Http(site.publicUrl)
   log('3c · a content type of the Photographer site\'s own, made in its admin and shown on its home page; nothing of it on the Wedding site')
   const environment = async (p) => (await run('ps', ['eww', '-o', 'command=', '-p', String(p)])).stdout
-  check('the one app\'s process runs with NUXT_CMS_CUSTOM_TYPES=on, the Basic app\'s without it', (await environment(pid)).includes('NUXT_CMS_CUSTOM_TYPES=on') && !(await environment(basicPid)).includes('NUXT_CMS_CUSTOM_TYPES'))
-  check('the kit sites\' rows carry the plan\'s limits as config.customTypes; the Basic site\'s row says nothing of them', JSON.stringify(row1.config.customTypes) === '{"types":12,"fields":30}' && JSON.stringify(rowW.config.customTypes) === '{"types":12,"fields":30}' && !('customTypes' in rowB.config), JSON.stringify([row1.config.customTypes, rowW.config.customTypes, rowB.config.customTypes]))
+  check('the one app\'s process runs with NUXT_CMS_CUSTOM_TYPES=on', (await environment(pid)).includes('NUXT_CMS_CUSTOM_TYPES=on'))
+  check('the kit sites\' rows carry the plan\'s limits as config.customTypes', JSON.stringify(row1.config.customTypes) === '{"types":12,"fields":30}' && JSON.stringify(rowW.config.customTypes) === '{"types":12,"fields":30}', JSON.stringify([row1.config.customTypes, rowW.config.customTypes]))
 
   // The type: a page per entry under /kurzy, drafts and publishing, and three fields beside the title.
   const label = (en, cs) => ({ cs, en })
@@ -780,7 +750,7 @@ finally {
   writeFileSync(join(preview, 'e2e-shared-result.json'), JSON.stringify(summary, null, 2))
   log(failed ? `FAILED: ${missed.length} of ${results.length} checks, ${seconds} s${missed.length ? ` (${missed.map((r) => r.name).join('; ')})` : ''}` : `all ${results.length} checks passed in ${seconds} s`)
   if (measures.creation) log('creation (server):', measures.creation.map((c) => `${c.serverMs} ms`).join(', '))
-  if (measures.memory) log(`memory of the one app's process: ${measures.memory.withThreeSitesMB} MB with three sites (Photographer ×2, Wedding); the Basic app's process: ${measures.memory.basicProcessMB} MB`)
+  if (measures.memory) log(`memory of the one app's process: ${measures.memory.withThreeSitesMB} MB with three sites (Photographer ×2, Wedding)`)
   if (failed && existsSync(logFile)) console.error('--- last lines of the cloud app log ---\n' + readFileSync(logFile, 'utf8').split('\n').slice(-25).join('\n'))
 }
 process.exit(failed ? 1 : 0)

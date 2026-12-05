@@ -21,14 +21,14 @@ import { portIsFree } from './local'
 import { HostingError, type HostedSite, type HostingDriver, type OnStep, type Provisioned, type SiteAccess, type SiteSpec } from './types'
 
 // The shared driver: one process per APP serves every site made from the templates the app
-// carries (tinyzoo's multi-tenant mode, packages/cms/server/utils/cmsSite.ts). Today there are
-// two apps: the one app (templates/app) that holds the designs of all 20 hosted templates, and
-// the Basic website's own (packages/cms/starter). A new site is a database, a folder and a row
-// in its app's site directory. Nothing is built and no process is started per site.
+// carries (tinyzoo's multi-tenant mode, packages/cms/server/utils/cmsSite.ts). Today there is
+// one app (templates/app) that holds the designs of all 20 hosted templates. A new site is a
+// database, a folder and a row in its app's site directory. Nothing is built and no process is
+// started per site.
 //
 // Each row names the content model the site uses (`model`, the template's id) when the app
-// carries several; the app draws the site in the design of the same name. The Basic website's
-// row names none: its app has one model of its own.
+// carries several; the app draws the site in the design of the same name. A row of an app with
+// one model of its own names none.
 //
 // Per app, in `<data>/<app id>/`, made the first time a site of it is made or must run:
 //  - `sites.json`  the site directory: one row per site (its host name, database address,

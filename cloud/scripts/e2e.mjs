@@ -1,6 +1,6 @@
 // The whole flow for real, locally, through a browser (Playwright):
 //
-//   pnpm --filter tinyzoo-cloud e2e            # needs both apps built (the one app with every design, and the Basic website): pnpm --filter tinyzoo-cloud templates:build
+//   pnpm --filter tinyzoo-cloud e2e            # needs the one app built (it serves every hosted template as a design): pnpm --filter tinyzoo-cloud templates:build
 //
 // It starts a cloud app of its own (database tz_cloud_e2e, sites under .data/e2e, ports
 // 4350–4369, app on 3290 or the next free port), so the developer's own data and running
@@ -23,7 +23,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright'
 import {
   alive, arg, BUILT_TEMPLATES, cleanSites, cloudDir, databaseExists, dbUrl, dropDatabase, freePortFrom, log, open, recreateDatabase,
-  missingDesigns, runDb, runPort, runPrefix, siteProcesses, sleep, startCloud, stopSiteProcesses, templateEntries, templateEntry, waitFor,
+  missingDesigns, runDb, runPort, runPrefix, siteProcesses, sleep, startCloud, stopSiteProcesses, templateEntries, appEntries, waitFor,
 } from './lib.mjs'
 import { checkHostedTemplates } from './e2e-templates.mjs'
 
@@ -48,8 +48,8 @@ function check(name, ok, detail = '') {
   if (!ok) throw new Error(`failed: ${name}${detail ? ` (${detail})` : ''}`)
 }
 
-// The apps this run needs: the one app (all hosted templates are designs of it) and the Basic
-// website's own, or with --templates only the apps of those templates. The one app may be built
+// The app this run needs: the one app (all hosted templates are designs of it), or with
+// --templates only the app of those templates. The one app may be built
 // with only some designs (`templates:build photographer`): then the run must not need others.
 const wanted = onlyTemplates ?? BUILT_TEMPLATES.map((t) => t.id)
 const unknown = wanted.filter((id) => !(id in templateEntries))
@@ -86,7 +86,8 @@ const cloudEnv = (extra = {}) => ({
 let cloud = null
 let browser = null
 let templateMoved = false
-const bak = `${templateEntry}.e2e-bak`
+const appEntry = appEntries.templates
+const bak = `${appEntry}.e2e-bak`
 
 const internal = (publicUrl) => `http://127.0.0.1:${new URL(publicUrl).port}`
 const siteAnswers = async (publicUrl) => {
@@ -98,7 +99,7 @@ const siteAnswers = async (publicUrl) => {
 async function wizard(page, base, { name, slug, person }) {
   await open(page, `${base}/new`)
   await page.waitForSelector('[data-wizard=ready]')
-  await page.locator('[data-template=basic]').click()
+  await page.locator('[data-template=association]').click()
   await page.locator('[data-next]').first().click()
   await page.locator('[data-field-name]').fill(name)
   if (slug) await page.locator('[data-field-slug]').fill(slug)
@@ -163,10 +164,10 @@ async function main() {
   if (plannedId) {
     check('planned templates show with the flag, marked', await page.locator(`[data-template=${plannedId}][data-ready=false]`).count() === 1 && await page.locator(`[data-template=${plannedId}] [role=radio]`).count() === 0)
     await page.locator(`[data-template=${plannedId}]`).click({ force: true })
-    check('a planned template cannot be picked', await page.locator('[data-template=basic] [role=radio][aria-checked=true]').count() === 1)
+    check('a planned template cannot be picked', await page.locator('[data-template=association] [role=radio][aria-checked=true]').count() === 1)
   }
   else log('    (no planned template in the registry: every one is built)')
-  check('twenty-one templates in the gallery', await page.locator('[data-template]').count() === 21)
+  check('twenty templates in the gallery', await page.locator('[data-template]').count() === 20)
   // Every card shows a real design: its picture loads, and a template with several looks lets them be glanced at.
   const pictures = await page.evaluate(async () => {
     const cards = [...document.querySelectorAll('[data-template]')]
@@ -174,30 +175,30 @@ async function main() {
     await Promise.all(first.map((img) => { img.loading = 'eager'; return img.decode().catch(() => {}) }))
     return { cards: cards.length, loaded: first.filter((img) => img.naturalWidth >= 800).length, thumbs: document.querySelectorAll('[data-look-thumb]').length }
   })
-  check('every card shows its template\'s real picture', pictures.loaded === 21 && pictures.thumbs === 51, JSON.stringify(pictures))
+  check('every card shows its template\'s real picture', pictures.loaded === 20 && pictures.thumbs === 51, JSON.stringify(pictures))
   await page.locator('[data-template=restaurant] [data-look-thumb=talir]').click()
   check('a template\'s other looks can be glanced at on its card', await page.locator('[data-template=restaurant][data-shown-look=talir]').count() === 1)
   // (glancing chose that template: back to the one this walk is about)
-  await page.locator('[data-template=basic]').click()
+  await page.locator('[data-template=association]').click()
   await page.locator('[data-field=hospitality]').click()
   check('the field filter narrows the gallery', await page.locator('[data-template]').count() === 2)
   await page.locator('[data-field=all]').click()
   await page.locator('[data-next]').first().click()
   await page.waitForSelector('[data-step=site]')
   check('a template with one design goes straight to the site\'s name', await page.locator('[data-step=look]').count() === 0 && await page.locator('ol [aria-current=step]').innerText() === '2\nVáš web')
-  await page.locator('[data-field-name]').fill('Pekárna U Žlutého koně')
+  await page.locator('[data-field-name]').fill('Spolek Dubový háj')
   await page.waitForSelector('[data-slug-ok]')
-  check('the window beside the form shows the template for real, with the typed name where the site writes it', await page.locator('[data-site-frame] img[src="/templates/basic/basic-top.webp"]').count() === 1 && (await page.locator('[data-site-frame] .shot__name').innerText()).trim() === 'Pekárna U Žlutého koně')
-  check('the address is suggested from the name', await page.locator('[data-field-slug]').inputValue() === 'pekarna-u-zluteho-kone')
+  check('the window beside the form shows the template for real, with the typed name where the site writes it', await page.locator('[data-site-frame] img[src="/templates/association/ctvero-dob-top.webp"]').count() === 1 && (await page.locator('[data-site-frame] .shot__name').innerText()).trim().toLowerCase() === 'spolek dubový háj')
+  check('the address is suggested from the name', await page.locator('[data-field-slug]').inputValue() === 'spolek-dubovy-haj')
   await page.locator('[data-field-slug]').fill('admin')
   await page.getByText('Tato adresa je vyhrazená').waitFor()
   check('a reserved address is refused as you type', true)
-  await page.locator('[data-field-slug]').fill(`e2e-pekarna-${stamp}`)
+  await page.locator('[data-field-slug]').fill(`e2e-spolek-${stamp}`)
   await page.waitForSelector('[data-slug-ok]')
   await page.reload()
   await page.waitForSelector('html[data-app-ready]')
   await page.waitForSelector('[data-wizard=ready]')
-  check('a reload keeps the step and what was typed', await page.locator('[data-field-name]').inputValue() === 'Pekárna U Žlutého koně' && await page.locator('[data-field-slug]').inputValue() === `e2e-pekarna-${stamp}`)
+  check('a reload keeps the step and what was typed', await page.locator('[data-field-name]').inputValue() === 'Spolek Dubový háj' && await page.locator('[data-field-slug]').inputValue() === `e2e-spolek-${stamp}`)
   await page.waitForSelector('[data-slug-ok]')
   await page.locator('[data-next]').first().click()
   await page.locator('[data-field-person]').fill(jana.name)
@@ -215,17 +216,18 @@ async function main() {
   const realMs = Date.parse(first.site.readyAt) - Date.parse(first.site.createdAt)
   measures.creation.push({ site: first.site.slug, serverMs: realMs, screenMs, steps: tookMs(first.site) })
   log(`    made in ${realMs} ms on the server (${JSON.stringify(tookMs(first.site))}), ${screenMs} ms on screen`)
-  const firstPort = Number(/^http:\/\/e2e-pekarna-[a-z0-9]+\.localhost:(\d+)$/.exec(first.site.publicUrl)?.[1])
-  check('its address is <slug>.localhost:<port>, a port of this run\'s range', first.site.publicUrl.startsWith(`http://e2e-pekarna-${stamp}.localhost:`) && firstPort >= runPort(4350) && firstPort <= runPort(4369), first.site.publicUrl)
+  const firstPort = Number(/^http:\/\/e2e-spolek-[a-z0-9]+\.localhost:(\d+)$/.exec(first.site.publicUrl)?.[1])
+  check('its address is <slug>.localhost:<port>, a port of this run\'s range', first.site.publicUrl.startsWith(`http://e2e-spolek-${stamp}.localhost:`) && firstPort >= runPort(4350) && firstPort <= runPort(4369), first.site.publicUrl)
 
   // ── the website itself ──
   log('2 · the website')
   const web = await ctx.newPage()
   await web.goto(first.site.publicUrl, { waitUntil: 'networkidle' })
-  check('the site shows the chosen name in its header', (await web.locator('header').first().innerText()).includes('Pekárna U Žlutého koně'))
-  check('the site holds the demo content', (await web.locator('h1').first().innerText()).includes('Chléb'))
-  for (const path of ['/aktuality', '/o-nas', '/kontakt', '/en', '/']) await web.goto(first.site.publicUrl + path, { waitUntil: 'networkidle' })
-  check('the English version answers', (await web.request.get(`${first.site.publicUrl}/en`)).ok())
+  check('the site shows the chosen name in its header', (await web.locator('header [data-wordmark]').first().innerText()).trim() === 'Spolek Dubový háj')
+  const h1 = (await web.locator('h1').allInnerTexts()).join(' | ')
+  check('the site holds the demo content', /pečujeme\s+o\s+staré\s+sady/.test(h1), h1)
+  // (the template is in Czech only: its own pages are the calendar, the news, the documents and the privacy page)
+  for (const path of ['/akce', '/aktuality', '/dokumenty', '/ochrana-osobnich-udaju']) check(`${path} answers`, (await web.goto(first.site.publicUrl + path, { waitUntil: 'networkidle' })).status() === 200)
   await web.close()
 
   // ── the admin: a fresh link, then the invitation ──
@@ -254,7 +256,7 @@ async function main() {
 
   // ── two more at the same moment ──
   log('4 · two sites made at the same moment, while the first runs')
-  const made = await Promise.all(['dva', 'tri'].map((n) => page.request.post(`${base}/api/sites`, { data: { name: `Web ${n}`, slug: `e2e-${n}-${stamp}`, template: 'basic' } })))
+  const made = await Promise.all(['dva', 'tri'].map((n) => page.request.post(`${base}/api/sites`, { data: { name: `Web ${n}`, slug: `e2e-${n}-${stamp}`, template: 'association' } })))
   check('both are accepted', made.every((r) => r.status() === 201))
   const ids = await Promise.all(made.map(async (r) => (await r.json()).site.id))
   const both = await waitFor(async () => {
@@ -273,7 +275,7 @@ async function main() {
   await page.waitForSelector('[data-limit]')
   check('"My websites" shows three cards and explains the limit', await page.locator('[data-site]').count() === 3 && await page.locator('[data-another]').count() === 0)
   await page.screenshot({ path: join(shots, 'e2e-sites-limit.png'), fullPage: true })
-  const fourth = await page.request.post(`${base}/api/sites`, { data: { name: 'Čtvrtý', slug: `e2e-ctyri-${stamp}`, template: 'basic' } })
+  const fourth = await page.request.post(`${base}/api/sites`, { data: { name: 'Čtvrtý', slug: `e2e-ctyri-${stamp}`, template: 'association' } })
   check('a fourth site is refused', fourth.status() === 403 && (await fourth.json()).data?.code === 'sites.limit')
   await open(page, `${base}/new`)
   await page.waitForSelector('[data-wizard=ready]')
@@ -290,7 +292,7 @@ async function main() {
   const taken = await (await other.request.get(`${base}/api/slug?slug=${first.site.slug}`)).json()
   check('a taken address is reported, with a free one close to it', taken.problem === 'taken' && taken.suggestion === `${first.site.slug}-2`, JSON.stringify(taken))
   check('a template that is planned, or that does not exist, is refused by the server', (await other.request.post(`${base}/api/sites`, { data: { name: 'X', slug: `e2e-x-${stamp}`, template: plannedId ?? 'no-such-template' } })).status() === 422)
-  check('a bad address is refused by the server', (await other.request.post(`${base}/api/sites`, { data: { name: 'X', slug: 'Bad_Slug"; drop', template: 'basic' } })).status() === 422)
+  check('a bad address is refused by the server', (await other.request.post(`${base}/api/sites`, { data: { name: 'X', slug: 'Bad_Slug"; drop', template: 'association' } })).status() === 422)
   const anon = await browser.newContext()
   check('signed out, the API answers 401', (await anon.request.get(`${base}/api/sites`)).status() === 401)
   check('a form post is refused (415)', (await anon.request.post(`${base}/api/auth/login`, { form: { email: jana.email, password: jana.password } })).status() === 415)
@@ -420,7 +422,7 @@ async function main() {
 
   const badLook = await pp.request.post(`${base}/api/sites`, { data: { name: 'X', slug: `e2e-y-${stamp}`, template: 'photographer', look: 'nope' } })
   check('a look the template does not have is refused by the server', badLook.status() === 422 && (await badLook.json()).data?.code === 'look.unavailable')
-  check('a look for a template without looks is refused too', (await pp.request.post(`${base}/api/sites`, { data: { name: 'X', slug: `e2e-y-${stamp}`, template: 'basic', look: 'atelier' } })).status() === 422)
+  check('a look of another template is refused for a template with one design', (await pp.request.post(`${base}/api/sites`, { data: { name: 'X', slug: `e2e-y-${stamp}`, template: 'association', look: 'atelier' } })).status() === 422)
   // (removed here, so the counts of the sections that follow stay Jana's three)
   const photoPid = (await siteProcesses(dataDir)).find((p) => p.slug === photo.site.slug)?.pid
   check('removing it is accepted', (await pp.request.post(`${base}/api/sites/${photo.site.id}/remove`, { data: { confirm: photo.site.slug } })).ok())
@@ -461,13 +463,13 @@ async function main() {
 
   // ── a step fails; "Try again" goes on ──
   log('8 · a failed step and "Try again"')
-  // (the wizard makes a Basic site: the entry that goes missing is the Basic website's own, not the one app's)
-  renameSync(templateEntry, bak); templateMoved = true
+  // (the wizard makes an Association site; the entry that goes missing is the one app's, which serves it)
+  renameSync(appEntry, bak); templateMoved = true
   await wizard(page, base, { name: 'Zkouška nezdaru', slug: `e2e-nezdar-${stamp}` })
   await page.waitForSelector('[data-build=failed]', { timeout: 30_000 })
   check('the failure is said in plain words', (await page.locator('[data-fail-text]').innerText()).includes('Šablonu se nepodařilo načíst'))
   await page.screenshot({ path: join(shots, 'e2e-failed.png') })
-  renameSync(bak, templateEntry); templateMoved = false
+  renameSync(bak, appEntry); templateMoved = false
   await page.locator('[data-retry]').click()
   await page.waitForSelector('[data-site-name]', { timeout: 60_000 })
   const retried = await apiSite(page, base, siteIdOf(page))
@@ -485,10 +487,10 @@ async function main() {
   check('the three remaining sites are up again at the same addresses', (await siteProcesses(dataDir)).length === 3)
   await open(page, `${base}/sites/${first.site.id}`)
   await page.waitForSelector('[data-site-name]')
-  check('the session survived the restart', (await page.locator('[data-site-name]').innerText()) === 'Pekárna U Žlutého koně')
+  check('the session survived the restart', (await page.locator('[data-site-name]').innerText()) === 'Spolek Dubový háj')
   const again = await ctx.newPage()
   await again.goto(first.site.publicUrl, { waitUntil: 'networkidle' })
-  check('its content is still there', (await again.locator('header').first().innerText()).includes('Pekárna U Žlutého koně'))
+  check('its content is still there', (await again.locator('header [data-wordmark]').first().innerText()).trim() === 'Spolek Dubový háj')
   await again.close()
 
   // ── confirm the e-mail first ──
@@ -553,7 +555,7 @@ catch (err) {
   console.error('\n' + (err?.stack ?? err))
 }
 finally {
-  if (templateMoved && existsSync(bak)) renameSync(bak, templateEntry)
+  if (templateMoved && existsSync(bak)) renameSync(bak, appEntry)
   await browser?.close().catch(() => {})
   await cloud?.stop().catch(() => {})
   if (!keep) {

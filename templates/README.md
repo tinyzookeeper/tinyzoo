@@ -12,7 +12,7 @@ A template is a complete tinyzoo website for one field (a photographer, a restau
 
 Each template's looks (one to three, 52 in all) are its approved designs; their names and one-line descriptions are in `cloud/shared/templates.ts`.
 
-("Basic website", the other template the cloud offers, is `packages/cms/starter`: it also ships in the npm package as what `create-tinyzoo` copies. Hosted templates live here instead, outside the package.)
+(`packages/cms/starter` is what `create-tinyzoo` copies for a developer; the cloud does not offer it. Hosted templates live here, outside the package.)
 
 ## The rules a template follows
 
@@ -113,6 +113,6 @@ What depends on the time (open now, today's lessons, the next match, a countdown
 
 ## How the cloud builds and runs the templates
 
-- **One build for all twenty.** `pnpm --filter tinyzoo-cloud templates:build` builds the one app (about 40 s, 6.5 GB of memory at its peak) and then the Basic website (`packages/cms/starter`), one after the other. With names (`templates:build photographer,wedding`) it builds the one app with only those designs, which is quicker; `app/.output/tinyzoo-designs.json` says which designs a build holds, and the cloud refuses a site of a template that is not in it. The fonts the build downloads are kept in one folder between builds (`cloud/README.md`, *Templates*).
-- **One process for all twenty.** With the cloud's shared driver one process of the one app serves every site of every template; the Basic websites have a process of their own. Each site has its own database, its own database user and a row in the site directory; the row's `model` is the template's id, which chooses the site's content model and its design. With the local driver (one process per site, for development) each site is a process of the one app with a site directory of that one site.
+- **One build for all twenty.** `pnpm --filter tinyzoo-cloud templates:build` builds the one app (about 40 s, 6.5 GB of memory at its peak). With names (`templates:build photographer,wedding`) it builds the one app with only those designs, which is quicker; `app/.output/tinyzoo-designs.json` says which designs a build holds, and the cloud refuses a site of a template that is not in it. The fonts the build downloads are kept in one folder between builds (`cloud/README.md`, *Templates*).
+- **One process for all twenty.** With the cloud's shared driver one process of the one app serves every site of every template. Each site has its own database, its own database user and a row in the site directory; the row's `model` is the template's id, which chooses the site's content model and its design. With the local driver (one process per site, for development) each site is a process of the one app with a site directory of that one site.
 - **What a site of one template cannot reach on another.** A content type of one template (its content and admin routes), a server route of one design (Wedding's `POST /api/gift/:id/reserve`) answers 404 on a site of another template; each site's database holds only its own model's tables. `pnpm --filter tinyzoo-cloud e2e:shared` checks it with real sites.

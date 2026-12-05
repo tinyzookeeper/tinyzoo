@@ -238,13 +238,13 @@ export default (h) => {
           },
         ],
         metaTitle: 'Website aus einer Vorlage · tinyzoo',
-        metaDescription: 'Wählen Sie aus 21 Vorlagen, benennen Sie Ihre Website und bearbeiten Sie sie direkt auf der Seite. Das gehostete tinyzoo läuft jetzt im Pilotprojekt auf Einladung.',
+        metaDescription: 'Wählen Sie aus 20 Vorlagen, benennen Sie Ihre Website und bearbeiten Sie sie direkt auf der Seite. Das gehostete tinyzoo läuft jetzt im Pilotprojekt auf Einladung.',
       },
     },
     news: {
       'web-ze-sablony': {
         title: 'Website aus einer Vorlage, im Pilotprojekt auf Einladung', slug: 'website-aus-einer-vorlage',
-        perex: 'Wählen Sie aus 21 Vorlagen, benennen Sie Ihre Website und bearbeiten Sie sie wenige Minuten später. Das gehostete tinyzoo startet als Pilotprojekt auf Einladung.',
+        perex: 'Wählen Sie aus 20 Vorlagen, benennen Sie Ihre Website und bearbeiten Sie sie wenige Minuten später. Das gehostete tinyzoo startet als Pilotprojekt auf Einladung.',
         body: doc(p('Die Vorlagen decken Cafés, Salons, Handwerk, Arztpraxen, Fotografie, Vereine, Hochzeiten, Immobilien und mehr ab. Jede bringt Beispielinhalte mit, die meisten zwei oder drei Designs. Design und Farben wechseln Sie jederzeit in den Einstellungen – Ihre Inhalte bleiben erhalten.'),
             p('Ihre Website bekommt eine Adresse wie ihr-name.tinyzoo.site. Die Verwaltung öffnen Sie mit Ihrem tinyzoo-Konto ohne zweites Passwort, und mit demselben Konto betreuen Sie auch weitere Websites.'),
             p('Eine Einladung fordern Sie auf der Seite ', a('Vorlagen', '/de/vorlagen#einladung'), ' an.')),

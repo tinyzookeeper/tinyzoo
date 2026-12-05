@@ -278,7 +278,6 @@ describe('the account e-mails', () => {
   it('the picture of a look, or of the first look when the site names none', () => {
     expect(emailPictureOf('restaurant', 'talir')).toBe('/templates/restaurant/talir-email.jpg')
     expect(emailPictureOf('restaurant', null)).toMatch(/^\/templates\/restaurant\/[\w-]+-email\.jpg$/)
-    expect(emailPictureOf('basic', null)).toBe('/templates/basic/basic-email.jpg')
     expect(emailPictureOf('nothing', null)).toBeNull()
   })
 })

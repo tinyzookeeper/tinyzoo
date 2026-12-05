@@ -11,12 +11,11 @@ const peekers = [
   { animal: 'panda', up: true },
 ]
 // What you get, for real: the websites of the templates that exist, one after another. The
-// same photographer's site in its three looks, then the plain one.
+// same photographer's site in its three looks.
 const demos = computed(() => [
   { template: 'photographer', look: 'atelier', name: t('home.demoPhotographer'), slug: t('home.demoPhotographerSlug') },
   { template: 'photographer', look: 'negativ', name: t('home.demoPhotographer'), slug: t('home.demoPhotographerSlug') },
   { template: 'photographer', look: 'zapisnik', name: t('home.demoPhotographer'), slug: t('home.demoPhotographerSlug') },
-  { template: 'basic', look: null, name: t('home.demoName'), slug: t('home.demoSlug') },
 ])
 const at = ref(0)
 const demo = computed(() => demos.value[at.value % demos.value.length]!)

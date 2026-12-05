@@ -1,10 +1,10 @@
-// Build the apps the hosting drivers run: the one app that holds the designs of every hosted
-// template (templates/app), and the Basic website's (packages/cms/starter). One build of an app
-// serves any number of sites (everything per site comes from its row in the site directory).
+// Build the app the hosting drivers run: the one app that holds the designs of every hosted
+// template (templates/app). One build serves any number of sites (everything per site comes from
+// its row in the site directory).
 //
-//   pnpm --filter tinyzoo-cloud templates:build                          both apps, every design
-//   pnpm --filter tinyzoo-cloud templates:build photographer,wedding     only the apps these need
-//   pnpm --filter tinyzoo-cloud templates:build photographer wedding basic
+//   pnpm --filter tinyzoo-cloud templates:build                          every design
+//   pnpm --filter tinyzoo-cloud templates:build photographer,wedding     only these designs
+//   pnpm --filter tinyzoo-cloud templates:build photographer wedding
 //
 // The one app is built with the designs named (TZ_DESIGNS), and says which in
 // `.output/tinyzoo-designs.json`: the hosting drivers refuse a site of another template with

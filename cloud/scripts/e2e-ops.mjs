@@ -2,7 +2,7 @@
 // owner's own, the limits of a plan, moving a website out and in, and closing a Postgres
 // server to the websites' database users.
 //
-//   pnpm --filter tinyzoo-cloud e2e:ops     # needs both apps built: pnpm --filter tinyzoo-cloud templates:build
+//   pnpm --filter tinyzoo-cloud e2e:ops     # needs the app built: pnpm --filter tinyzoo-cloud templates:build
 //
 // It starts a cloud app of its own with the shared driver and NUXT_HOSTING_SHARED_DIRECTORY=postgres
 // (database tz_cloud_ops_e2e, data under .data/ops-e2e, app ports 4580–4599, site
@@ -14,9 +14,9 @@
 // run names and ports of its own, as for scripts/e2e.mjs (lib.mjs `runDb`, `runSitePrefix`,
 // `runPort`), so a second checkout can run it beside the first.
 //
-// Two apps use the table `tenant_sites`: the one app (Photographer sites) and the Basic app (a
-// Basic site). Each app's process reads it with a role of its own that sees only the rows of its
-// own app; the column `template` holds the app's id and a kit site's row names its template as `model`.
+// The one app (the Photographer sites) uses the table `tenant_sites`: its process reads it with a
+// role of its own that sees only the rows of its own app; the column `template` holds the app's id
+// and a kit site's row names its template as `model`.
 //
 // `tinyzoo backup` and `restore` need pg_dump, pg_restore and psql. On a machine without them
 // the script uses the wrappers in scripts/pg-tools, which run the tools inside the Postgres
@@ -55,9 +55,8 @@ if (!/^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(PREFIX)) { console.error(`E2E_OPS_SITE
 if (!Number.isInteger(PORTS.from) || !Number.isInteger(PORTS.to) || PORTS.to < PORTS.from + 1) { console.error('E2E_OPS_SITE_PORTS must be "from-to", two ports or more'); process.exit(2) }
 if (CLOSE_URL && new URL(CLOSE_URL).host === new URL(PG_URL).host) { console.error('E2E_OPS_CLOSE_URL must be a Postgres of its own, not the server the run itself uses: postgres:close changes every database of it.'); process.exit(2) }
 
-// One folder per app (`<data>/<app id>/`). The one app serves the Photographer sites; the Basic app the Basic site.
+// One folder per app (`<data>/<app id>/`). The one app serves the Photographer sites.
 const templateDir = join(dataDir, 'templates')
-const basicDir = join(dataDir, 'basic')
 const workDir = join(dataDir, '_e2e')
 const singleDir = join(dataDir, '_single')
 const preview = join(cloudDir, '.preview')
@@ -68,10 +67,9 @@ const results = []
 const measures = {}
 const KEY = `directory-key-${randomBytes(24).toString('base64url')}`
 const TEMPLATE = 'photographer'
-// The apps and the roles their processes read the table with (`<prefix>_reader_<app id>`).
+// The app and the role its process reads the table with (`<prefix>_reader_<app id>`).
 const APP = 'templates'
 const READER = `${PREFIX}_reader_${APP}`
-const READER_BASIC = `${PREFIX}_reader_basic`
 const SINGLE_DB = `${PREFIX}_single`
 const photographerDir = join(repoRoot, 'templates', 'photographer')
 
@@ -82,11 +80,9 @@ function check(name, ok, detail = '') {
 }
 const note = (text) => log('   ', text)
 
-for (const id of ['templates', 'basic']) {
-  if (!existsSync(appEntries[id])) {
-    console.error(`The app "${id}" is not built (${appEntries[id]}).\nRun: pnpm --filter tinyzoo-cloud templates:build`)
-    process.exit(2)
-  }
+if (!existsSync(appEntries.templates)) {
+  console.error(`The app "templates" is not built (${appEntries.templates}).\nRun: pnpm --filter tinyzoo-cloud templates:build`)
+  process.exit(2)
 }
 
 // ── the Postgres tools tinyzoo's command line needs ──
@@ -136,7 +132,7 @@ class Http {
 
 const dropCloudDatabase = () => withPg((c) => c.query(`drop database if exists "${DB}" with (force)`))
 const SITE_NAME = new RegExp(`^${PREFIX}_[0-9a-f]{8}(_[0-9a-f]{4}){3}_[0-9a-f]{12}$`)
-const OWN_NAME = (name) => SITE_NAME.test(name) || name === READER || name === READER_BASIC || name === SINGLE_DB
+const OWN_NAME = (name) => SITE_NAME.test(name) || name === READER || name === SINGLE_DB
 const own = (name) => {
   if (!OWN_NAME(name)) throw new Error(`refusing to touch ${name}`)
   return `"${name}"`
@@ -164,7 +160,7 @@ const cloudQuery = (text, params) => query(dbUrl(DB), text, params)
 
 // ── the processes of this run's data folder ──
 
-/** Processes this run started: the apps' (the shared driver's `--app-dir=<folder>`) and the moved-out site's (`--ops-single=<folder>`). */
+/** Processes this run started: the app's (the shared driver's `--app-dir=<folder>`) and the moved-out site's (`--ops-single=<folder>`). */
 async function ownProcesses() {
   const { stdout } = await run('ps', ['-axo', 'pid=,rss=,command='])
   const appMarker = `--app-dir=${resolve(dataDir)}/`
@@ -173,9 +169,8 @@ async function ownProcesses() {
     .filter((m) => m[3].split(/\s+/).some((word) => markers.some((marker) => word.startsWith(marker))))
     .map((m) => ({ pid: Number(m[1]), rssBytes: Number(m[2]) * 1024, single: m[3].includes('--ops-single='), app: m[3].includes(appMarker) ? m[3].split(appMarker)[1].split(/\s/)[0] : null, command: m[3] }))
 }
-/** The one app's process (the Photographer sites) and the Basic app's. */
+/** The one app's process (the Photographer sites). */
 const templateProcesses = async () => (await ownProcesses()).filter((p) => p.app === APP)
-const basicProcesses = async () => (await ownProcesses()).filter((p) => p.app === 'basic')
 
 /** Stop them: only pids whose command line carries one of this run's markers, asked first, then insisted on. */
 async function stopProcesses(which = () => true) {
@@ -338,8 +333,8 @@ async function main() {
   log(`cloud app up at ${cloud.url} (shared driver, the site directory in Postgres)`)
   if (toolEnv.TINYZOO_PG_DUMP) note(`pg_dump, pg_restore and psql through ${toolEnv.TINYZOO_PG_DUMP.replace(/pg_dump$/, '')} (inside the container ${toolEnv.TINYZOO_PG_CONTAINER ?? 'tz-mt-pg'})`)
 
-  // ── two accounts; two Photographer sites and a Basic site of the first ──
-  log('0 · two accounts; the first makes two Photographer sites and a Basic site at the same moment')
+  // ── two accounts; two Photographer sites of the first ──
+  log('0 · two accounts; the first makes two Photographer sites at the same moment')
   const api = new Http(cloud.url)
   const owner = { name: 'Johana Loudová', email: `johana-${stamp}@example.com`, password: 'dlouhe-heslo-johany-1' }
   const signedUp = await api.post('/api/auth/signup', owner)
@@ -350,74 +345,63 @@ async function main() {
   const wanted = [
     { name: 'Ateliér Světlo', slug: `ops-svetlo-${stamp}`, template: TEMPLATE, look: 'negativ' },
     { name: 'Foto Zápisník', slug: `ops-zapisnik-${stamp}`, template: TEMPLATE, look: 'zapisnik' },
-    { name: 'Pekárna U Mostu', slug: `ops-pekarna-${stamp}`, template: 'basic' },
   ]
   const made = await Promise.all(wanted.map((w) => api.post('/api/sites', w)))
-  check('all three sites are accepted', made.every((r) => r.status === 201), made.map((r) => `${r.status} ${r.text.slice(0, 200)}`).join(' | '))
+  check('both sites are accepted', made.every((r) => r.status === 201), made.map((r) => `${r.status} ${r.text.slice(0, 200)}`).join(' | '))
   const untilReady = async (id, what) => waitFor(async () => {
     const now = (await api.get(`/api/sites/${id}?runtime=1`)).body
     if (now?.site.status === 'failed') throw new Error(`${what} failed: ${JSON.stringify(now.site.steps)} ${now.site.errorDetail ?? ''}`)
     return now?.site.status === 'ready' ? now : null
   }, { timeout: 300_000, every: 500, what: `${what} to be ready` })
-  const [first, second, basicMade] = await Promise.all(made.map((r, i) => untilReady(r.body.site.id, `site ${i + 1}`)))
+  const [first, second] = await Promise.all(made.map((r, i) => untilReady(r.body.site.id, `site ${i + 1}`)))
   let one = first.site
   const two = second.site
-  const bas = basicMade.site
-  check('all three sites are ready', one.status === 'ready' && two.status === 'ready' && bas.status === 'ready')
+  check('both sites are ready', one.status === 'ready' && two.status === 'ready')
   const sitePort = Number(new URL(one.publicUrl).port)
   const service1 = `http://${one.slug}.localhost:${sitePort}`
   const service2 = `http://${two.slug}.localhost:${sitePort}`
   check('each Photographer site is at <slug>.localhost on the one app\'s port', one.publicUrl === service1 && two.publicUrl === service2, `${one.publicUrl} ${two.publicUrl}`)
-  const basicPort = Number(new URL(bas.publicUrl).port)
-  const serviceB = `http://${bas.slug}.localhost:${basicPort}`
-  check('the Basic site is at <slug>.localhost on the Basic app\'s own port', bas.publicUrl === serviceB && basicPort !== sitePort, `${bas.publicUrl} (the one app on ${sitePort})`)
 
   // ── 1 · the directory in Postgres ──
-  log('1 · one process serves both Photographer sites and another the Basic site; both read the table, each only its own rows')
+  log('1 · one process serves both Photographer sites; it reads the table, only the rows of its own app')
   const app = appFile()
   const pid = app.pid
   const procs = await templateProcesses()
   check('one process listens on the one app\'s port, the one app.json names, with the app folder\'s marker', (await listeners(sitePort)).join() === String(pid) && procs.length === 1 && procs[0].pid === pid, `listening ${(await listeners(sitePort)).join(',')}; app.json ${pid}; processes ${procs.map((p) => p.pid)}`)
-  const basicApp = appFile(basicDir)
-  const basicProcs = await basicProcesses()
-  check('the Basic site is served by another process, on another port, with its own folder and marker', basicProcs.length === 1 && basicProcs[0].pid === basicApp.pid && basicApp.pid !== pid && (await listeners(basicPort)).join() === String(basicApp.pid) && basicApp.port === basicPort, `${basicApp.pid}:${basicApp.port}`)
-  check('both Photographer sites answer ready from the one app\'s process, each with its database migrated, and the Basic site from its own', (await Promise.all([service1, service2, serviceB].map(ready))).every((r) => r?.ok === true && r.migrations === 'done'))
+  check('both Photographer sites answer ready from the one app\'s process, each with its database migrated', (await Promise.all([service1, service2].map(ready))).every((r) => r?.ok === true && r.migrations === 'done'))
   const stored = await tableRows()
-  check('the table holds a row for each of the three sites; the column `template` holds the app\'s id: `templates` for Photographer sites, `basic` for the Basic site', Object.keys(stored).sort().join() === [one.id, two.id, bas.id].sort().join() && stored[one.id].template === APP && stored[two.id].template === APP && stored[bas.id].template === 'basic', JSON.stringify(Object.values(stored).map((r) => [r.id, r.template])))
-  check('the rows of the kit\'s sites carry their template as `model`, the Basic site\'s row has none', stored[one.id].row.model === TEMPLATE && stored[two.id].row.model === TEMPLATE && !('model' in stored[bas.id].row), JSON.stringify(Object.values(stored).map((r) => [r.id, r.row.model])))
-  check('there is no directory file in either app\'s folder', !existsSync(join(templateDir, 'sites.json')) && !existsSync(join(basicDir, 'sites.json')), `${readdirSync(templateDir).join(' ')} | ${readdirSync(basicDir).join(' ')}`)
-  const row1 = openRow(stored[one.id].row), row2 = openRow(stored[two.id].row), rowB = openRow(stored[bas.id].row)
-  const secrets = [...secretsOf(row1), ...secretsOf(row2), ...secretsOf(rowB)]
+  check('the table holds a row for each of the two sites; the column `template` holds the app\'s id, `templates`', Object.keys(stored).sort().join() === [one.id, two.id].sort().join() && stored[one.id].template === APP && stored[two.id].template === APP, JSON.stringify(Object.values(stored).map((r) => [r.id, r.template])))
+  check('the rows of the kit\'s sites carry their template as `model`', stored[one.id].row.model === TEMPLATE && stored[two.id].row.model === TEMPLATE, JSON.stringify(Object.values(stored).map((r) => [r.id, r.row.model])))
+  check('there is no directory file in the app\'s folder', !existsSync(join(templateDir, 'sites.json')), readdirSync(templateDir).join(' '))
+  const row1 = openRow(stored[one.id].row), row2 = openRow(stored[two.id].row)
+  const secrets = [...secretsOf(row1), ...secretsOf(row2)]
   check('every secret of a row is stored encrypted: the database address, the site\'s secret, its setup code, its status token, its client secret',
-    [stored[one.id].row, stored[two.id].row, stored[bas.id].row].every((r) => [r.databaseUrl, r.secret, r.config.auth.setupToken, r.config.status.token, r.config.auth.account.clientSecret].every((v) => String(v).startsWith('enc:v1:'))))
-  check('decrypted with the directory key they are fifteen secrets, all different', secrets.length === 15 && new Set(secrets).size === 15 && secrets.every((x) => x.length >= 24))
+    [stored[one.id].row, stored[two.id].row].every((r) => [r.databaseUrl, r.secret, r.config.auth.setupToken, r.config.status.token, r.config.auth.account.clientSecret].every((v) => String(v).startsWith('enc:v1:'))))
+  check('decrypted with the directory key they are ten secrets, all different', secrets.length === 10 && new Set(secrets).size === 10 && secrets.every((x) => x.length >= 24))
   const tableText = (await cloudQuery('select string_agg(row::text, \' \') as text from tenant_sites'))[0].text
   check('the table holds no password and no secret in plain text', !secrets.some((x) => tableText.includes(x)) && !/postgres(ql)?:\/\//.test(tableText))
-  const who = await Promise.all([row1, row2, rowB].map((r) => query(r.databaseUrl, 'select current_user as u, current_database() as d, (select count(*)::int from cms_users) as people')))
-  check('the decrypted address opens each site\'s own database as the site\'s own user', who.every((w, i) => w[0].u === `${PREFIX}_${[one, two, bas][i].id.replace(/-/g, '_')}` && w[0].d === w[0].u && w[0].people >= 2), JSON.stringify(who))
+  const who = await Promise.all([row1, row2].map((r) => query(r.databaseUrl, 'select current_user as u, current_database() as d, (select count(*)::int from cms_users) as people')))
+  check('the decrypted address opens each site\'s own database as the site\'s own user', who.every((w, i) => w[0].u === `${PREFIX}_${[one, two][i].id.replace(/-/g, '_')}` && w[0].d === w[0].u && w[0].people >= 2), JSON.stringify(who))
   const kept = (await cloudQuery('select driver_state::text as state, secrets from sites')).map((r) => `${r.state} ${r.secrets}`).join(' ')
   check('the cloud keeps the sites\' secrets encrypted too', kept.includes('"databasePassword": "v1.') && !secrets.some((x) => kept.includes(x)))
-  const sent = JSON.stringify([first, second, basicMade]) + JSON.stringify((await api.get('/api/sites')).body)
+  const sent = JSON.stringify([first, second]) + JSON.stringify((await api.get('/api/sites')).body)
   check('no secret is sent to the owner\'s browser', !secrets.some((x) => sent.includes(x)) && !/databaseUrl|databasePassword|driverState/.test(sent))
   // The processes' own environment (ps shows it for one's own processes).
   const environment = (await run('ps', ['eww', '-o', 'command=', '-p', String(pid)])).stdout
-  const environmentB = (await run('ps', ['eww', '-o', 'command=', '-p', String(basicApp.pid)])).stdout
-  check('ps shows the process\'s environment: multi-tenant mode, the table\'s address, the app\'s id (NUXT_CMS_TENANCY_TEMPLATE=templates; the Basic app\'s says basic)',
-    environment.includes('NUXT_CMS_TENANCY_MODE=multi') && environment.includes('NUXT_CMS_TENANCY_DATABASE_URL=') && environment.includes(`NUXT_CMS_TENANCY_TEMPLATE=${APP}`) && environmentB.includes('NUXT_CMS_TENANCY_TEMPLATE=basic') && !environment.includes('NUXT_CMS_TENANCY_TEMPLATE=basic'), 'ps did not show the environment')
-  check('their command lines and environments hold no secret of a site', !secrets.some((x) => environment.includes(x) || environmentB.includes(x)), 'a secret of a site is in it')
-  check('and name no directory file', !environment.includes('NUXT_CMS_TENANCY_FILE') && !environment.includes('sites.json') && !environmentB.includes('NUXT_CMS_TENANCY_FILE'))
+  check('ps shows the process\'s environment: multi-tenant mode, the table\'s address, the app\'s id (NUXT_CMS_TENANCY_TEMPLATE=templates)',
+    environment.includes('NUXT_CMS_TENANCY_MODE=multi') && environment.includes('NUXT_CMS_TENANCY_DATABASE_URL=') && environment.includes(`NUXT_CMS_TENANCY_TEMPLATE=${APP}`), 'ps did not show the environment')
+  check('its command line and environment hold no secret of a site', !secrets.some((x) => environment.includes(x)), 'a secret of a site is in it')
+  check('and name no directory file', !environment.includes('NUXT_CMS_TENANCY_FILE') && !environment.includes('sites.json'))
   const readerUrl = environment.match(/NUXT_CMS_TENANCY_DATABASE_URL=(\S+)/)?.[1] ?? ''
   const reader = new URL(readerUrl)
-  const readerUrlB = environmentB.match(/NUXT_CMS_TENANCY_DATABASE_URL=(\S+)/)?.[1] ?? ''
-  const readerB = new URL(readerUrlB)
-  check('each process reads the table as a reader of its own app, a role of its own, in the cloud\'s database', reader.username === READER && readerB.username === READER_BASIC && reader.pathname === `/${DB}` && readerB.pathname === `/${DB}` && reader.password.length >= 24 && readerB.password.length >= 24 && reader.password !== readerB.password && reader.username !== new URL(PG_URL).username, `${reader.username} ${readerB.username} ${reader.pathname}`)
+  check('the process reads the table as a reader of its own app, a role of its own, in the cloud\'s database', reader.username === READER && reader.pathname === `/${DB}` && reader.password.length >= 24 && reader.username !== new URL(PG_URL).username, `${reader.username} ${reader.pathname}`)
   const administrator = new URL(PG_URL)
   check('what the process holds of its own: the directory key and the reader\'s password, and no administrator\'s address', environment.includes(`NUXT_CMS_TENANCY_KEY=${KEY}`) && !environment.includes(`${administrator.username}:${administrator.password}@`) && !environment.includes('NUXT_DATABASE_URL') && !/(^|\s)DATABASE_URL=/.test(environment))
-  check('the cloud keeps the reader\'s password and the process\'s operator token encrypted in app.json', app.reader?.role === READER && String(app.reader.password).startsWith('v1.') && String(app.operator).startsWith('v1.') && !JSON.stringify(app).includes(reader.password) && mode(join(templateDir, 'app.json')) === '600' && basicApp.reader?.role === READER_BASIC && String(basicApp.reader.password).startsWith('v1.'), JSON.stringify(Object.keys(app)))
-  const facts = (await withPg((c) => c.query('select rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication from pg_roles where rolname = any($1) order by 1', [[READER, READER_BASIC]]))).rows
-  check('the readers are plain logins', facts.length === 2 && facts.every((f) => f.rolcanlogin === true && !f.rolsuper && !f.rolcreatedb && !f.rolcreaterole && !f.rolreplication), JSON.stringify(facts))
-  // The grant is on the whole table: a reader can read every app's rows (their secrets are encrypted), and its process asks only for its own app's.
-  check('each reader can read the table', (await query(readerUrl, 'select count(*)::int as n from tenant_sites'))[0].n === 3 && (await query(readerUrlB, 'select count(*)::int as n from tenant_sites'))[0].n === 3)
+  check('the cloud keeps the reader\'s password and the process\'s operator token encrypted in app.json', app.reader?.role === READER && String(app.reader.password).startsWith('v1.') && String(app.operator).startsWith('v1.') && !JSON.stringify(app).includes(reader.password) && mode(join(templateDir, 'app.json')) === '600', JSON.stringify(Object.keys(app)))
+  const facts = (await withPg((c) => c.query('select rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication from pg_roles where rolname = any($1) order by 1', [[READER]]))).rows
+  check('the reader is a plain login', facts.length === 1 && facts.every((f) => f.rolcanlogin === true && !f.rolsuper && !f.rolcreatedb && !f.rolcreaterole && !f.rolreplication), JSON.stringify(facts))
+  // The grant is on the whole table (the rows' secrets are encrypted), and the process asks only for its own app's rows.
+  check('the reader can read the table', (await query(readerUrl, 'select count(*)::int as n from tenant_sites'))[0].n === 2)
   check('the table has no row level security and no policy', (await cloudQuery('select relrowsecurity from pg_class where relname = \'tenant_sites\''))[0].relrowsecurity === false && (await cloudQuery('select count(*)::int as n from pg_policies where tablename = \'tenant_sites\''))[0].n === 0)
   const granted = await query(readerUrl, 'select table_name, privilege_type from information_schema.table_privileges where grantee = current_user order by 1, 2')
   check('its only right on a table is SELECT on tenant_sites', JSON.stringify(granted) === JSON.stringify([{ table_name: 'tenant_sites', privilege_type: 'SELECT' }]), JSON.stringify(granted))
@@ -459,7 +443,7 @@ async function main() {
   measures.removeMs = Math.max(0, goneMs - rowGoneMs)
   check(`a removed row: the site answers 404 (${measures.removeMs} ms after its row left the table)`, measures.removeMs < 2500, `${measures.removeMs} ms`)
   await waitFor(async () => (await cloudQuery('select status from sites where id = $1', [third.id]))[0]?.status === 'removed', { timeout: 30_000, what: 'the third site to be removed' })
-  check('its database and user are gone, the other sites keep answering from their processes', !(await siteDatabases()).some((n) => n.includes(third.id.replace(/-/g, '_'))) && !(await siteRoles()).some((n) => n.includes(third.id.replace(/-/g, '_'))) && (await page(service1)).status === 200 && (await page(service2)).status === 200 && (await page(serviceB)).status === 200 && (await templateProcesses()).map((p) => p.pid).join() === String(pid) && (await basicProcesses()).map((p) => p.pid).join() === String(basicApp.pid) && Object.keys(await tableRows()).sort().join() === [one.id, two.id, bas.id].sort().join())
+  check('its database and user are gone, the other sites keep answering from the process', !(await siteDatabases()).some((n) => n.includes(third.id.replace(/-/g, '_'))) && !(await siteRoles()).some((n) => n.includes(third.id.replace(/-/g, '_'))) && (await page(service1)).status === 200 && (await page(service2)).status === 200 && (await templateProcesses()).map((p) => p.pid).join() === String(pid) && Object.keys(await tableRows()).sort().join() === [one.id, two.id].sort().join())
 
   // ── 3 · a domain of the owner's own ──
   log('3 · a domain of the owner\'s own for site 1')
@@ -651,7 +635,7 @@ async function main() {
   asForm.append('file', new Blob([randomBytes(64)]), 'x.tar')
   check('refused: a form another website could make a browser send (multipart)', (await api.request('POST', `/api/sites/import?slug=${newSlug}`, { form: asForm })).status === 415)
   check('no upload that was refused is left on the disk', filesUnder(join(dataDir, '_imports')).length === 0, filesUnder(join(dataDir, '_imports')).join(' '))
-  check('and no site was made by any of them', (await api.get('/api/sites')).body.sites.length === 3)
+  check('and no site was made by any of them', (await api.get('/api/sites')).body.sites.length === 2)
 
   const imported = await sendArchive(api, archive, newSlug)
   check('the archive is taken in: a new site is being made', imported.status === 201 && imported.body.site.slug === newSlug && imported.body.site.imported === true && imported.body.site.template === TEMPLATE && imported.body.site.name === 'Ateliér Světlo', `${imported.status} ${imported.text.slice(0, 300)}`)
@@ -785,12 +769,11 @@ async function main() {
   cloud = await startCloud({ port, logFile, env: { ...cloudEnv, NUXT_HOSTING_SHARED_DIRECTORY: 'file' } })
   check('the owner signs in to the restarted cloud', (await api.post('/api/auth/login', { email: owner.email, password: owner.password })).status === 200)
   const pidBefore = (await templateProcesses()).map((p) => p.pid).join()
-  const basicPidBefore = (await basicProcesses()).map((p) => p.pid).join()
   const refusedSwitch = await api.post(`/api/sites/${two.id}/invite`)
   const said = () => readFileSync(logFile, 'utf8')
   check('the running process still reads the table: the cloud does not stop it, it says what to do', refusedSwitch.status === 502 && pidBefore === String(pid) && /reads its site directory from the database, and NUXT_HOSTING_SHARED_DIRECTORY now says file\. Stop that process/.test(said()), `${refusedSwitch.status} ${refusedSwitch.text.slice(0, 200)}`)
   check('the sites are served meanwhile, by that process', (await page(service2)).status === 200 && (await page(serviceNew)).status === 200 && !existsSync(join(templateDir, 'sites.json')))
-  check('the script stops the one app\'s process by its marker, and only that one: the Basic app\'s keeps running and serving', (await stopProcesses((p) => p.app === APP)).map((p) => p.pid).join() === String(pid) && !(await alive(pid)) && (await basicProcesses()).map((p) => p.pid).join() === basicPidBefore && (await page(serviceB)).status === 200)
+  check('the script stops the one app\'s process by its marker, and only that one', (await stopProcesses((p) => p.app === APP)).map((p) => p.pid).join() === String(pid) && !(await alive(pid)))
   const switched = await api.post(`/api/sites/${two.id}/invite`)
   check('the cloud starts the one app\'s process again, now with the file', switched.status === 200 && (await templateProcesses()).length === 1 && (await templateProcesses())[0].pid !== pid && appFile().port === sitePort, `${switched.status} ${switched.text.slice(0, 200)}`)
   const fileText = readFileSync(join(templateDir, 'sites.json'), 'utf8')
@@ -801,7 +784,6 @@ async function main() {
   const environment8 = (await run('ps', ['eww', '-o', 'command=', '-p', String(appFile().pid)])).stdout
   check('the new process is told the file and the key, no database of a directory, and no secret of a site', environment8.includes(`NUXT_CMS_TENANCY_FILE=${join(templateDir, 'sites.json')}`) && environment8.includes(`NUXT_CMS_TENANCY_KEY=${KEY}`) && !environment8.includes('NUXT_CMS_TENANCY_DATABASE_URL') && !fileSecrets.some((x) => environment8.includes(x)), 'ps did not show what was expected')
   check('both sites answer from it with their content, and a session from before still counts', (await page(service2)).text.includes('Foto Zápisník') && (await new Http(serviceNew).get('/api/content/category')).text.includes(onlyNew.slug) && (await editorNew.get('/api/cms/_auth/me')).body?.user?.email === editor.email)
-  check('the Basic site\'s row stays in the table (its app still reads it there): the file holds nothing of it', !fileRows.some((r) => r.id === bas.id) && (await tableRows())[bas.id]?.template === 'basic' && !('model' in (await tableRows())[bas.id].row) && (await page(serviceB)).text.includes('Pekárna U Mostu'))
 
   // ── 7 · closing a Postgres server to the sites' users ──
   if (!CLOSE_URL) {

@@ -67,13 +67,12 @@ describe('the enclosure\'s settings', () => {
 })
 
 describe('which templates an enclosure serves', () => {
-  it('are the ready templates of the app with the enclosure\'s id, and none of the Basic website\'s', () => {
+  it('are the ready templates of the app with the enclosure\'s id', () => {
     const served = enclosureTemplateIds('templates')
     expect(served.length).toBeGreaterThan(5)
-    expect(served).not.toContain('basic')
     expect(served.every((id) => templateById(id)!.ready)).toBe(true)
-    expect(enclosureServes(templateById('basic'), 'templates')).toBe(false)
-    expect(enclosureServes(templateById('basic'), 'basic')).toBe(true)
+    expect(enclosureServes(templateById('photographer'), 'templates')).toBe(true)
+    expect(enclosureServes(templateById('photographer'), 'clients')).toBe(false)
     expect(enclosureServes(null, 'templates')).toBe(false)
     expect(enclosureTemplateIds('nothing')).toEqual([])
     // A planned template is never served.
