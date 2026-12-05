@@ -122,6 +122,8 @@ export async function writeTranslation(event: any, e: CmsEntity, id: string, loc
   const schema = z.object(Object.fromEntries(e.localized.map((k) => [k, (e.fields[k]!.zod('update', { stored: before?.[k] }) as any).nullable().optional()]))).strict()
   const data: Record<string, unknown> = parseOr422(schema, cleaned)
   assertCardRefs(e, data, before)
+  // The home page's address part stays 'home' in every language (its address: the language's prefix).
+  assertHomeTranslationAddress(reg, e, base, data)
   const jsonKeys = e.localized.filter((k) => JSON_MEDIA_TYPES.has(e.fields[k]!.type) && k in data)
   const oldMedia = jsonKeys.flatMap((k) => jsonMediaIds(e.fields[k], before?.[k]))
 

@@ -25,6 +25,8 @@ export default defineEventHandler(async (event) => {
   await assertMediaAccepted(db, reg, e, data)
   assertCardRefs(e, data, old)
   const { values, m2m } = splitPayload(e, data)
+  // The home page keeps its address part ('home') and its place at the top: the website finds it by them.
+  assertHomeAddressKept(reg, e, old, values)
 
   // Capture OLD media references for any media FK or rich-text field being changed,
   // so we can GC the blobs that get replaced/cleared/removed after the write commits.

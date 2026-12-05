@@ -73,8 +73,66 @@ export function fillPathTemplate(template: string, row: Record<string, any>): st
  */
 export function sitePath(locales: LocalesDef | null, template: PathTemplate | undefined | null, locale: string | null, row: Record<string, any>): string | null {
   const t = pathTemplateFor(template, locale, locales)
-  const filled = t ? fillPathTemplate(t, row) : null
-  return filled === null ? null : sitePrefix(locales, locale) + filled
+  if (!t) return null
+  const prefix = sitePrefix(locales, locale)
+  if (isHomeEntry(template, locales, row)) return prefix || '/'
+  const filled = fillPathTemplate(t, row)
+  return filled === null ? null : prefix + filled
+}
+
+/**
+ * The address part of the home page. Designs show the page with this address part at '/'
+ * (`useCmsPage('home')` on the index page, and '/home' redirects there): it is a name the
+ * entry is found by, not an address of its own.
+ *
+ * @internal
+ */
+export const HOME_SLUG = 'home'
+
+/**
+ * The field that holds the address part of a collection that can hold the home page: one whose
+ * address in the default language is the address part alone ('/:slug', the pages), else null.
+ *
+ * @internal
+ */
+export function homeSlugKey(template: PathTemplate | undefined | null, locales: LocalesDef | null): string | null {
+  const t = pathTemplateFor(template, locales?.default ?? null, locales)
+  return t?.match(/^\/:(\w+)$/)?.[1] ?? null
+}
+
+/**
+ * Is this row the home page? THE rule: in a collection at '/:slug' (`homeSlugKey`), the entry
+ * whose address part is 'home' (in a page tree: at the top, no parent) is the website's front
+ * page. `sitePath` then gives '/', and in another language its prefix ('/en'), whatever the
+ * template says: never '/home' or '/en/home', addresses the website only redirects from.
+ *
+ * @internal
+ */
+export function isHomeEntry(template: PathTemplate | undefined | null, locales: LocalesDef | null, row: Record<string, any>): boolean {
+  const key = homeSlugKey(template, locales)
+  if (!key) return false
+  const v = row[key]
+  return v === HOME_SLUG || (Array.isArray(v) && v.length === 1 && v[0] === HOME_SLUG)
+}
+
+/**
+ * The home page's address per filled-in template, for the admin, which fills in the templates
+ * of `prefixedTemplates` itself: { '/home': '/', '/en/pages/home': '/en' }. Made by `sitePath`, so
+ * the admin follows the same rule. Null when the collection cannot hold the home page.
+ *
+ * @internal
+ */
+export function homeAddresses(template: PathTemplate | undefined | null, locales: LocalesDef | null): Record<string, string> | null {
+  const key = homeSlugKey(template, locales)
+  if (!key) return null
+  const out: Record<string, string> = {}
+  for (const l of locales ? locales.locales : [null]) {
+    const t = pathTemplateFor(template, l, locales)
+    const filled = t ? fillPathTemplate(t, { [key]: HOME_SLUG }) : null
+    const real = sitePath(locales, template, l, { [key]: HOME_SLUG })
+    if (filled !== null && real) out[sitePrefix(locales, l) + filled] = real
+  }
+  return out
 }
 
 /**

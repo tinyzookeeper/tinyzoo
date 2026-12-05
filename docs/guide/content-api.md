@@ -311,7 +311,7 @@ Other `Cms*` components belong to the admin and can change in any minor.
 | `<CmsContent :doc="post.body" />` | rich text, sanitised |
 | `<CmsNav :links="nav.main" />` | a menu with dropdowns, as nested lists |
 | `<CmsForm name="contactForm" />` | a website form (needs `formsPlugin()`); `locale`, event `sent`, slot `success` |
-| `useCmsSeo(() => item, { siteName, defaultLocale })` | title, description, sharing image from the `seo()` fields, and the page's `canonical`, `hreflang` alternates (+ `x-default`), `og:url` and `og:locale` from the item's `paths` (absolute: they need `NUXT_CMS_PUBLIC_URL`; `path` option rewrites addresses such as the home page's `/home` → `/`). Returns `{ title, description, image, canonical }` |
+| `useCmsSeo(() => item, { siteName, defaultLocale })` | title, description, sharing image from the `seo()` fields, and the page's `canonical`, `hreflang` alternates (+ `x-default`), `og:url` and `og:locale` from the item's `paths` (absolute: they need `NUXT_CMS_PUBLIC_URL`; `path` option rewrites addresses the website writes its own way; the home page's is `/` already). Returns `{ title, description, image, canonical }` |
 | `useCmsSearch(() => route.query.q, { locale })` | the website search: results with address and snippet. Returns `{ items, total, searched, pending, error }` |
 | `<CmsHighlight :text="r.excerpt" :ranges="r.highlights" />` | text with the searched words in `<mark>` |
 | `useCmsUiLocale()` | Nuxt UI's own words in the admin's language on `/admin` pages: `<UApp :locale="uiLocale">` |

@@ -7,7 +7,7 @@ import { cmsAccessTokens, cmsAudit, cmsOauthClients, cmsOauthCodes, cmsOauthRequ
 import type { LocalesDef } from './locales'
 import { checkAdminMenu, isAdminMenu, type CmsAdminMenuDef } from './menu'
 import { checkRoles, isRolesExport, rolesDefOf, type CmsAccessUser, type CmsRolesDef } from './roles'
-import { pathTemplateProblem, pathTemplateKeys, prefixedTemplates, type PathTemplate } from './paths'
+import { HOME_SLUG, homeAddresses, homeSlugKey, pathTemplateProblem, pathTemplateKeys, prefixedTemplates, type PathTemplate } from './paths'
 import { hasPriorityOrder } from './page-order'
 import { TREE_DEFAULT_MAX_DEPTH, TREE_MAX_DEPTH_LIMIT, type TreeConfig } from './tree'
 import type { CmsAdminField } from './admin'
@@ -852,6 +852,13 @@ export function previewTemplate(e: CmsEntity): PathTemplate | null {
   return e.singleton && e.content?.public ? '/' : null
 }
 
+/** The home page in the graph (src/paths.ts): for a collection that can hold it, its field, its name and its addresses. */
+function homeGraph(e: CmsEntity, locales: LocalesDef | null): { key: string; slug: string; addresses: Record<string, string> } | null {
+  const key = !e.singleton && e.content?.public ? homeSlugKey(e.content.path, locales) : null
+  if (!key) return null
+  return { key, slug: HOME_SLUG, addresses: homeAddresses(previewTemplate(e), locales) ?? {} }
+}
+
 /** The graph entry with what plugins add to it (their `graph` functions) and the owner, if a plugin brought it. */
 function withPlugins<G extends { adminCreate: boolean; notices: any[]; plugin: string | null }>(g: G, e: CmsEntity, plugins: CmsPlugin[], pluginOf: Map<string, string>): G {
   const out = { ...g, plugin: pluginOf.get(e.name) ?? null }
@@ -886,6 +893,9 @@ function entityGraph(e: CmsEntity, locales: LocalesDef | null) {
     publish: e.publish,
     // The preview address per language, prefix included ({ cs: '/aktuality/:slug', en: '/en/news/:slug' }).
     previewPaths: prefixedTemplates(previewTemplate(e), locales),
+    // The home page (src/paths.ts): which field names it, the name, and its address per filled-in
+    // preview template ({ '/home': '/', '/en/home': '/en' }), so the admin shows '/', never '/home'.
+    home: homeGraph(e, locales),
     editor: editorLayout(e),
     listLayout: listLayout(e),
     listColumns: e.admin?.list?.columns ?? Object.keys(e.fields).slice(0, 4),

@@ -336,7 +336,8 @@ export function diff(before, after, { ignoreKeys = [] } = {}) {
 
 /**
  * Splits differences into the ones a documented rule covers and the rest. A rule is
- * `{ path, kind?, why }`: `path` is a generic path (`*` = one segment, `**` = anything).
+ * `{ path, kind?, when?, why }`: `path` is a generic path (`*` = one segment, `**` = anything),
+ * `when` an optional test of the difference itself (its `before` and `after`).
  * Returns `{ allowed: [{ ...difference, why }], unexpected }`.
  */
 export function applyRules(differences, rules) {
@@ -347,7 +348,7 @@ export function applyRules(differences, rules) {
   const allowed = []
   const unexpected = []
   for (const d of differences) {
-    const rule = compiled.find((r) => r.re.test(d.path) && (!r.kind || r.kind === d.kind))
+    const rule = compiled.find((r) => r.re.test(d.path) && (!r.kind || r.kind === d.kind) && (!r.when || r.when(d)))
     if (rule) allowed.push({ ...d, why: rule.why })
     else unexpected.push(d)
   }

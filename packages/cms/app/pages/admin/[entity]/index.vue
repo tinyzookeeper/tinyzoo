@@ -403,15 +403,7 @@ async function deleteRow(row: any) {
 function rowPublicPath(row: any): string | null {
   const paths: Record<string, string> | null = meta.value?.previewPaths ?? null
   if (!paths) return null
-  const template = paths[meta.value?.locales?.default ?? ''] ?? Object.values(paths)[0]
-  if (!template) return null
-  let ok = true
-  const out = template.replace(/:(\w+)/g, (_m: string, k: string) => {
-    const v = row[k]
-    if (v === undefined || v === null || v === '') ok = false
-    return encodeURIComponent(String(v ?? ''))
-  })
-  return ok ? out : null
+  return cmsFillAddress(paths[meta.value?.locales?.default ?? ''] ?? Object.values(paths)[0], row, meta.value?.home)
 }
 // Translations: name only what is missing ("EN missing"), nothing when all are there.
 const missingLocales = (row: any) => (meta.value?.locales?.all ?? []).filter((code: string) => !(row.__locales ?? []).includes(code))
@@ -718,7 +710,7 @@ const tabs = computed(() => [
                   <div v-else-if="thumbKey" class="size-10 shrink-0 rounded-md bg-elevated" />
                   <div class="min-w-0">
                     <div class="font-medium text-highlighted truncate">{{ rowTitle(row) }}</div>
-                    <div v-if="slugKey && row[slugKey]" class="text-xs text-muted truncate max-sm:hidden">/{{ row[slugKey] }}</div>
+                    <div v-if="slugKey && row[slugKey]" class="text-xs text-muted truncate max-sm:hidden">{{ rowPublicPath(row) ?? `/${row[slugKey]}` }}</div>
                     <!-- phones: the essentials in one line under the title (the languages' states too, compactly) -->
                     <div class="md:hidden text-xs text-muted flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
                       <CmsStatusBadge v-if="publish" :published="isLive(row)" :scheduled-for="publish.dateField ? row[publish.dateField] : null" class="!text-xs shrink-0" />

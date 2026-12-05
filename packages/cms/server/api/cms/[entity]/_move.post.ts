@@ -33,6 +33,8 @@ export default defineEventHandler(async (event) => {
   const [current] = await db.select().from(e.table).where(both(eq(e.table.id, id), rowFilter))
   if (!current) throw createError({ statusCode: 404, statusMessage: 'Not found or not permitted' })
   assertPublishAllowed(e, user, {}, current)
+  // The home page stays at the top of the tree (under another page, '/' would be empty).
+  assertHomeStaysOnTop(reg, e, current, parent)
   const seenBefore = await changeSnapshot(e, id)
 
   const result = await db.transaction(async (tx: any) => {

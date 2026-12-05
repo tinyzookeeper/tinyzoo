@@ -29,6 +29,7 @@
     "singleton": false,
     "content": true,
     "previewPaths": null,
+    "home": null,
     "editor": "form",
     "listLayout": "table",
     "listColumns": [
@@ -180,6 +181,7 @@
       "en": "/en/events/:slug",
       "de": "/de/events/:slug"
     },
+    "home": null,
     "editor": "form",
     "listLayout": "dated",
     "listColumns": [
@@ -1413,6 +1415,7 @@
       "en": "/en/",
       "de": "/de/"
     },
+    "home": null,
     "editor": "form",
     "listLayout": "table",
     "listColumns": [
@@ -1725,6 +1728,15 @@
       "cs": "/:slug",
       "en": "/en/en/:slug",
       "de": "/de/de/:slug"
+    },
+    "home": {
+      "key": "slug",
+      "slug": "home",
+      "addresses": {
+        "/home": "/",
+        "/en/en/home": "/en",
+        "/de/de/home": "/de"
+      }
     },
     "editor": "preview",
     "listLayout": "tree",
@@ -2600,6 +2612,7 @@
     "singleton": false,
     "content": false,
     "previewPaths": null,
+    "home": null,
     "editor": "form",
     "listLayout": "table",
     "listColumns": [
@@ -2716,6 +2729,7 @@
       "en": "/en/",
       "de": "/de/"
     },
+    "home": null,
     "editor": "preview",
     "listLayout": "table",
     "listColumns": [
@@ -2895,6 +2909,7 @@
     "singleton": false,
     "content": true,
     "previewPaths": null,
+    "home": null,
     "editor": "form",
     "listLayout": "table",
     "listColumns": [

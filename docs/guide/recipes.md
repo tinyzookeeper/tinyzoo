@@ -1211,13 +1211,13 @@ const main = computed(() => cmsMenuTree(nav.value?.main))
 
 `siteHref()` is the starter's, in `app/utils/site.ts`. It exists because of the home page:
 
-- The page whose address is `home` is at `/home` in the content API.
-- So a menu link picked from the page list comes out as `/home`.
+- The page whose address is `home` is the website's front page. tinyzoo gives its address as
+  `/` (in English `/en`) everywhere: the content API, the link picker, the sitemap, the admin.
+- A link typed by hand as `/home` still says `/home`.
 - The website sends the visitor on to `/` with a redirect, and `/en/home` to `/en`.
 
-Writing the link as `/` instead of `/home` saves the hop and keeps the menu's "current
-page" marking right. `siteHref` does this for every link, so the editor can keep picking the
-home page from the list.
+Writing such a link as `/` saves the hop and keeps the menu's "current page" marking right.
+`siteHref` does this for every link.
 
 A site that does not come from the starter does the same with
 `url.replace(/^((?:\/[a-z]{2})?)\/home$/, '$1') || '/'`.

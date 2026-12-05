@@ -85,6 +85,10 @@ const createdAt = ref<string | null>(null)
 // The version this tab edits (the entry's updatedAt): sent with every save, so saving
 // over someone else's newer version is refused unless the editor chooses to.
 const version = ref<string | null>(null)
+// The home page (the page named 'home', at the top of a tree): its address part is fixed and its address is '/'
+// ('/en'). Judged on what is stored, so a page whose address part is being typed does not become it midway.
+const storedHome = ref(false)
+const isHome = computed(() => !isNew.value && storedHome.value)
 const rowUrl = (): string => `/api/cms/${entity.value}/${id.value}${isTranslation.value ? `?locale=${currentLocale.value}` : ''}`
 function adopt(row: Record<string, any> | null | undefined) {
   // A translation is saved apart from the entry: its own time, not the original's (nothing yet for one never saved).
@@ -97,6 +101,9 @@ function adopt(row: Record<string, any> | null | undefined) {
   translated.value = !!row?.__translated
   states.value = row?.__states ?? {}
   stateOwn.value = !!row?.__stateOwn
+  const home = meta.value?.home as CmsHomeGraph | null | undefined
+  const slug = isTranslation.value ? row?.__defaults?.[home?.key ?? ''] : row?.[home?.key ?? '']
+  storedHome.value = !!home && slug === home.slug && !(meta.value?.tree && row?.[meta.value.tree.parent])
 }
 // An address of an entry that does not exist (deleted, mistyped): say so, never a blank editor.
 const missing = ref(false)
@@ -393,6 +400,13 @@ const translatedPlaceholder = (f: any): string | undefined => {
   const v = isTranslation.value && f?.localized ? defaults.value[f.key] : undefined
   return typeof v === 'string' && v ? v : undefined
 }
+/** The home page's address field shows its address, fixed (CmsFieldSlug `homeAddress`); every other field as it is. */
+const homeSlugField = computed(() => {
+  const key = meta.value?.home?.key
+  const f = isHome.value && key ? editable.value.find((x: any) => x.key === key) : null
+  return f ? { ...f, homeAddress: publicPath.value ?? '/' } : null
+})
+const fieldFor = (f: any) => (homeSlugField.value && f.key === homeSlugField.value.key ? homeSlugField.value : f)
 /** What the default language has in a field, for a translation's empty field to show (CmsField `fallback`). */
 const fallbackOf = (f: any) => (isTranslation.value && f?.localized ? defaults.value[f.key] : undefined)
 /** A field whose original is long (a text body, blocks): the note about it goes above it, where it is seen first. */
@@ -999,13 +1013,9 @@ const previewUrl = computed(() => {
   // without languages of its own uses the default language's address.
   const template = !paths ? null : currentLocale.value ? (paths[currentLocale.value] ?? null) : (paths[''] ?? Object.values(paths)[0] ?? null)
   if (!template || isNew.value) return null
-  let ok = true
-  const url = template.replace(/:(\w+)/g, (_m: string, k: string) => {
-    const v = state[k]
-    if (v === undefined || v === null || v === '') ok = false
-    return encodeURIComponent(v ?? '')
-  })
-  return ok ? `${url}?preview${isTranslation.value ? `&locale=${currentLocale.value}` : ''}` : null
+  // The home page is at '/' ('/en') in every language, whatever its translation's field holds.
+  const url = cmsFillAddress(template, isHome.value ? { ...state, [meta.value.home.key]: meta.value.home.slug } : state, meta.value?.home)
+  return url ? `${url}?preview${isTranslation.value ? `&locale=${currentLocale.value}` : ''}` : null
 })
 
 defineShortcuts({ meta_s: { usingInput: true, handler: () => { if (!saving.value && !pendingSaving.value && canSave.value) save() } } })
@@ -1215,7 +1225,7 @@ const embed = useCmsEmbeddedEditor({
                 :empty="state[f.key] == null || (Array.isArray(state[f.key]) && !state[f.key].length) || (f.type === 'richtext' && isEmptyRichText(state[f.key]))"
                 @copy="copyDefault(f.key)"
               />
-              <CmsField v-model="state[f.key]" :field="f" :entity="entity" :error="fieldErrors[f.key]" placement="main" hide-optional :fallback="fallbackOf(f)" />
+              <CmsField v-model="state[f.key]" :field="fieldFor(f)" :entity="entity" :error="fieldErrors[f.key]" placement="main" hide-optional :fallback="fallbackOf(f)" />
               <CmsTranslationRef
                 v-if="isTranslation && !refAbove(f)" :field="f" :value="defaults[f.key]" :lang="defaultLabel"
                 :empty="state[f.key] == null || state[f.key] === ''"
@@ -1289,7 +1299,7 @@ const embed = useCmsEmbeddedEditor({
                 :empty="state[f.key] == null || (Array.isArray(state[f.key]) && !state[f.key].length) || (f.type === 'richtext' && isEmptyRichText(state[f.key]))"
                 @copy="copyDefault(f.key)"
               />
-              <CmsField v-model="state[f.key]" :field="f" :entity="entity" :error="fieldErrors[f.key]" placement="main" :fallback="fallbackOf(f)" />
+              <CmsField v-model="state[f.key]" :field="fieldFor(f)" :entity="entity" :error="fieldErrors[f.key]" placement="main" :fallback="fallbackOf(f)" />
             </div>
           </div>
           </CmsBuilderFocus>
@@ -1357,7 +1367,7 @@ const embed = useCmsEmbeddedEditor({
           <!-- write: the details beside the text, as quiet rows -->
           <div v-else class="space-y-1">
             <div v-for="f in writeRows" :key="f.key">
-              <CmsField v-model="state[f.key]" :field="f" :entity="entity" :error="fieldErrors[f.key]" placement="sidebar" row :fallback="fallbackOf(f)" />
+              <CmsField v-model="state[f.key]" :field="fieldFor(f)" :entity="entity" :error="fieldErrors[f.key]" placement="sidebar" row :fallback="fallbackOf(f)" />
               <CmsTranslationRef
                 v-if="isTranslation" :field="f" :value="defaults[f.key]" :lang="defaultLabel" :empty="!state[f.key]"
                 @copy="state[f.key] = defaults[f.key]"
@@ -1382,7 +1392,7 @@ const embed = useCmsEmbeddedEditor({
               <template #content>
                 <div class="space-y-5 pb-5">
                   <div v-for="f in g.fields" :key="f.key">
-                    <CmsField v-model="state[f.key]" :field="f" :entity="entity" :error="fieldErrors[f.key]" placement="sidebar" hide-optional :fallback="fallbackOf(f)" />
+                    <CmsField v-model="state[f.key]" :field="fieldFor(f)" :entity="entity" :error="fieldErrors[f.key]" placement="sidebar" hide-optional :fallback="fallbackOf(f)" />
                     <CmsTranslationRef
                       v-if="isTranslation" :field="f" :value="defaults[f.key]" :lang="defaultLabel"
                       :empty="state[f.key] == null || (Array.isArray(state[f.key]) && !state[f.key].length)"

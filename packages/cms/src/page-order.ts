@@ -10,6 +10,7 @@
  * A menu row links by address ('/kontakt'), so a page is matched by its own address.
  */
 import type { CmsEntity } from './entity'
+import { HOME_SLUG } from './paths'
 
 /**
  * The `sort` value of the priority order in the list API and the admin's address.
@@ -17,9 +18,6 @@ import type { CmsEntity } from './entity'
  * @internal
  */
 export const PRIORITY_SORT = 'priority'
-
-/** The slug of the home page. */
-const HOME_SLUG = 'home'
 
 /**
  * Whether a collection's list opens in the priority order: the pages of `definePages`
