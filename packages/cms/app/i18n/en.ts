@@ -213,6 +213,8 @@ export default {
     pageOf: 'Page {page} of {pages}',
     openItem: 'Open {name}',
     sortBy: 'Sort by {column}',
+    defaultOrder: 'Default order',
+    defaultOrderHint: 'The home page first, then the pages as the site’s menu shows them, then A–Z.',
     deleteTitle: 'Delete “{name}”?',
     deleteBody: 'It will be removed for good — this can’t be undone.',
     deleted: 'Deleted',

@@ -122,6 +122,7 @@ export function definePages<const B extends Record<string, BlockDef<any>>, const
     ...((tree ? { tree: { parent: 'parent', order: 'position', maxDepth: tree.maxDepth } } : {}) as {}),
   })
   self.entity = entity
+  ;(entity as { sitePages?: boolean }).sitePages = true
   return entity
 }
 

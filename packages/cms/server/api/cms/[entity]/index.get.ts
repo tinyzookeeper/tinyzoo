@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, not, or, propOf, sql } from 'tinyzoo'
+import { and, asc, desc, eq, gte, hasPriorityOrder, inArray, isNotNull, isNull, lte, ne, not, or, PRIORITY_SORT, propOf, sql } from 'tinyzoo'
 
 export default defineEventHandler(async (event) => {
   const { db, reg } = useCms()
@@ -20,12 +20,22 @@ export default defineEventHandler(async (event) => {
   const conds = listConditions(e, reg, query, rowFilter, hidden, user)
   const where = conds.length ? and(...conds) : undefined
 
-  // Ties (and empty values, last) in a fixed order, so pages never repeat or skip rows.
-  // Text in the content's language order ("Č" after "C"); else the admin's language.
-  const orderCol = await collated(db, sortCol, reg.locales?.default ?? getCookie(event, 'cms_admin_locale'))
-  const rows: any[] = await db.select().from(e.table).where(where)
-    .orderBy(sql`${orderCol} ${dir === asc ? sql`asc` : sql`desc`} nulls last`, desc(e.table.createdAt), asc(e.table.id))
-    .limit(limit).offset((page - 1) * limit)
+  let rows: any[]
+  if (sortKey === PRIORITY_SORT && hasPriorityOrder(e)) {
+    // The website's pages "by priority": home page, the menu's order, then A–Z. Ordered here
+    // from the whole (short) list, then this page of it read in full.
+    const ids = (await cmsPriorityIds(db, reg, e, where, hidden, getRequestURL(event).origin)).slice((page - 1) * limit, page * limit)
+    const byId = new Map<string, any>(ids.length ? (await db.select().from(e.table).where(inArray(e.table.id, ids))).map((r: any) => [r.id, r]) : [])
+    rows = ids.map((id) => byId.get(id)).filter(Boolean)
+  }
+  else {
+    // Ties (and empty values, last) in a fixed order, so pages never repeat or skip rows.
+    // Text in the content's language order ("Č" after "C"); else the admin's language.
+    const orderCol = await collated(db, sortCol, reg.locales?.default ?? getCookie(event, 'cms_admin_locale'))
+    rows = await db.select().from(e.table).where(where)
+      .orderBy(sql`${orderCol} ${dir === asc ? sql`asc` : sql`desc`} nulls last`, desc(e.table.createdAt), asc(e.table.id))
+      .limit(limit).offset((page - 1) * limit)
+  }
   const [counted] = await db.select({ count: sql<number>`count(*)::int` }).from(e.table).where(where)
   const count = counted?.count ?? 0
   // Blocks and lists in the shape the code knows (the list shows counts and excerpts of them).

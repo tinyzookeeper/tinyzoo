@@ -15,6 +15,7 @@ export {
   slugChain, treeAddress, applyChange, checkTreeChange, checkTree, placeAmong, TREE_POSITION_STEP, movedPaths,
   type TreeConfig, type TreeNode, type TreeIndex, type TreeChange, type TreeProblem, type TreeIssue, type TreeCheckOptions, type MovedPath,
 } from './tree'
+export { PRIORITY_SORT, hasPriorityOrder, findMenuGlobal, menuLinkPath, menuPaths, priorityOrder, type PriorityPage } from './page-order'
 export { sitePrefix, pathTemplateFor, pathTemplateKeys, fillPathTemplate, sitePath, prefixedTemplates, HOME_SLUG, homeSlugKey, isHomeEntry, homeAddresses, type PathTemplate } from './paths'
 export {
   applyMigrations, runUpgrade, inspectMigrations, classifyMigrations, MigrationOrderError, ORDER_FIX, sqlWithParams, isConnectionError,

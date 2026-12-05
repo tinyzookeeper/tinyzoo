@@ -53,7 +53,9 @@ const q = ref(qs('q'))
 const status = ref<'all' | 'published' | 'scheduled' | 'draft'>((['published', 'scheduled', 'draft'].includes(qs('status')) ? qs('status') : 'all') as any)
 // Dated lists: what is coming (from today on, soonest first) or what has been.
 const when = ref<'upcoming' | 'past'>(qs('when') === 'past' ? 'past' : 'upcoming')
-const defaultSort = computed(() => dateKey.value ?? orderField.value ?? 'updatedAt')
+// The website's pages open "by priority" (home page, the menu's order, then A–Z; the server orders them).
+const priorityOrder = computed(() => !!meta.value?.priorityOrder)
+const defaultSort = computed(() => dateKey.value ?? orderField.value ?? (priorityOrder.value ? 'priority' : 'updatedAt'))
 const defaultDir = computed<'asc' | 'desc'>(() => (dateKey.value ? (when.value === 'past' ? 'desc' : 'asc') : orderField.value ? 'asc' : 'desc'))
 const sort = ref(qs('sort') || defaultSort.value)
 const dir = ref<'asc' | 'desc'>(qs('dir') === 'asc' || qs('dir') === 'desc' ? (qs('dir') as any) : defaultDir.value)
@@ -195,6 +197,10 @@ const columnItems = computed<DropdownMenuItem[]>(() => [
 function toggleSort(key: string) {
   if (sort.value === key) dir.value = dir.value === 'asc' ? 'desc' : 'asc'
   else { sort.value = key; dir.value = key === 'updatedAt' ? 'desc' : 'asc' }
+}
+function resetSort() {
+  sort.value = defaultSort.value
+  dir.value = defaultDir.value
 }
 const ariaSort = (key: string) => (sort.value === key ? (dir.value === 'asc' ? 'ascending' : 'descending') : undefined)
 const rowTitle = (row: any) => (titleKey.value && row[titleKey.value]) || t('common.untitled')
@@ -542,6 +548,11 @@ const tabs = computed(() => [
             <UButton color="neutral" variant="link" size="xs" icon="i-lucide-x" :aria-label="t('common.clear')" @click="() => { q = '' }" />
           </template>
         </UInput>
+        <UTooltip v-if="priorityOrder && sort !== defaultSort && layout === 'table'" :text="t('list.defaultOrderHint')">
+          <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-list-restart" class="shrink-0" @click="resetSort">
+            <span class="max-sm:sr-only">{{ t('list.defaultOrder') }}</span>
+          </UButton>
+        </UTooltip>
         <UDropdownMenu v-if="optionalCols.length && layout === 'table'" :items="columnItems" :content="{ align: 'end' }">
           <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-columns-3" :aria-label="t('list.columns')" class="max-sm:hidden" />
         </UDropdownMenu>

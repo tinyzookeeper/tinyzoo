@@ -170,6 +170,8 @@ export interface CmsValueField {
   choice?: boolean
   /** For a field of an item of a list: how many items the list has. */
   siblings?: number
+  /** A short figure (`cmsShortFigure` in shared/builder-sources.ts: no letter, at most two digits): found only inside its entry's card. */
+  short?: boolean
 }
 
 export interface CmsValueIndex {
