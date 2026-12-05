@@ -1,5 +1,17 @@
 # tinyzoo
 
+## 1.21.1
+
+### Patch Changes
+
+- The on-page editor no longer takes a design's own short label for an entry's value. On a page that loads a collection, a short label such as an age chip "15+" or a count "8 offers" could be typed into as some entry's field, because a group's age or number happened to match it. Saving would have changed that entry, not the label. Now a short figure (no letters, at most two digits) is found only inside the card of an entry the editor already recognised by the entry's other texts. A text that several entries share goes to one of them only inside that entry's card, never because the entry's other texts stand somewhere else in the same block. Phone numbers, times, longer prices and names, and the cards of entries are found as before.
+- The home page's address is `/` everywhere, no longer `/home`. The home page is the page with the address `home` (that is how your website finds it), but visitors only ever see it at `/` (in other languages at `/en`, `/de`…). The admin now says so too: in the list of pages, in the page tree, in search, in the link picker, in "View on the website" and in the preview. Links picked for the home page point at `/`, the change notices sent to webhooks and the `cms:change` hook name `/`, and a link saved earlier as `/home` still works. In the home page's editor the address shows as `/`, cannot be changed, and a short note says why: renaming the home page or moving it under another page would leave the website's front page empty, so tinyzoo refuses it.
+
+  **Upgrade**
+
+  Nothing to do. The content API now gives the home page's address as `/` (`/en` in English) where it gave `/home` (`/en/home`): in `path`, `paths` and the first breadcrumb, and the sitemap lists the home page in another language at `/en`, no longer at `/en/home`. A website that builds its home link from these values gets the right address without the `/home` redirect.
+- The Pages list in the admin now opens in a sensible order instead of "last changed": the home page first, then the pages in the order the website's menu shows them (main menu, then the footer menu), then every other page A–Z by title. On a freshly set-up website, where every page was changed at the same time, the list no longer looks shuffled. Clicking Title, Status or Changed still sorts by that column, and "Default order" next to the search brings the order back. Searching and the All / On the website / Draft tabs keep this order. A website without a menu gets the home page first and the rest A–Z; a page tree keeps its own arranged order.
+
 ## 1.21.0
 
 ### Minor Changes
